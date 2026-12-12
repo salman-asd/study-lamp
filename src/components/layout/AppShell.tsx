@@ -6,10 +6,55 @@ import { Header } from "./Header";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
 
+const SIDEBAR_COLLAPSED_KEY = "sl:sidebar-collapsed";
+const SIDEBAR_COLLAPSED_EVENT = "sl:sidebar-collapsed-change";
+
+// The saved choice lives in localStorage; the server snapshot is "expanded", so hydration matches.
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeCollapsed(onChange: () => void): () => void {
+  window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
+  window.addEventListener("storage", onChange); // other tabs
+  return () => {
+    window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
 export function AppShell({
   children, onSearch, focusMode = false,
 }: { children: React.ReactNode; onSearch?: (q: string) => void; /** Hides the sidebar and header (document reader focus mode). */ focusMode?: boolean }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
+
+  const toggleCollapsed = React.useCallback(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, readCollapsed() ? "0" : "1");
+    } catch {
+      // storage can be blocked: the choice just is not remembered
+    }
+    window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
+  }, []);
+
+  // Ctrl/Cmd + \ collapses or expands the sidebar (Ctrl+B is already "bold" in the editors).
+  React.useEffect(() => {
+    if (focusMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === "\\") {
+        event.preventDefault();
+        toggleCollapsed();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [focusMode, toggleCollapsed]);
 
   // Lets the guided tour open/close the mobile drawer (see components/tour/TourProvider).
   React.useEffect(() => {
@@ -28,7 +73,7 @@ export function AppShell({
       <RouteProgressBar />
       {!focusMode && (
         <React.Suspense fallback={null}>
-          <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+          <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
         </React.Suspense>
       )}
       <div className="flex min-w-0 flex-1 flex-col">

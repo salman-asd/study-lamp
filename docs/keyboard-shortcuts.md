@@ -22,6 +22,7 @@ changing a key there changes it everywhere. Add a test line in `src/lib/shortcut
 | | `/` | Search |
 | | `?` | Show the shortcut list |
 | Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `S` | Home, Playlists, Library, Study Materials, Continue Learning, Watch Later, Favorites, Goals, Roadmap, Settings |
+| Layout | `Ctrl+\` / `⌘+\` | Collapse / expand the sidebar (remembered on this device) |
 
 ## Note (page tree and editor)
 
