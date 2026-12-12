@@ -84,7 +84,7 @@ The optional Drive / Docs / Sheets preview shows a file inside the person's **ow
 
 ## 7. If secrets leaked
 
-1. **Rotate first**, in this order: Firebase Admin key, `AI_CONNECTION_ENCRYPTION_KEY` (section 1), `DRIVE_URL_SIGNING_SECRET`, `GOOGLE_SYNC_SIGNING_SECRET`, `GOOGLE_DRIVE_OAUTH_STATE_SECRET`, `GOOGLE_WORKSPACE_OAUTH_STATE_SECRET`, Google OAuth client secrets, API keys/tokens (YouTube, Facebook).
+1. **Rotate first**, in this order: Firebase Admin key, `AI_CONNECTION_ENCRYPTION_KEY` (section 1), `NOTES_ENCRYPTION_KEY` (section 2d; keep `_PREVIOUS` until `scripts/rewrapNoteKeys.ts --write` has run), `DRIVE_URL_SIGNING_SECRET`, `GOOGLE_SYNC_SIGNING_SECRET`, `GOOGLE_DRIVE_OAUTH_STATE_SECRET`, `GOOGLE_WORKSPACE_OAUTH_STATE_SECRET`, Google OAuth client secrets, API keys/tokens (YouTube, Facebook).
 2. If encrypted credentials or the encryption key could have leaked: ask users to remove and re-add AI keys, and revoke Drive access at https://myaccount.google.com/permissions (delete the app's `driveConnections` and `googleConnections` docs if needed).
 3. Review Firestore usage (Console → Usage) and Cloud Audit Logs for unusual reads or writes; check AI provider dashboards for unexpected spend.
 4. Remove the leaked file from git **history** (for example `git filter-repo`), not just the latest commit. Rotating is still required, because the old values stay valid until you change them.
@@ -106,8 +106,41 @@ The optional Drive / Docs / Sheets preview shows a file inside the person's **ow
 - **Server-only collections** (client read/write denied): `googleConnections`, `googleSync`, `googleSyncLog`,
   `googleIgnored`, `googleUsedTokens`.
 
-## Blob-store allowlist (D15, updated by roadmap P5/P6)
+## 2d. Note encryption (`NOTES_ENCRYPTION_KEY`, D45/D51)
 
-- Kinds: `annotations`, `doctext`, `transcript`, `backup`, `summary`, `note`. File names must match `^(annotations|doctext|transcript|backup|summary|note)-[A-Za-z0-9_-]{1,80}\.json$`, parent = the stored "Study Lamp data" folder id, size caps per kind (summary/note 1 MB).
-- `summary`/`note` were added in P5 so text over 20 KB can leave Firestore; the allowlist is otherwise unchanged.
+Note is defense in depth, not zero-knowledge. The browser encrypts note text before it reaches Firebase, and the server that holds the master key can unwrap the per-user data key. Whoever controls the deployment environment can read notes; a database dump alone cannot.
+
+**What is encrypted (AES-256-GCM, WebCrypto, in the browser):**
+
+| Data | Firestore location | Envelope |
+|---|---|---|
+| Title, tags, excerpt | `users/{uid}/notePages/{pageId}` (`titleCiphertext`, `tagsCiphertext`, `excerptCiphertext`) | `n1.<keyId>.<iv>.<ct>` |
+| Body (Tiptap JSON, gzip first) | `users/{uid}/notePageBodies/{pageId}` inline, or the encrypted Drive blob | `n1.<keyId>.<iv>.<ct>` |
+| Template name and content | `users/{uid}/noteTemplates/{id}` | `n1.<keyId>.<iv>.<ct>` |
+
+AAD binds each value to its owner, page and field: `${uid}|${pageId}|${field}`, where field is `m:title`, `m:tags`, `m:excerpt`, `b` or `tpl` (`m` is the legacy shared metadata AAD and is still read). Moving a ciphertext to another page or field fails authentication.
+
+**What stays plaintext (structure only):** page ids, `parentId`, `order`, `depth`, status (`active`/`archived`/`trashed`), `rev`, `createdAt`/`updatedAt`/`deletedAt`, `isFavorite`, body pointer/`bodyRef`, byte sizes, key ids and the fact that a page exists. Firestore rules are owner-only (admins cannot read Note). Nothing logs titles, text or keys.
+
+**Key handling.** `users/{uid}/noteKeys/main` stores a random 32-byte data key wrapped with an HKDF-SHA256 KEK derived from `NOTES_ENCRYPTION_KEY` (info `notes-kek-v1`, fixed zero salt). `GET /api/notes/key` returns the unwrapped key only to its signed-in owner, with `Cache-Control: no-store`; the browser keeps the imported CryptoKey in memory for the session and `clearNoteKey()` drops it on sign-out. The first request uses Firestore `create()`, so two tabs or two hosts cannot create two different data keys.
+
+**Rotation.** Set the new value in `NOTES_ENCRYPTION_KEY` and the old one in `NOTES_ENCRYPTION_KEY_PREVIOUS` on **both** Vercel and Hostinger (same pair), redeploy/restart, then run:
+
+```bash
+npx tsx --env-file=.env.local scripts/rewrapNoteKeys.ts          # dry run: counts only
+npx tsx --env-file=.env.local scripts/rewrapNoteKeys.ts --write  # re-wrap the data keys
+```
+
+The script unwraps each `noteKeys/main` with the previous KEK and re-wraps it with the current one; the data key and every note ciphertext stay unchanged. Reads also auto-rewrap on first use while `_PREVIOUS` is set. After every key is re-wrapped, remove `_PREVIOUS` and redeploy/restart. Losing both the current and previous master keys makes the encrypted cloud copies unrecoverable; keep an offline copy of the current key.
+
+**D45 size limits (stored bytes, i.e. gzip + encrypted, per D55):** ≤ 16 KB stays inline; 16–20 KB stays inline with a hint; above 20 KB follows the user's choice (ask, Drive, or keep in Firebase while ≤ 50,000 stored bytes and ≤ 60,000 JSON characters); above 5 MB the page is refused and the user is told to split it. See `src/lib/notes/pageStorage.ts`.
+
+**D51 large pages in Google Drive.** The body written to the `page` blob is the same encrypted envelope as the inline copy, in the user's own "Study Lamp data" folder. It is **not** plaintext JSON: Google Drive search cannot read it, and losing the master key loses the Drive copy too. The Firestore body document keeps only a pointer (`kind: "drive"`, key, version, bytes, rev). If Drive is disconnected, an existing Drive page opens read-only/local-only until it is reconnected; it never silently falls back to an unencrypted copy.
+
+**Plaintext local drafts.** Unsaved text is kept in IndexedDB database `study-lamp-note-drafts` (Tiptap JSON, device-local, unencrypted) so it can be recovered when the network or key service is down. It is removed after a successful cloud save and the whole database is deleted on sign-out (`clearAllDrafts()` in `AuthProvider`). Drafts older than 30 days are deleted when their page opens. Clearing site data also removes them. They never leave the device.
+
+## Blob-store allowlist (D15, updated by roadmap P5/P6 and v11.2)
+
+- Kinds: `annotations`, `doctext`, `transcript`, `backup`, `summary`, `note`, `page`. File names must match `^(annotations|doctext|transcript|backup|summary|note|page)-[A-Za-z0-9_-]{1,80}\.json$`, parent = the stored "Study Lamp data" folder id, size caps per kind (summary/note 1 MB, `page` 5 MB).
+- `summary`/`note` were added in P5 so text over 20 KB can leave Firestore; `page` was added for encrypted Note bodies (D51). The allowlist is otherwise unchanged.
 - Cleanup (P6) runs only through `/api/storage/*`, requires `confirm: true`, deletes at most 400 documents per call and never touches Drive files.

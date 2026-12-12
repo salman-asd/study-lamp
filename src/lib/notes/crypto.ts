@@ -10,8 +10,10 @@ export class NoteCryptoError extends Error {
   }
 }
 
-/** AAD = `${uid}|${pageId}|${field}` with field m | b | tpl */
-export function buildAAD(uid: string, pageId: string, field: "m" | "b" | "tpl"): string {
+export type NoteAadField = "m" | "m:title" | "m:tags" | "m:excerpt" | "b" | "tpl";
+
+/** AAD = `${uid}|${pageId}|${field}`. New metadata writes use m:title / m:tags / m:excerpt. */
+export function buildAAD(uid: string, pageId: string, field: NoteAadField): string {
   return `${uid}|${pageId}|${field}`;
 }
 
@@ -37,7 +39,12 @@ export async function importDataKey(base64: string): Promise<CryptoKey> {
 }
 
 /** Encrypted envelope format: "n1.<keyId>.<iv>.<ct>" (base64url, random 96-bit IV) */
-export async function encryptString(key: CryptoKey, plaintext: string, aad: string): Promise<string> {
+export async function encryptString(
+  key: CryptoKey,
+  plaintext: string,
+  aad: string,
+  keyId: string = "k1"
+): Promise<string> {
   const encoder = new TextEncoder();
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await globalThis.crypto.subtle.encrypt(
@@ -45,18 +52,26 @@ export async function encryptString(key: CryptoKey, plaintext: string, aad: stri
     key,
     encoder.encode(plaintext)
   );
-  const keyId = "k1"; // current key version
   return `n1.${keyId}.${arrayBufferToBase64Url(iv)}.${arrayBufferToBase64Url(ciphertext)}`;
 }
 
-export async function decryptString(key: CryptoKey, envelope: string, aad: string): Promise<string> {
+/**
+ * `expectedKeyId` makes a server-side data-key rotation fail with a clear error
+ * instead of "Unsupported key version k1". Legacy callers may omit it.
+ */
+export async function decryptString(
+  key: CryptoKey,
+  envelope: string,
+  aad: string,
+  expectedKeyId?: string
+): Promise<string> {
   const parts = envelope.split(".");
   if (parts.length !== 4 || parts[0] !== "n1") {
     throw new NoteCryptoError("Invalid envelope format");
   }
   const [, keyId, ivB64, ctB64] = parts;
-  if (keyId !== "k1") {
-    throw new NoteCryptoError("Unsupported key version");
+  if (expectedKeyId && keyId !== expectedKeyId) {
+    throw new NoteCryptoError("The note key changed; reload the page to fetch the current key");
   }
   const iv = base64UrlToArrayBuffer(ivB64);
   const ciphertext = base64UrlToArrayBuffer(ctB64);

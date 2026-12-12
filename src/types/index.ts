@@ -899,13 +899,14 @@ export interface NotePageMeta {
 }
 
 export type NotePageBody =
-  | { kind: "inline"; content: unknown; comp: "gz" | "none"; bytes: number; rev: number }
+  | { kind: "inline"; content: string; comp: "gz" | "none"; bytes: number; rev: number }
   | { kind: "drive"; key: string; version: string; bytes: number; rev: number };
 
 export interface NoteTemplate {
   id: string;
   name: string;
-  content: unknown; // Tiptap JSON
+  /** Fernet-style encrypted envelope of the compressed Tiptap JSON (string in Firestore). */
+  content: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

@@ -9,7 +9,7 @@ Keep them close; each Firestore round trip from a distant region adds latency to
 
 ## Environment variables
 
-Set these in Vercel (Production and Preview). `NEXT_PUBLIC_*` values are embedded in the browser bundle at **build** time.
+Set these in Vercel (Production and Preview) and in the Hostinger Node app. Server values must match on both hosts (`NOTES_ENCRYPTION_KEY` in particular). `NEXT_PUBLIC_*` values are embedded in the browser bundle at **build** time.
 
 | Name | Scope | Required |
 |---|---|---|
@@ -27,6 +27,8 @@ Set these in Vercel (Production and Preview). `NEXT_PUBLIC_*` values are embedde
 | `FIREBASE_PRIVATE_KEY` | server | yes in production (keep `\n` escapes) |
 | `AI_CONNECTION_ENCRYPTION_KEY` | server | yes |
 | `AI_CONNECTION_ENCRYPTION_KEY_PREVIOUS` | server | only during key rotation |
+| `NOTES_ENCRYPTION_KEY` | server | yes for Note (base64 32 bytes; **same value on Vercel and Hostinger**) |
+| `NOTES_ENCRYPTION_KEY_PREVIOUS` | server | only during Note key rotation (same old value on both hosts) |
 | `GOOGLE_CLIENT_ID` | server | recommended: one OAuth client for Drive, Calendar and Tasks |
 | `GOOGLE_CLIENT_SECRET` | server | recommended: same client |
 | `GOOGLE_OAUTH_STATE_SECRET` | server | yes (one secret for the Google connect flow) |
@@ -40,6 +42,33 @@ Set these in Vercel (Production and Preview). `NEXT_PUBLIC_*` values are embedde
 | `QUOTA_TIMEZONE` | server | optional (default `Asia/Dhaka`) |
 | `DRIVE_TIMING` | server | optional (`1` logs Drive timings) |
 | `CSP_MODE` | build-time | optional (`enforce` sends an enforcing CSP) |
+
+## Note encryption and deploy order (v11.2 F12)
+
+Note text is encrypted in the browser (D45/D51; see `docs/security.md` section 2d). The server needs `NOTES_ENCRYPTION_KEY` to unwrap each user's data key; without it `/api/notes/key` fails and Note cannot open pages. Study Lamp runs on **both Vercel and Hostinger against the same Firebase project**, so the key must be byte-for-byte identical on both hosts. Generate one with `openssl rand -base64 32` (or `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) and keep an offline copy.
+
+Deploy in this order:
+
+```bash
+# 1. Rules and indexes first (test them in the emulator before this).
+firebase use <your-project-id>
+firebase deploy --only firestore:rules,firestore:indexes
+
+# 2. Set NOTES_ENCRYPTION_KEY (same value) on BOTH hosts:
+#    Vercel: Production + Preview -> redeploy.
+#    Hostinger: Node app environment -> restart.
+
+# 3. Deploy the app, then run the Note smoke test from the roadmap.
+```
+
+**Rotating the Note key.** Put the new value in `NOTES_ENCRYPTION_KEY` and the old one in `NOTES_ENCRYPTION_KEY_PREVIOUS` on both hosts, then redeploy/restart. Reads accept either key and re-wrap on first use. Finish the rotation with:
+
+```bash
+npx tsx --env-file=.env.local scripts/rewrapNoteKeys.ts          # dry run, counts only
+npx tsx --env-file=.env.local scripts/rewrapNoteKeys.ts --write   # re-wrap every noteKeys/main
+```
+
+When the dry run reports zero failures and the write completes, remove `NOTES_ENCRYPTION_KEY_PREVIOUS` from both hosts and redeploy/restart. The data key and note ciphertexts do not change; losing both keys makes the encrypted copies unrecoverable.
 
 ## Google OAuth redirect URIs
 

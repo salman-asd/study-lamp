@@ -2,364 +2,415 @@
 
 import * as React from "react";
 import { useNotesStore } from "./notesStore";
-import { buildForest, getOrderBetween, TreePage } from "@/lib/notes/tree";
-import { decryptMetaFields } from "@/lib/notes/data";
+import {
+  depthOf,
+  effectiveParents,
+  getSubtreeIds,
+  indentTarget,
+  isEffectivelyHidden,
+  orderBetween,
+  outdentTarget,
+  type PageNode,
+} from "@/lib/notes/tree";
 import { cn } from "@/lib/utils";
-import { ChevronRight, Star, Archive, GripVertical, FileText, Plus, Trash2, Copy, Heart, FolderOpen } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Archive,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Star,
+} from "lucide-react";
+import type { NotePageMeta } from "@/types";
 
-interface PageTreeNodeProps {
-  page: TreePage;
+interface Row {
+  page: NotePageMeta;
+  title: string;
   depth: number;
   hasChildren: boolean;
-  isExpanded: boolean;
-  onToggleExpand: (pageId: string) => void;
-  onSelect: (pageId: string) => void;
-  onCreateChild: (parentId: string) => void;
-  onDuplicate: (pageId: string) => void;
-  onDelete: (pageId: string) => void;
-  onToggleFavorite: (pageId: string) => void;
-  onToggleArchive: (pageId: string) => void;
-  selectedPageId: string | null;
-  isDragging: boolean;
+  parentId: string | null;
 }
 
-function PageTreeNode({
-  page,
-  depth,
-  hasChildren,
-  isExpanded,
-  onToggleExpand,
-  onSelect,
-  onCreateChild,
-  onDuplicate,
-  onDelete,
-  onToggleFavorite,
-  onToggleArchive,
-  selectedPageId,
-  isDragging,
-}: PageTreeNodeProps) {
-  const isSelected = selectedPageId === page.id;
-  
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onSelect(page.id);
-    } else if (e.key === "ArrowRight" && hasChildren) {
-      e.preventDefault();
-      onToggleExpand(page.id);
-    } else if (e.key === "ArrowLeft" && hasChildren) {
-      e.preventDefault();
-      onToggleExpand(page.id);
-    }
-  };
-  
-  return (
-    <div className="select-none">
-      <div
-        className={cn(
-          "group flex items-center gap-1 px-2 py-1.5 rounded-md transition-colors cursor-pointer",
-          isSelected ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary",
-          isDragging && "opacity-50"
-        )}
-        style={{ paddingLeft: `${12 + depth * 16}px` }}
-        onClick={() => onSelect(page.id)}
-        onKeyDown={handleKeyDown}
-        tabIndex={0}
-        role="treeitem"
-        aria-selected={isSelected}
-        aria-expanded={hasChildren ? isExpanded : undefined}
-        aria-level={depth + 1}
-      >
-        {hasChildren && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleExpand(page.id); }}
-            className="p-0.5 rounded hover:bg-secondary/50 transition-colors flex-shrink-0"
-            aria-label={isExpanded ? "Collapse" : "Expand"}
-          >
-            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
-          </button>
-        )}
-        {!hasChildren && <span className="w-5 flex-shrink-0" />}
-        
-        <GripVertical className="h-4 w-4 text-muted-foreground/50 hover:text-muted-foreground flex-shrink-0 cursor-grab" />
-        
-        {page.isFavorite && <Star className="h-3.5 w-3.5 text-yellow-500 flex-shrink-0" />}
-        {page.status === "archived" && <Archive className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />}
-        
-        <FileText className={cn("h-3.5 w-3.5 flex-shrink-0", page.status === "archived" && "text-muted-foreground")} />
-        
-        <span className="truncate flex-1 min-w-0 text-sm">{page.title}</span>
-        
-        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button
-            onClick={(e) => { e.stopPropagation(); onCreateChild(page.id); }}
-            className="p-1 rounded hover:bg-secondary transition-colors"
-            aria-label="Add child page"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onDuplicate(page.id); }}
-            className="p-1 rounded hover:bg-secondary transition-colors"
-            aria-label="Duplicate page"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleFavorite(page.id); }}
-            className={cn("p-1 rounded hover:bg-secondary transition-colors", page.isFavorite && "text-yellow-500")}
-            aria-label={page.isFavorite ? "Remove from favorites" : "Add to favorites"}
-          >
-            <Heart className={cn("h-3.5 w-3.5", page.isFavorite && "fill-current")} />
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleArchive(page.id); }}
-            className="p-1 rounded hover:bg-secondary transition-colors"
-            aria-label={page.status === "archived" ? "Unarchive" : "Archive"}
-          >
-            <Archive className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(page.id); }}
-            className="p-1 rounded hover:bg-secondary transition-colors text-destructive"
-            aria-label="Move to trash"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-      
-    </div>
-  );
-}
-
-export function PageTree({ uid }: { uid: string }) {
+export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active" | "archive" }) {
   const {
     pages,
+    meta,
     selectedPageId,
     setSelectedPageId,
     togglePageExpanded,
     isPageExpanded,
     createNewPage,
     movePage,
-    deletePage: deletePageAction,
+    deletePage,
     toggleFavorite,
     toggleArchive,
     duplicatePage,
+    savePageText,
   } = useNotesStore();
-  
-  const [dragState, setDragState] = React.useState<{
-    draggingId: string | null;
-    dragOverId: string | null;
-    dragPosition: "before" | "after" | "inside" | null;
-  }>({ draggingId: null, dragOverId: null, dragPosition: null });
-  
-  const [treePages, setTreePages] = React.useState<TreePage[]>([]);
-  
-  // Decrypt the titles already loaded by the provider. No extra Firestore reads.
-  React.useEffect(() => {
-    let mounted = true;
-    void Promise.all(
-      pages.map(async (page) => {
-        try {
-          const { title } = await decryptMetaFields(uid, page.id, page);
-          return {
-            id: page.id,
-            parentId: page.parentId,
-            order: page.order,
-            depth: page.depth,
-            title,
-            isFavorite: page.isFavorite,
-            status: page.status,
-          } satisfies TreePage;
-        } catch {
-          return {
-            id: page.id,
-            parentId: page.parentId,
-            order: page.order,
-            depth: page.depth,
-            title: "Untitled",
-            isFavorite: page.isFavorite,
-            status: page.status,
-          } satisfies TreePage;
-        }
-      })
-    ).then((result) => {
-      if (mounted) setTreePages(result);
-    });
-    return () => { mounted = false; };
-  }, [uid, pages]);
-  
-  const childrenMap = React.useMemo(() => buildForest(treePages), [treePages]);
-  const rootPages = childrenMap.get("root") ?? [];
-  
-  const handleDragStart = (e: React.DragEvent, pageId: string) => {
-    e.dataTransfer.effectAllowed = "move";
-    setDragState({ draggingId: pageId, dragOverId: null, dragPosition: null });
+
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [renameValue, setRenameValue] = React.useState("");
+  const [movingId, setMovingId] = React.useState<string | null>(null);
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+
+  const parents = React.useMemo(() => effectiveParents(pages), [pages]);
+  const visibleIds = React.useMemo(() => {
+    const hiddenStatuses: PageNode["status"][] = mode === "archive" ? ["trashed"] : ["trashed", "archived"];
+    return new Set(
+      pages
+        .filter((page) => (mode === "archive" ? page.status === "archived" : page.status === "active"))
+        .filter((page) => !isEffectivelyHidden(pages, page.id, hiddenStatuses))
+        .map((page) => page.id)
+    );
+  }, [pages, mode]);
+
+  const children = React.useMemo(() => {
+    const map = new Map<string, NotePageMeta[]>();
+    for (const page of pages) {
+      if (!visibleIds.has(page.id)) continue;
+      const parent = parents.get(page.id) ?? null;
+      const key = parent && visibleIds.has(parent) ? parent : "root";
+      const arr = map.get(key) ?? [];
+      arr.push(page);
+      map.set(key, arr);
+    }
+    for (const arr of map.values()) arr.sort((a, b) => a.order - b.order);
+    return map;
+  }, [pages, parents, visibleIds]);
+
+  const titleOf = React.useCallback(
+    (page: NotePageMeta) => meta.get(page.id)?.title ?? "Untitled",
+    [meta]
+  );
+
+  const startRename = (page: NotePageMeta) => {
+    setRenamingId(page.id);
+    setRenameValue(titleOf(page));
   };
-  
-  const handleDragOver = (e: React.DragEvent, pageId: string, position: "before" | "after" | "inside") => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragState.draggingId !== pageId) {
-      setDragState(s => ({ ...s, dragOverId: pageId, dragPosition: position }));
+
+  const commitRename = async (pageId: string) => {
+    const next = renameValue.trim() || "Untitled";
+    setRenamingId(null);
+    const page = pages.find((item) => item.id === pageId);
+    if (page && next !== titleOf(page)) {
+      await savePageText(uid, pageId, { title: next }).catch(() => {});
     }
   };
-  
-  const handleDragLeave = () => {
-    setDragState(s => ({ ...s, dragOverId: null, dragPosition: null }));
-  };
-  
-  const handleDrop = async (e: React.DragEvent, targetId: string, position: "before" | "after" | "inside") => {
-    e.preventDefault();
-    e.stopPropagation();
-    const { draggingId, dragOverId } = dragState;
-    if (!draggingId || draggingId === targetId) {
-      setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
-      return;
-    }
-    
-    // Can't drop into own descendant
-    const subtreeIds = getSubtreeIds(treePages, draggingId);
-    if (subtreeIds.includes(targetId)) {
-      setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
-      return;
-    }
-    
-    let newParentId: string | null = null;
-    let newOrder = 0;
-    
-    const targetPage = treePages.find(p => p.id === targetId);
-    if (!targetPage) {
-      setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
-      return;
-    }
-    
-    if (position === "inside") {
-      newParentId = targetId;
-      const children = childrenMap.get(targetId) ?? [];
-      newOrder = children.length > 0 ? children[children.length - 1].order + 1000 : 0;
+
+  const moveUpDown = async (page: NotePageMeta, direction: -1 | 1) => {
+    const parentId = parents.get(page.id) ?? null;
+    const siblings = [...(children.get(parentId ?? "root") ?? [])];
+    const index = siblings.findIndex((item) => item.id === page.id);
+    if (direction < 0) {
+      const previous = siblings[index - 1];
+      if (!previous) return;
+      const beforePrevious = siblings[index - 2];
+      await movePage(uid, page.id, parentId, orderBetween(beforePrevious?.order ?? null, previous.order));
     } else {
-      newParentId = targetPage.parentId;
-      const siblings = childrenMap.get(newParentId ?? "root") ?? [];
-      const targetIndex = siblings.findIndex(p => p.id === targetId);
-      if (position === "before") {
-        const prevOrder = targetIndex > 0 ? siblings[targetIndex - 1].order : null;
-        newOrder = getOrderBetween(prevOrder, targetPage.order);
-      } else {
-        const nextOrder = targetIndex < siblings.length - 1 ? siblings[targetIndex + 1].order : null;
-        newOrder = getOrderBetween(targetPage.order, nextOrder);
-      }
+      const next = siblings[index + 1];
+      if (!next) return;
+      const afterNext = siblings[index + 2];
+      await movePage(uid, page.id, parentId, orderBetween(next.order, afterNext?.order ?? null));
     }
-    
-    await movePage(uid, draggingId, newParentId, newOrder);
-    setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
   };
-  
-  const handleDragEnd = () => {
-    setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
+
+  const indent = async (page: NotePageMeta) => {
+    const parentId = parents.get(page.id) ?? null;
+    const siblings = children.get(parentId ?? "root") ?? [];
+    const target = indentTarget(siblings, page.id);
+    if (target) await movePage(uid, page.id, target.parentId, target.order);
   };
-  
-  function renderPageTree(pages: TreePage[], depth: number) {
-    return pages.map(page => {
-      const children = childrenMap.get(page.id) ?? [];
-      const expanded = isPageExpanded(page.id);
-      const hasChildren = children.length > 0;
-      const isSelected = selectedPageId === page.id;
-      const isDragging = dragState.draggingId === page.id;
-      const isDragOver = dragState.dragOverId === page.id && dragState.dragPosition === "inside";
-      const isDragOverBefore = dragState.dragOverId === page.id && dragState.dragPosition === "before";
-      const isDragOverAfter = dragState.dragOverId === page.id && dragState.dragPosition === "after";
-      
-      return (
-        <div key={page.id}>
-          {isDragOverBefore && (
-            <div className="h-0.5 bg-primary w-full mx-2 my-1" role="presentation" />
-          )}
+
+  const outdent = async (page: NotePageMeta) => {
+    const target = outdentTarget(pages, page.id);
+    if (target) await movePage(uid, page.id, target.parentId, target.order);
+  };
+
+  const moveFocus = (current: HTMLElement, direction: -1 | 1) => {
+    const rows = Array.from(containerRef.current?.querySelectorAll<HTMLElement>("[data-page-row]") ?? []);
+    const index = rows.indexOf(current);
+    const next = rows[index + direction];
+    next?.focus();
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>, row: Row) => {
+    const page = row.page;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setSelectedPageId(page.id);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      if (event.altKey) void moveUpDown(page, event.key === "ArrowUp" ? -1 : 1);
+      else moveFocus(event.currentTarget, event.key === "ArrowUp" ? -1 : 1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      if (row.hasChildren && !isPageExpanded(page.id)) togglePageExpanded(page.id);
+      else {
+        const firstChild = (children.get(page.id) ?? [])[0];
+        if (firstChild) {
+          containerRef.current
+            ?.querySelector<HTMLElement>(`[data-page-row][data-page-id="${firstChild.id}"]`)
+            ?.focus();
+        }
+      }
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (row.hasChildren && isPageExpanded(page.id)) togglePageExpanded(page.id);
+      else if (row.parentId) {
+        containerRef.current
+          ?.querySelector<HTMLElement>(`[data-page-row][data-page-id="${row.parentId}"]`)
+          ?.focus();
+      }
+    } else if (event.key === "F2") {
+      event.preventDefault();
+      startRename(page);
+    }
+  };
+
+  const renderRow = (page: NotePageMeta, depth: number): React.ReactNode => {
+    const rowChildren = children.get(page.id) ?? [];
+    const hasChildren = rowChildren.length > 0;
+    const expanded = isPageExpanded(page.id);
+    const selected = selectedPageId === page.id;
+    const info = meta.get(page.id);
+    const row: Row = {
+      page,
+      title: info?.title ?? "Untitled",
+      depth,
+      hasChildren,
+      parentId: parents.get(page.id) ?? null,
+    };
+
+    return (
+      <div key={page.id}>
+        <div className="group relative">
           <div
+            data-page-row
+            data-page-id={page.id}
+            role="treeitem"
+            aria-level={depth + 1}
+            aria-selected={selected}
+            aria-expanded={hasChildren ? expanded : undefined}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => setSelectedPageId(page.id)}
+            onKeyDown={(event) => handleKeyDown(event, row)}
             className={cn(
-              "relative",
-              isDragOver && "bg-primary/10"
+              "flex cursor-pointer items-center gap-1 rounded-md py-1.5 pr-9 text-sm transition-colors",
+              selected ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
             )}
-            draggable
-            onDragStart={(e) => handleDragStart(e, page.id)}
-            onDragOver={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
-              handleDragOver(e, page.id, ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside");
-            }}
-            onDragLeave={handleDragLeave}
-            onDrop={(e) => handleDrop(e, page.id, dragState.dragOverId === page.id ? dragState.dragPosition ?? "inside" : "inside")}
-            onDragEnd={handleDragEnd}
+            style={{ paddingLeft: `${8 + depth * 16}px` }}
           >
-            <PageTreeNode
-              page={page}
-              depth={depth}
-              hasChildren={hasChildren}
-              isExpanded={expanded}
-              onToggleExpand={togglePageExpanded}
-              onSelect={setSelectedPageId}
-              onCreateChild={async (parentId) => {
-                const pageId = await createNewPage(uid, parentId);
-                if (pageId) setSelectedPageId(pageId);
-              }}
-              onDuplicate={(pageId) => { void duplicatePage(uid, pageId); }}
-              onDelete={(pageId) => { void deletePageAction(uid, pageId); }}
-              onToggleFavorite={(pageId) => { void toggleFavorite(uid, pageId); }}
-              onToggleArchive={(pageId) => { void toggleArchive(uid, pageId); }}
-              selectedPageId={selectedPageId}
-              isDragging={isDragging}
-            />
-            {hasChildren && expanded && (
-              <div role="group" aria-label={`${page.title} children`}>
-                {renderPageTree(children, depth + 1)}
-              </div>
+            {hasChildren ? (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  togglePageExpanded(page.id);
+                }}
+                className="flex-shrink-0 cursor-pointer rounded p-0.5 hover:bg-secondary/60"
+                aria-label={expanded ? `Collapse ${row.title}` : `Expand ${row.title}`}
+              >
+                <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-90")} />
+              </button>
+            ) : (
+              <span className="w-4 flex-shrink-0" />
+            )}
+            {page.isFavorite && <Star className="h-3.5 w-3.5 flex-shrink-0 fill-current text-yellow-500" />}
+            {page.status === "archived" && <Archive className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
+            <FileText className="h-3.5 w-3.5 flex-shrink-0" />
+            {renamingId === page.id ? (
+              <input
+                autoFocus
+                value={renameValue}
+                onChange={(event) => setRenameValue(event.target.value)}
+                onBlur={() => void commitRename(page.id)}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void commitRename(page.id);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setRenamingId(null);
+                  }
+                }}
+                aria-label="Page name"
+                className="min-w-0 flex-1 rounded border border-input bg-background px-1 py-0.5 text-sm outline-none"
+              />
+            ) : (
+              <span className="min-w-0 flex-1 truncate" title={info?.failed ? "This page can't be decrypted" : row.title}>
+                {row.title}
+              </span>
             )}
           </div>
-          {isDragOverAfter && (
-            <div className="h-0.5 bg-primary w-full mx-2 my-1" role="presentation" />
-          )}
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                onClick={(event) => event.stopPropagation()}
+                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                aria-label={`Page actions for ${row.title}`}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              {mode === "active" && (
+                <>
+                  <DropdownMenuItem onSelect={() => void createNewPage(uid, page.id)}>
+                    <Plus className="mr-2 h-4 w-4" /> New subpage
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => startRename(page)}>Rename</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void toggleFavorite(uid, page.id)}>
+                    <Star className="mr-2 h-4 w-4" /> {page.isFavorite ? "Remove from favorites" : "Favorite"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setMovingId(page.id)}>Move to…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void moveUpDown(page, -1)}>Move up</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void moveUpDown(page, 1)}>Move down</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void indent(page)}>Indent</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void outdent(page)}>Outdent</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void duplicatePage(uid, page.id)}>Duplicate</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void duplicatePage(uid, page.id, { withSubpages: true })}>
+                    Duplicate with subpages
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void toggleArchive(uid, page.id)}>Archive</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void deletePage(uid, page.id)} className="text-destructive">
+                    Move to Trash
+                  </DropdownMenuItem>
+                </>
+              )}
+              {mode === "archive" && (
+                <>
+                  <DropdownMenuItem onSelect={() => setSelectedPageId(page.id)}>Open</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void toggleArchive(uid, page.id)}>Restore from archive</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void deletePage(uid, page.id)} className="text-destructive">
+                    Move to Trash
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      );
-    });
-  }
-  
+        {hasChildren && expanded && <div role="group">{rowChildren.map((child) => renderRow(child, depth + 1))}</div>}
+      </div>
+    );
+  };
+
+  const roots = children.get("root") ?? [];
+
   return (
-    <div className="flex-1 overflow-y-auto p-2" role="tree" aria-label="Note pages">
-      {rootPages.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-full text-muted-foreground/50">
-          <FolderOpen className="h-12 w-12 mb-2 opacity-30" />
-          <p className="text-sm">No pages yet</p>
-          <p className="text-xs mt-1">Click &ldquo;New Page&rdquo; to get started</p>
+    <div ref={containerRef} className="flex-1 overflow-y-auto p-2" role="tree" aria-label={mode === "archive" ? "Archived pages" : "Note pages"}>
+      {roots.length === 0 ? (
+        <div className="flex h-full flex-col items-center justify-center text-muted-foreground/50">
+          <FolderOpen className="mb-2 h-12 w-12 opacity-30" />
+          <p className="text-sm">{mode === "archive" ? "No archived pages" : "No pages yet"}</p>
+          {mode === "active" && <p className="mt-1 text-xs">Click “New Page” to get started</p>}
         </div>
       ) : (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            const dragged = dragState.draggingId;
-            setDragState({ draggingId: null, dragOverId: null, dragPosition: null });
-            if (!dragged) return;
-            const last = rootPages[rootPages.length - 1];
-            void movePage(uid, dragged, null, last ? last.order + 1000 : 0);
-          }}
-        >
-          {renderPageTree(rootPages, 0)}
-        </div>
+        roots.map((page) => renderRow(page, 0))
+      )}
+
+      {movingId && (
+        <MoveToDialog
+          uid={uid}
+          pageId={movingId}
+          onClose={() => setMovingId(null)}
+        />
       )}
     </div>
   );
 }
 
-function getSubtreeIds(pages: TreePage[], pageId: string): string[] {
-  const result = [pageId];
-  for (const page of pages) {
-    if (page.parentId === pageId) {
-      result.push(...getSubtreeIds(pages, page.id));
-    }
-  }
-  return result;
+function MoveToDialog({ uid, pageId, onClose }: { uid: string; pageId: string; onClose: () => void }) {
+  const { pages, meta, movePage } = useNotesStore();
+  const [search, setSearch] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const excluded = React.useMemo(() => new Set(getSubtreeIds(pages, pageId)), [pages, pageId]);
+  const parents = React.useMemo(() => effectiveParents(pages), [pages]);
+  const depthMap = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const page of pages) if (page.status === "active") map.set(page.id, depthOf(pages, page.id));
+    return map;
+  }, [pages]);
+
+  const options = pages
+    .filter((page) => page.status === "active" && !excluded.has(page.id))
+    .filter((page) => {
+      const title = meta.get(page.id)?.title ?? "";
+      return search.trim() === "" || title.toLowerCase().includes(search.trim().toLowerCase());
+    })
+    .sort((a, b) => {
+      const titleA = meta.get(a.id)?.title ?? "";
+      const titleB = meta.get(b.id)?.title ?? "";
+      return titleA.localeCompare(titleB);
+    });
+
+  const choose = async (parentId: string | null) => {
+    setBusy(true);
+    const siblings = pages
+      .filter((page) => page.parentId === parentId && page.id !== pageId)
+      .sort((a, b) => a.order - b.order);
+    const last = siblings.reduce<number | null>((max, page) => (max === null || page.order > max ? page.order : max), null);
+    const ok = await movePage(uid, pageId, parentId, orderBetween(last, null));
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Move page</DialogTitle>
+          <DialogDescription>Choose a new parent. A page can never move inside itself.</DialogDescription>
+        </DialogHeader>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Filter pages…"
+            aria-label="Filter pages"
+            className="w-full rounded-md border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none"
+          />
+        </div>
+        <div className="max-h-64 overflow-y-auto rounded-md border border-border p-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void choose(null)}
+            className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-secondary disabled:opacity-50"
+          >
+            Top level
+          </button>
+          {options.map((page) => (
+            <button
+              key={page.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void choose(page.id)}
+              style={{ paddingLeft: `${8 + (depthMap.get(page.id) ?? 1) * 12}px` }}
+              className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-secondary disabled:opacity-50"
+            >
+              <span className="line-clamp-1">{meta.get(page.id)?.title ?? "Untitled"}</span>
+              <span className="block text-[10px] text-muted-foreground">{parents.get(page.id) ? "Nested page" : "Top level"}</span>
+            </button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }

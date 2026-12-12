@@ -119,6 +119,8 @@ function GeneralSettingsContent() {
   const { enabled: shortcutsEnabled, setEnabled: setShortcutsEnabled, openHelp } = useShortcuts();
   const [mounted, setMounted] = React.useState(false);
   const [languageSaving, setLanguageSaving] = React.useState(false);
+  // One-time hydration flag: the controls that depend on it must not render before mount.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   React.useEffect(() => setMounted(true), []);
 
   async function changeLanguage(language: "en" | "bn") {
@@ -196,6 +198,23 @@ function GeneralSettingsContent() {
         </Row>
         <Row label="Default sort">
           <PrefSelect prefKey="studySort" label="Default sort" valueOf={(v) => v} parse={(v) => (v === "title" || v === "size" ? v : "recent")} options={[{ value: "recent", label: "Recently added" }, { value: "title", label: "Title" }, { value: "size", label: "File size" }]} width="w-44" />
+        </Row>
+      </Section>
+
+      <Section title="Notes" description="Where large Note pages are saved. Text is encrypted in your browser either way.">
+        <Row label="Large pages" hint="Ask each time, always use Google Drive, or keep it in Firebase while it fits under the size limit.">
+          <PrefSelect
+            prefKey="notesLargeBodies"
+            label="Large Note pages"
+            valueOf={(v) => v}
+            parse={(v) => (v === "drive" || v === "keep" ? v : "ask")}
+            options={[
+              { value: "ask", label: "Ask each time" },
+              { value: "drive", label: "Google Drive" },
+              { value: "keep", label: "Keep in Firebase" },
+            ]}
+            width="w-44"
+          />
         </Row>
       </Section>
 

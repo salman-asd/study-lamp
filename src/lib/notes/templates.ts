@@ -2,6 +2,7 @@
  * Static note templates. Pure data/builders: no Firebase, no React.
  * Each build() returns a valid Tiptap JSON document.
  */
+import { format } from "date-fns";
 
 export interface NoteTemplateDefinition {
   id: string;
@@ -13,10 +14,20 @@ export interface NoteTemplateDefinition {
 
 type JsonNode = Record<string, unknown>;
 
-const text = (value: string, marks?: JsonNode[]): JsonNode => ({ type: "text", text: value, ...(marks ? { marks } : {}) });
-const bold = (value: string): JsonNode => text(value, [{ type: "bold" }]);
-const paragraph = (...content: JsonNode[]): JsonNode => ({ type: "paragraph", content });
-const heading = (level: number, value: string): JsonNode => ({ type: "heading", attrs: { level }, content: [text(value)] });
+/** ProseMirror rejects empty text nodes, so an empty string becomes no node at all. */
+const text = (value: string, marks?: JsonNode[]): JsonNode | null =>
+  value === "" ? null : { type: "text", text: value, ...(marks ? { marks } : {}) };
+const defined = (nodes: Array<JsonNode | null>): JsonNode[] => nodes.filter((node): node is JsonNode => node !== null);
+const bold = (value: string): JsonNode | null => text(value, [{ type: "bold" }]);
+const paragraph = (...content: Array<JsonNode | null>): JsonNode => {
+  const nodes = defined(content);
+  return nodes.length ? { type: "paragraph", content: nodes } : { type: "paragraph" };
+};
+const heading = (level: number, value: string): JsonNode => ({
+  type: "heading",
+  attrs: { level },
+  content: defined([text(value)]),
+});
 const bulletItem = (value: string): JsonNode => ({ type: "listItem", content: [paragraph(text(value))] });
 const bulletList = (...items: string[]): JsonNode => ({ type: "bulletList", content: items.map(bulletItem) });
 const orderItem = (value: string): JsonNode => ({ type: "listItem", content: [paragraph(text(value))] });
@@ -35,12 +46,14 @@ const table = (rows: string[][]): JsonNode => ({
     type: "tableRow",
     content: row.map((cell) => ({
       type: rowIndex === 0 ? "tableHeader" : "tableCell",
+      // An empty cell is an empty paragraph, never an empty text node.
       content: [paragraph(text(cell))],
     })),
   })),
 });
 
-const iso = (date: Date) => date.toISOString().slice(0, 10);
+/** Local date (M4): toISOString() would show yesterday for UTC+6 users before 06:00. */
+const iso = (date: Date) => format(date, "yyyy-MM-dd");
 
 export const NOTE_TEMPLATES: NoteTemplateDefinition[] = [
   {

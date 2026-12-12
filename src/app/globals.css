@@ -419,6 +419,26 @@ body {
   margin: 1rem 0;
 }
 
+/* Note callout block (v11.2 F8.3). The tone attribute is stored in the document. */
+.ProseMirror .callout,
+.rich-text-content .callout {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.5);
+}
+.ProseMirror .callout[data-tone="warning"],
+.rich-text-content .callout[data-tone="warning"] {
+  border-color: hsl(38 92% 50% / 0.5);
+  background: hsl(38 92% 50% / 0.12);
+}
+.ProseMirror .callout[data-tone="success"],
+.rich-text-content .callout[data-tone="success"] {
+  border-color: hsl(142 71% 45% / 0.5);
+  background: hsl(142 71% 45% / 0.12);
+}
+
 /* Tiptap's placeholder extension marks an empty document with this class.
    Previously the placeholder was passed as an `attributes.placeholder`
    attribute, which renders nothing in a contenteditable element — the only

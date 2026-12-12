@@ -2,76 +2,21 @@
 
 import { Extension } from "@tiptap/core";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
-import type { Editor } from "@tiptap/react";
-
-interface SlashItem {
-  title: string;
-  icon: string;
-  command: (editor: Editor) => void;
-  keywords: string;
-}
-
-const SLASH_ITEMS: SlashItem[] = [
-  { title: "Heading 1", icon: "H1", command: (e) => e.chain().focus().toggleHeading({ level: 1 }).run(), keywords: "h1 heading large" },
-  { title: "Heading 2", icon: "H2", command: (e) => e.chain().focus().toggleHeading({ level: 2 }).run(), keywords: "h2 heading medium" },
-  { title: "Heading 3", icon: "H3", command: (e) => e.chain().focus().toggleHeading({ level: 3 }).run(), keywords: "h3 heading small" },
-  { title: "Bullet List", icon: "•", command: (e) => e.chain().focus().toggleBulletList().run(), keywords: "ul list bullets" },
-  { title: "Numbered List", icon: "1.", command: (e) => e.chain().focus().toggleOrderedList().run(), keywords: "ol list numbers" },
-  { title: "Task List", icon: "☑", command: (e) => e.chain().focus().toggleTaskList().run(), keywords: "todo checklist tasks" },
-  { title: "Quote", icon: "❝", command: (e) => e.chain().focus().toggleBlockquote().run(), keywords: "blockquote" },
-  { title: "Code Block", icon: "{ }", command: (e) => e.chain().focus().setCodeBlock().run(), keywords: "code pre" },
-  { title: "Table", icon: "▦", command: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), keywords: "grid table" },
-  { title: "Collapsible Section", icon: "▸", command: (e) => e.chain().focus().setDetails().run(), keywords: "details summary accordion" },
-  { title: "Horizontal Rule", icon: "—", command: (e) => e.chain().focus().setHorizontalRule().run(), keywords: "hr divider line" },
-  { title: "Link", icon: "🔗", command: (e) => { const url = window.prompt("Enter URL:"); if (url) e.chain().focus().setLink({ href: url }).run(); }, keywords: "url hyperlink" },
-  { title: "Image", icon: "🖼", command: (e) => { const url = window.prompt("Enter image URL:"); if (url) e.chain().focus().setImage({ src: url }).run(); }, keywords: "img photo picture" },
-];
-
-function filterItems(query: string): SlashItem[] {
-  const q = query.toLowerCase();
-  return SLASH_ITEMS.filter((item) => item.title.toLowerCase().includes(q) || item.keywords.includes(q));
-}
+import {
+  SLASH_GROUPS,
+  filterCommands,
+  type SlashCommandDef,
+} from "@/lib/notes/slashCommands";
 
 interface MenuState {
   menu: HTMLDivElement | null;
-  items: SlashItem[];
+  items: SlashCommandDef[];
   selected: number;
-  command: (item: SlashItem) => void;
+  command: (item: SlashCommandDef) => void;
   position: (rect: DOMRect | null) => void;
 }
 
-function paintMenu(state: MenuState) {
-  if (!state.menu) return;
-  state.menu.innerHTML = "";
-  if (state.items.length === 0) {
-    state.menu.remove();
-    state.menu = null;
-    return;
-  }
-  state.items.forEach((item, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.index = String(index);
-    button.className =
-      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors " +
-      (index === state.selected ? "bg-secondary" : "hover:bg-secondary/60");
-    const icon = document.createElement("span");
-    icon.className = "w-5 shrink-0 text-center text-xs text-muted-foreground";
-    icon.textContent = item.icon;
-    const label = document.createElement("span");
-    label.textContent = item.title;
-    button.append(icon, label);
-    button.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      state.command(item);
-      state.menu?.remove();
-      state.menu = null;
-    });
-    state.menu!.appendChild(button);
-  });
-}
-
-/** Slash menu as a real Tiptap extension (Suggestion returns a ProseMirror plugin, not a React component). */
+/** Slash menu as a real Tiptap extension (Suggestion returns a ProseMirror plugin). */
 export const SlashCommand = Extension.create({
   name: "slashCommand",
   addProseMirrorPlugins() {
@@ -85,35 +30,48 @@ export const SlashCommand = Extension.create({
     };
 
     return [
-      Suggestion<SlashItem>({
+      Suggestion<SlashCommandDef>({
         editor,
         char: "/",
-        startOfLine: true,
-        allowSpaces: false,
-        items: ({ query }) => filterItems(query),
+        startOfLine: false,
+        allowSpaces: true,
+        items: ({ query }) => filterCommands(query),
+        allow: ({ state: editorState, range }) => {
+          const $from = editorState.doc.resolve(range.from);
+          const previous =
+            range.from > $from.start() ? editorState.doc.textBetween(range.from - 1, range.from) : " ";
+          return !$from.parent.type.name.toLowerCase().includes("codeblock") && /\s/.test(previous);
+        },
         command: ({ editor: currentEditor, range, props }) => {
           currentEditor.chain().focus().deleteRange(range).run();
-          props.command(currentEditor);
+          props.run(currentEditor);
         },
         render: () => ({
-          onStart: (props: SuggestionProps<SlashItem>) => {
+          onStart: (props: SuggestionProps<SlashCommandDef>) => {
             state.items = props.items;
             state.selected = 0;
             state.command = (item) => props.command(item);
             state.menu = document.createElement("div");
+            state.menu.id = "note-slash-menu";
             state.menu.className =
-              "fixed z-50 min-w-[200px] rounded-md border border-border bg-popover p-1 shadow-lg";
+              "fixed z-50 max-h-80 min-w-[260px] overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg";
             state.menu.setAttribute("role", "listbox");
+            state.menu.setAttribute("aria-label", "Insert block");
+            state.menu.setAttribute("aria-activedescendant", "note-slash-option-0");
             state.position = (rect) => {
               if (!state.menu || !rect) return;
-              state.menu.style.left = `${rect.left}px`;
-              state.menu.style.top = `${rect.bottom + 4}px`;
+              const estimatedHeight = Math.min(320, state.items.length * 46 + 8);
+              const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+              const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
+              const flipUp = rect.bottom + estimatedHeight > viewportHeight && rect.top > estimatedHeight;
+              state.menu.style.left = `${Math.max(4, Math.min(rect.left, viewportWidth - 280))}px`;
+              state.menu.style.top = flipUp ? `${Math.max(4, rect.top - estimatedHeight - 4)}px` : `${rect.bottom + 4}px`;
             };
             state.position(props.clientRect?.() ?? null);
             document.body.appendChild(state.menu);
             paintMenu(state);
           },
-          onUpdate: (props: SuggestionProps<SlashItem>) => {
+          onUpdate: (props: SuggestionProps<SlashCommandDef>) => {
             state.items = props.items;
             state.selected = 0;
             state.command = (item) => props.command(item);
@@ -129,7 +87,8 @@ export const SlashCommand = Extension.create({
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               if (state.items.length === 0) return false;
               state.selected =
-                (state.selected + (event.key === "ArrowDown" ? 1 : -1) + state.items.length) % state.items.length;
+                (state.selected + (event.key === "ArrowDown" ? 1 : -1) + state.items.length) %
+                state.items.length;
               paintMenu(state);
               return true;
             }
@@ -153,3 +112,60 @@ export const SlashCommand = Extension.create({
     ];
   },
 });
+
+function paintMenu(state: MenuState) {
+  if (!state.menu) return;
+  state.menu.innerHTML = "";
+  if (state.items.length === 0) {
+    state.menu.remove();
+    state.menu = null;
+    return;
+  }
+  state.menu.setAttribute("aria-activedescendant", `note-slash-option-${state.selected}`);
+
+  let flatIndex = 0;
+  for (const group of SLASH_GROUPS) {
+    const items = state.items.filter((item) => item.group === group);
+    if (items.length === 0) continue;
+    const heading = document.createElement("div");
+    heading.className = "px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground";
+    heading.textContent = group;
+    state.menu.appendChild(heading);
+
+    for (const item of items) {
+      const index = flatIndex++;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = `note-slash-option-${index}`;
+      button.dataset.index = String(index);
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", String(index === state.selected));
+      button.className =
+        "flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors cursor-pointer " +
+        (index === state.selected ? "bg-secondary" : "hover:bg-secondary/60");
+
+      const icon = document.createElement("span");
+      icon.className = "mt-0.5 w-5 shrink-0 text-center text-xs text-muted-foreground";
+      icon.textContent = item.icon;
+
+      const copy = document.createElement("span");
+      copy.className = "min-w-0";
+      const title = document.createElement("span");
+      title.className = "block truncate";
+      title.textContent = item.title;
+      const description = document.createElement("span");
+      description.className = "block truncate text-xs text-muted-foreground";
+      description.textContent = item.description;
+      copy.append(title, description);
+
+      button.append(icon, copy);
+      button.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        state.command(item);
+        state.menu?.remove();
+        state.menu = null;
+      });
+      state.menu.appendChild(button);
+    }
+  }
+}

@@ -23,6 +23,7 @@ import { hasCompletedOnboarding, normalizeUserInterests } from "@/lib/userIntere
 import { shouldBlockUnverified } from "@/lib/emailVerification";
 import { clearLocalBlobs } from "@/lib/blobClientBrowser";
 import { clearNoteKey } from "@/lib/notes/keyCache";
+import { clearAllDrafts } from "@/lib/notes/drafts";
 import type { UserProfile } from "@/types";
 
 interface AuthContextValue {
@@ -225,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fbSignOut(auth);
     clearNoteKey();
     await clearLocalBlobs().catch(() => {}); // P4: no document data stays in this browser after sign-out
+    await clearAllDrafts().catch(() => {}); // F10: plaintext note drafts must not survive sign-out
   }, []);
 
   const resetPassword = React.useCallback(async (email: string) => {

@@ -5,6 +5,8 @@
 
 export type StudyDock = "right" | "bottom" | "hidden";
 export type ReaderZoomPref = "fit-width" | "fit-page" | "actual";
+/** D54: ask every time, always use Drive, or keep in Firebase while it fits. */
+export type NotesLargeBodies = "ask" | "drive" | "keep";
 
 export interface GeneralPrefs {
   studyViewMode: "grid" | "list";
@@ -17,8 +19,8 @@ export interface GeneralPrefs {
   viewerGoogleSheet: "reader" | "google-preview";
   /** Word and Excel files. */
   viewerOffice: "reader" | "drive-preview";
-  /** Whether to allow large note bodies (>20 KB) to be stored in Google Drive. */
-  notesLargeBodies: boolean;
+  /** Where large note bodies go: ask, always Drive, or keep in Firebase while it fits. */
+  notesLargeBodies: NotesLargeBodies;
 }
 
 export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
@@ -30,14 +32,14 @@ export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
   viewerGoogleDoc: "reader",
   viewerGoogleSheet: "reader",
   viewerOffice: "reader",
-  notesLargeBodies: false,
+  notesLargeBodies: "ask",
 };
 
 export const GENERAL_PREF_KEYS = Object.keys(DEFAULT_GENERAL_PREFS) as Array<keyof GeneralPrefs>;
 
 export const MAX_GENERAL_PREFS_BYTES = 1024;
 
-const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<GeneralPrefs[K]> } = {
+const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   studyViewMode: ["grid", "list"],
   studySort: ["recent", "title", "size"],
   studyDock: ["right", "bottom", "hidden", null],
@@ -46,11 +48,19 @@ const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<GeneralPrefs[K]> } = {
   viewerGoogleDoc: ["reader", "google-preview"],
   viewerGoogleSheet: ["reader", "google-preview"],
   viewerOffice: ["reader", "drive-preview"],
-  notesLargeBodies: [true, false],
+  notesLargeBodies: ["ask", "drive", "keep"],
 };
 
 export function isValidGeneralPref<K extends keyof GeneralPrefs>(key: K, value: unknown): value is GeneralPrefs[K] {
-  return (ALLOWED[key] as ReadonlyArray<unknown>).includes(value);
+  return ALLOWED[key].includes(value);
+}
+
+/** Accepts the legacy booleans: true -> drive, false -> ask (D54). */
+export function normalizeNotesLargeBodies(value: unknown): NotesLargeBodies | undefined {
+  if (value === true) return "drive";
+  if (value === false) return "ask";
+  if (value === "ask" || value === "drive" || value === "keep") return value;
+  return undefined;
 }
 
 /** Keeps only known keys with valid values; everything else is dropped. Never throws. */
@@ -60,6 +70,11 @@ export function sanitizePartialPrefs(input: unknown): Partial<GeneralPrefs> {
   const source = input as Record<string, unknown>;
   for (const key of GENERAL_PREF_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    if (key === "notesLargeBodies") {
+      const normalized = normalizeNotesLargeBodies(source[key]);
+      if (normalized) result[key] = normalized;
+      continue;
+    }
     if (isValidGeneralPref(key, source[key])) result[key] = source[key];
   }
   return result as Partial<GeneralPrefs>;

@@ -90,3 +90,38 @@ export async function clearDraft(uid: string, pageId: string): Promise<void> {
     // ignore
   }
 }
+
+/**
+ * Sign-out privacy cleanup (v11.2 F10): drafts are plaintext on this device, so
+ * the whole database is removed. Best-effort; a blocked delete still resolves.
+ */
+export async function clearAllDrafts(): Promise<void> {
+  try {
+    const dbp = openDb();
+    if (dbp) {
+      const db = await dbp;
+      db.close();
+    }
+  } catch {
+    // ignore
+  }
+  dbPromise = null;
+  if (typeof indexedDB === "undefined") return;
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase(DB_NAME);
+    request.onsuccess = request.onerror = request.onblocked = () => resolve();
+  });
+}
+
+/** Drafts older than 30 days are useless; delete them when a page opens (F10). */
+export async function clearStaleDraft(
+  uid: string,
+  pageId: string,
+  maxAgeMs = 30 * 24 * 60 * 60 * 1000
+): Promise<boolean> {
+  const draft = await loadDraft(uid, pageId);
+  if (!draft) return false;
+  if (Date.now() - draft.savedAt < maxAgeMs) return false;
+  await clearDraft(uid, pageId);
+  return true;
+}

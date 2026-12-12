@@ -23,6 +23,31 @@ changing a key there changes it everywhere. Add a test line in `src/lib/shortcut
 | | `?` | Show the shortcut list |
 | Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `S` | Home, Playlists, Library, Study Materials, Continue Learning, Watch Later, Favorites, Goals, Roadmap, Settings |
 
+## Note (page tree and editor)
+
+These keys work only while the Note page tree or editor has focus. They are local to Note; the global
+`SHORTCUTS` list above does not fire while the editor is focused.
+
+| Area | Key | Action |
+|---|---|---|
+| Page tree | `Enter` | Open the focused page |
+| | `↑` / `↓` | Move focus to the previous / next visible row |
+| | `Alt+↑` / `Alt+↓` | Move the focused page up / down among its siblings |
+| | `→` | Expand the page, or focus its first child when already expanded |
+| | `←` | Collapse the page, or focus its parent when already collapsed |
+| | `F2` | Rename the focused page |
+| Editor | `/` (after a space or at the start of a block) | Open the insert-block menu (headings, lists, quote, toggle, callout, and more) |
+| | `↑` / `↓` | Move through the `/` menu |
+| | `Enter` | Insert the selected `/` menu item |
+| | `Esc` | Close the `/` menu, the selection toolbar, or leave a text field |
+| | `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+U` | Bold, italic, underline |
+| | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo, redo |
+| | Select text | Show the selection toolbar (headings, bold/italic/underline/strike, code, highlight, colour, alignment, link) |
+
+The page menu (the row's `⋯` button) has the mouse equivalents: New subpage, Rename, Favorite, Move to…,
+Move up/down, Indent/Outdent, Duplicate, Duplicate with subpages, Archive and Move to Trash. Selecting a
+page always closes the mobile page-list drawer.
+
 ## Rules
 
 - Nothing fires while you type (input, textarea, select, editor). `Esc` leaves a text box.

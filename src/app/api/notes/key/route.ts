@@ -12,5 +12,8 @@ export const GET = withAuthedRoute(async ({ uid }) => {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=/g, "");
-  return NextResponse.json({ keyId, key: base64url });
+  return NextResponse.json(
+    { keyId, key: base64url },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }, { scope: "notes", preset: "default" });

@@ -111,6 +111,24 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || data[key] is timestamp;
     }
 
+    // ── Note Light (v11.2) ─────────────────────────────────────────────
+    function notePageKeys() {
+      return ['parentId', 'order', 'depth', 'titleCiphertext', 'tagsCiphertext', 'excerptCiphertext',
+              'status', 'isFavorite', 'isTemplate', 'templateId', 'createdAt', 'updatedAt', 'deletedAt', 'bodyRef'];
+    }
+
+    function noteBodyShape(d) {
+      return d.keys().hasOnly(['kind', 'content', 'comp', 'bytes', 'rev', 'key', 'version'])
+        && d.rev is int && d.rev >= 1
+        && (
+          (d.kind == 'inline' && d.content is string && d.content.size() <= 60000
+            && d.comp in ['gz', 'none'] && d.bytes is number && d.bytes <= 60000)
+          ||
+          (d.kind == 'drive' && d.key is string && d.key.size() <= 100
+            && d.version is string && d.bytes is number && d.bytes <= 5000000)
+        );
+    }
+
     function sameDriveReferences() {
       return request.resource.data.get('driveFileId', null) == resource.data.get('driveFileId', null) &&
         request.resource.data.get('driveConnectionId', null) == resource.data.get('driveConnectionId', null) &&
@@ -514,14 +532,15 @@ service cloud.firestore {
       match /notePages/{pageId} {
         allow read: if isSelf(uid);
         allow create: if isSelf(uid) &&
+          request.resource.data.keys().hasOnly(notePageKeys()) &&
           optionalNullableString(request.resource.data, 'parentId', 100) &&
           request.resource.data.order is number &&
-          request.resource.data.order >= 0 &&
+          request.resource.data.order >= 0 && request.resource.data.order <= 1000000 &&
           request.resource.data.depth is int &&
           request.resource.data.depth >= 1 && request.resource.data.depth <= 8 &&
-          request.resource.data.titleCiphertext is string &&
-          request.resource.data.tagsCiphertext is string &&
-          request.resource.data.excerptCiphertext is string &&
+          request.resource.data.titleCiphertext is string && request.resource.data.titleCiphertext.size() <= 5000 &&
+          request.resource.data.tagsCiphertext is string && request.resource.data.tagsCiphertext.size() <= 10000 &&
+          request.resource.data.excerptCiphertext is string && request.resource.data.excerptCiphertext.size() <= 5000 &&
           request.resource.data.status in ['active', 'archived', 'trashed'] &&
           request.resource.data.isFavorite is bool &&
           request.resource.data.isTemplate is bool &&
@@ -530,6 +549,8 @@ service cloud.firestore {
           request.resource.data.updatedAt is timestamp &&
           optionalTimestamp(request.resource.data, 'deletedAt');
         allow update: if isSelf(uid) &&
+          request.resource.data.keys().hasOnly(notePageKeys()) &&
+          request.resource.data.createdAt == resource.data.createdAt &&
           optionalNullableString(request.resource.data, 'parentId', 100) &&
           optionalNumberInRange(request.resource.data, 'order', 0, 1000000) &&
           optionalIntInRange(request.resource.data, 'depth', 1, 8) &&
@@ -547,39 +568,28 @@ service cloud.firestore {
 
       match /notePageBodies/{pageId} {
         allow read: if isSelf(uid);
-        allow create, update: if isSelf(uid) &&
-          request.resource.data.rev is int &&
-          request.resource.data.rev >= 1 &&
-          (!('rev' in resource.data) || request.resource.data.rev == resource.data.rev + 1) &&
-          (
-            // inline body
-            (request.resource.data.kind == 'inline' &&
-              request.resource.data.content is string &&
-              request.resource.data.comp in ['gz', 'none'] &&
-              request.resource.data.bytes is number &&
-              request.resource.data.bytes <= 50000)
-            ||
-            // drive pointer
-            (request.resource.data.kind == 'drive' &&
-              request.resource.data.key is string &&
-              request.resource.data.version is string &&
-              request.resource.data.bytes is number &&
-              request.resource.data.bytes <= 5000000)
-          );
+        // On create `resource` is null, so create and update must be separate rules.
+        allow create: if isSelf(uid) &&
+          noteBodyShape(request.resource.data) &&
+          request.resource.data.rev == 1;
+        allow update: if isSelf(uid) &&
+          noteBodyShape(request.resource.data) &&
+          request.resource.data.rev == resource.data.rev + 1;   // stale tab/device is rejected here
         allow delete: if isSelf(uid);
       }
 
       match /noteTemplates/{templateId} {
         allow read: if isSelf(uid);
         allow create: if isSelf(uid) &&
-          request.resource.data.name is string &&
-          request.resource.data.name.size() <= 200 &&
-          request.resource.data.content is string &&
+          request.resource.data.keys().hasOnly(['name', 'content', 'createdAt', 'updatedAt']) &&
+          request.resource.data.name is string && request.resource.data.name.size() <= 120 &&
+          request.resource.data.content is string && request.resource.data.content.size() <= 30000 &&
           request.resource.data.createdAt is timestamp &&
           request.resource.data.updatedAt is timestamp;
         allow update: if isSelf(uid) &&
-          optionalString(request.resource.data, 'name', 200) &&
-          optionalString(request.resource.data, 'content', 5000000) &&
+          request.resource.data.keys().hasOnly(['name', 'content', 'createdAt', 'updatedAt']) &&
+          request.resource.data.name.size() <= 120 &&
+          request.resource.data.content.size() <= 30000 &&
           request.resource.data.updatedAt is timestamp;
         allow delete: if isSelf(uid);
       }
@@ -587,6 +597,7 @@ service cloud.firestore {
       match /noteKeys/{keyId} {
         allow read, write: if false; // only server (Admin SDK) via getOrCreateUserDataKey
       }
+    }   // closes match /users/{uid}
 
     match /roadmapTemplates/{templateId} {
       allow read: if isSignedIn() && isActive();

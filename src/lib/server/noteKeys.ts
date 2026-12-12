@@ -94,6 +94,42 @@ async function unwrapDataKey(wrappedBase64: string, kek: CryptoKey): Promise<Uin
   return new Uint8Array(await crypto.subtle.exportKey("raw", key));
 }
 
+type KeyDoc = { wrappedKey?: unknown; keyId?: unknown };
+
+/** Unwraps the stored key with the current KEK, or the previous one during rotation (then re-wraps). */
+async function unwrapStored(
+  data: KeyDoc,
+  kek: CryptoKey,
+  previousKek: CryptoKey | null,
+  ref: { update: (data: Record<string, unknown>) => Promise<unknown> }
+): Promise<{ keyId: string; key: Uint8Array }> {
+  if (typeof data.wrappedKey !== "string" || typeof data.keyId !== "string") {
+    throw new Error("Stored note key is malformed");
+  }
+  const keyId = data.keyId;
+
+  try {
+    return { keyId, key: await unwrapDataKey(data.wrappedKey, kek) };
+  } catch {
+    if (previousKek) {
+      try {
+        const key = await unwrapDataKey(data.wrappedKey, previousKek);
+        // Re-wrap with the current KEK and update the document.
+        await ref.update({ wrappedKey: await wrapDataKey(key, kek) });
+        return { keyId, key };
+      } catch {
+        // fall through
+      }
+    }
+    throw new Error("Could not unwrap note data key with configured encryption keys");
+  }
+}
+
+function isAlreadyExists(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === 6 || code === "already-exists";
+}
+
 export async function getOrCreateUserDataKey(uid: string): Promise<{ keyId: string; key: Uint8Array }> {
   const ref = adminDb.collection("users").doc(uid).collection("noteKeys").doc("main");
   const snap = await ref.get();
@@ -104,36 +140,20 @@ export async function getOrCreateUserDataKey(uid: string): Promise<{ keyId: stri
   const previousKek = previousKey ? await deriveKEK(previousKey) : null;
 
   if (snap.exists) {
-    const data = snap.data()!;
-    const wrapped = data.wrappedKey as string;
-    const keyId = data.keyId as string;
-
-    // Try current KEK first
-    try {
-      const key = await unwrapDataKey(wrapped, kek);
-      return { keyId, key };
-    } catch {
-      // Try previous KEK for rotation
-      if (previousKek) {
-        try {
-          const key = await unwrapDataKey(wrapped, previousKek);
-          // Re-wrap with current KEK and update
-          const newWrapped = await wrapDataKey(key, kek);
-          await ref.update({ wrappedKey: newWrapped });
-          return { keyId, key };
-        } catch {
-          // fall through
-        }
-      }
-      throw new Error("Could not unwrap note data key with configured encryption keys");
-    }
+    return unwrapStored(snap.data() ?? {}, kek, previousKek, ref);
   }
 
-  // Create new data key
   const dataKey = crypto.getRandomValues(new Uint8Array(32));
   const keyId = `k${Date.now().toString(36)}`;
   const wrapped = await wrapDataKey(dataKey, kek);
 
-  await ref.set({ wrappedKey: wrapped, keyId, createdAt: Date.now() });
-  return { keyId, key: dataKey };
+  try {
+    // create() fails when a concurrent request (second tab or second host) won the race.
+    await ref.create({ wrappedKey: wrapped, keyId, createdAt: Date.now() });
+    return { keyId, key: dataKey };
+  } catch (err) {
+    if (!isAlreadyExists(err)) throw err;
+    const winner = await ref.get();
+    return unwrapStored(winner.data() ?? {}, kek, previousKek, ref);
+  }
 }

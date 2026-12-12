@@ -56,37 +56,6 @@
         { "fieldPath": "driveConnectionId", "order": "ASCENDING" },
         { "fieldPath": "driveFileId", "order": "ASCENDING" }
       ]
-    },
-    {
-      "collectionGroup": "notePages",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "parentId", "order": "ASCENDING" },
-        { "fieldPath": "order", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "notePages",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "updatedAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "notePages",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "isFavorite", "order": "ASCENDING" },
-        { "fieldPath": "updatedAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "noteTemplates",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "updatedAt", "order": "DESCENDING" }
-      ]
     }
   ],
   "fieldOverrides": [

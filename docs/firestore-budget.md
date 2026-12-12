@@ -50,6 +50,25 @@ Not measured yet: it needs a browser session with real data. Fill this table wit
 - `users/{uid}.generalPrefs`: one map, whitelisted and validated on the server, always well under 1 KB. **1 read per login** (`GET /api/preferences/general`, cached in the browser and in `localStorage`) and **1 read + 1 write per changed setting** (`PUT`). Nothing is written per event; an unchanged value sends no request. It does not touch `aiSettings`.
 - Thumbnail status counts (Settings → Google → Drive): aggregate `count()` queries only when the card is opened, cached in the response for 60 seconds.
 
+## Note (v11.2): expected cost per action
+
+The numbers below come from the code paths (and the pure planner/controller tests), not from a live
+`window.__fsUsage()` session yet. Run that session after deploy to replace them with measured values.
+
+| Action | Firestore reads | Firestore writes | Notes |
+|---|---|---|---|
+| Open `/notes` | 1 `notePages` query (≤ 500 docs) + 1 `noteTemplates` query (≤ 30 docs) + 1 `noteKeys/main` read on the first page use | 0 | Tree/favorites/recent/tags are derived in memory; there is no per-action re-read. |
+| Open a page | 1 `notePageBodies/{pageId}` read; + Drive blob/pointer only when the page is Drive-backed | 0 | `/api/notes/key` is cached for the session; it is not called per page. |
+| 10 minutes of typing | 0 | ≤ 6 body writes/min (2 s debounce, ≥ 10 s gap) + at most 1 `touchPage` write per 2 minutes | Each body write is one body document; the excerpt/metadata touch is separate and throttled. Drafts are IndexedDB, not Firestore. |
+| Rename, move, indent/outdent, favorite, archive | 0 | 1 `notePages` update | Optimistic; a failure rolls back. |
+| Trash / restore | 0 | 1 `notePages` update | Trashed pages leave the tree through the in-memory list. |
+| Delete permanently / empty trash | 0 | 1 delete per page (body + page, plus blob/pointer cleanup) | Chunks of ≤ 400; retention purge does at most 20 expired roots when `/notes` opens. |
+| Search | 0 queries | 0 | Searches decrypted titles/tags/excerpts already in memory. |
+| Duplicate (with subpages) | 1 body read per copied page (plus Drive when the source is Drive-backed) | 1 page + 1 body write per copy, capped at 50 | Re-encrypts with the new page id. |
+
+Target to verify: favorites/moves/renames must not move the read counter. The only routine reads after
+the first load are a page open and the one-per-session key fetch.
+
 ## P5 / P6 notes
 
 - Extracted document text: no `content/*` chunk writes any more; cache = `doctext` Drive blob (1 pointer read per extraction, +1 pointer write when cold). Legacy chunks are read once, copied, hash-verified, then deleted.

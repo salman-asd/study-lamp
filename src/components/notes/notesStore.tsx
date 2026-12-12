@@ -1,104 +1,134 @@
 "use client";
 
 import * as React from "react";
-import { listPages, createPage, updatePageMeta, updatePageText, deletePage, restorePage, loadBody, saveBody, listTemplates, createTemplate, loadTemplateBody, deleteTemplate } from "@/lib/notes/data";
-import { NotePageMeta, NoteTemplate, NoteSearchHit } from "@/types";
-import { validateDepth, getSubtreeIds, wouldExceedMaxPages, MAX_DEPTH, MAX_PAGES } from "@/lib/notes/tree";
-import { decryptMetaFields } from "@/lib/notes/data";
+import { toast } from "sonner";
+import { Timestamp } from "@/lib/firestore/instrumented";
+import {
+  listPages,
+  createPage,
+  updatePageMeta,
+  updatePageText,
+  deletePage,
+  deletePagesPermanently,
+  loadBody,
+  saveBody,
+  listTemplates,
+  createTemplate,
+  deleteTemplate,
+  decryptMetaFields,
+  touchPage,
+  type LoadedBody,
+  type SaveResult,
+} from "@/lib/notes/data";
+import type { NotePageMeta, NoteTemplate, NoteSearchHit } from "@/types";
+import {
+  canMove,
+  depthOf,
+  getSubtreeIds,
+  isEffectivelyHidden,
+  orderBetween,
+  wouldExceedMaxPages,
+  MAX_PAGES,
+} from "@/lib/notes/tree";
+import { pagesReducer, type PagesAction } from "@/lib/notes/pagesState";
+import { planPageStorage, type DriveStatus, type LargePref } from "@/lib/notes/pageStorage";
 
-export type NotesView = "tree" | "trash" | "search";
+export type NotesView = "tree" | "archive" | "trash" | "search";
 
-type PageMetaUpdates = Parameters<typeof updatePageMeta>[2];
+export interface PageMetaInfo {
+  cipher: string;
+  title: string;
+  tags: string[];
+  excerpt: string;
+  failed?: boolean;
+}
+
+export interface DuplicateOptions {
+  withSubpages?: boolean;
+}
 
 interface NotesState {
-  // Data
   pages: NotePageMeta[];
   templates: NoteTemplate[];
+  meta: Map<string, PageMetaInfo>;
   searchHits: NoteSearchHit[];
-  
-  // UI state
+
   view: NotesView;
   selectedPageId: string | null;
   searchQuery: string;
   sidebarCollapsed: boolean;
+  sidebarOpen: boolean;
   expandedPageIds: Set<string>;
   loading: boolean;
+  loadError: string | null;
   error: string | null;
-  
-  // Actions
+
   loadPages: (uid: string) => Promise<void>;
   loadTemplates: (uid: string) => Promise<void>;
   setView: (view: NotesView) => void;
   setSelectedPageId: (pageId: string | null) => void;
   setSearchQuery: (query: string) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  setSidebarOpen: (open: boolean) => void;
   togglePageExpanded: (pageId: string) => void;
   isPageExpanded: (pageId: string) => boolean;
-  
-  // Page operations
+  clearError: () => void;
+
   createNewPage: (uid: string, parentId?: string | null) => Promise<string | null>;
-  updatePage: (uid: string, pageId: string, updates: PageMetaUpdates) => Promise<void>;
-  movePage: (uid: string, pageId: string, newParentId: string | null, newOrder: number) => Promise<void>;
+  movePage: (uid: string, pageId: string, newParentId: string | null, newOrder: number) => Promise<boolean>;
   deletePage: (uid: string, pageId: string, hard?: boolean) => Promise<void>;
+  hardDeletePages: (uid: string, pageIds: string[]) => Promise<void>;
+  emptyTrash: (uid: string) => Promise<void>;
+  purgeExpired: (uid: string) => Promise<void>;
   restorePage: (uid: string, pageId: string) => Promise<void>;
   toggleFavorite: (uid: string, pageId: string) => Promise<void>;
   toggleArchive: (uid: string, pageId: string) => Promise<void>;
-  duplicatePage: (uid: string, pageId: string) => Promise<string | null>;
-  
-  // Search
-  performSearch: (uid: string, query: string) => Promise<void>;
-  
-  // Templates
+  duplicatePage: (uid: string, pageId: string, options?: DuplicateOptions) => Promise<string | null>;
+
+  performSearch: (uid: string, query: string) => Promise<NoteSearchHit[]>;
+
   createTemplateFromPage: (uid: string, pageId: string, name: string) => Promise<void>;
-  applyTemplate: (uid: string, templateId: string, pageId: string) => Promise<void>;
   deleteTemplate: (uid: string, templateId: string) => Promise<void>;
-  
-  // Body
-  loadPageBody: (uid: string, pageId: string) => Promise<unknown | null>;
-  savePageBody: (uid: string, pageId: string, content: unknown, prefs?: { notesLargeBodies: boolean; allowInlineOverflow?: boolean }) => Promise<void>;
-  savePageText: (uid: string, pageId: string, fields: { title?: string; tags?: string[]; excerpt?: string }) => Promise<void>;
-  createPageWithContent: (uid: string, parentId: string | null, title: string, content: unknown) => Promise<string | null>;
+
+  loadPageBody: (uid: string, pageId: string) => Promise<LoadedBody>;
+  savePageBody: (
+    uid: string,
+    pageId: string,
+    content: unknown,
+    opts: { expectedRev: number; store: "inline" | "drive" }
+  ) => Promise<SaveResult>;
+  savePageText: (
+    uid: string,
+    pageId: string,
+    fields: { title?: string; tags?: string[]; excerpt?: string }
+  ) => Promise<void>;
+  touchPage: (
+    uid: string,
+    pageId: string,
+    fields: { excerpt?: string; bodyRef?: NotePageMeta["bodyRef"] }
+  ) => Promise<void>;
+  planStorage: (args: {
+    storedBytes: number;
+    chars: number;
+    driveStatus: DriveStatus;
+    pref: LargePref;
+    current: "inline" | "drive";
+  }) => ReturnType<typeof planPageStorage>;
+  createPageWithContent: (
+    uid: string,
+    parentId: string | null,
+    title: string,
+    content: unknown
+  ) => Promise<string | null>;
 }
 
-const initialState: NotesState = {
-  pages: [],
-  templates: [],
-  searchHits: [],
-  view: "tree",
-  selectedPageId: null,
-  searchQuery: "",
-  sidebarCollapsed: false,
-  expandedPageIds: new Set(),
-  loading: false,
-  error: null,
-  
-  loadPages: async () => {},
-  loadTemplates: async () => {},
-  setView: () => {},
-  setSelectedPageId: () => {},
-  setSearchQuery: () => {},
-  setSidebarCollapsed: () => {},
-  togglePageExpanded: () => {},
-  isPageExpanded: () => false,
-  createNewPage: async () => null,
-  updatePage: async () => {},
-  movePage: async () => {},
-  deletePage: async () => {},
-  restorePage: async () => {},
-  toggleFavorite: async () => {},
-  toggleArchive: async () => {},
-  duplicatePage: async () => null,
-  performSearch: async () => {},
-  createTemplateFromPage: async () => {},
-  applyTemplate: async () => {},
-  deleteTemplate: async () => {},
-  loadPageBody: async () => null,
-  savePageBody: async () => {},
-  savePageText: async () => {},
-  createPageWithContent: async () => null,
-};
+const NotesContext = React.createContext<NotesState | null>(null);
 
-const NotesContext = React.createContext<NotesState>(initialState);
+const cipherKeyOf = (page: Pick<NotePageMeta, "titleCiphertext" | "tagsCiphertext" | "excerptCiphertext">) =>
+  `${page.titleCiphertext}\u0000${page.tagsCiphertext}\u0000${page.excerptCiphertext}`;
+
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback;
 
 export function NotesProvider({
   children,
@@ -109,362 +139,687 @@ export function NotesProvider({
   uid: string;
   initialPageId?: string | null;
 }) {
-  const [state, setState] = React.useState<NotesState>(() => ({
-    ...initialState,
-    selectedPageId: initialPageId,
-  }));
-  
-  const loadPages = React.useCallback(async (userId: string) => {
-    setState(s => ({ ...s, loading: true, error: null }));
-    try {
-      const pages = await listPages(userId);
-      setState(s => ({ ...s, pages, loading: false }));
-    } catch (err) {
-      setState(s => ({ ...s, loading: false, error: err instanceof Error ? err.message : "Failed to load pages" }));
-    }
-  }, []);
-  
-  const loadTemplates = React.useCallback(async (userId: string) => {
-    try {
-      const templates = await listTemplates(userId);
-      setState(s => ({ ...s, templates }));
-    } catch (err) {
-      console.error("Failed to load templates:", err);
-    }
-  }, []);
-  
-  const setView = React.useCallback((view: NotesView) => {
-    setState(s => ({ ...s, view }));
-  }, []);
-  
-  const setSelectedPageId = React.useCallback((pageId: string | null) => {
-    setState(s => ({ ...s, selectedPageId: pageId }));
-  }, []);
-  
-  const setSearchQuery = React.useCallback((query: string) => {
-    setState(s => ({ ...s, searchQuery: query }));
-  }, []);
-  
-  const setSidebarCollapsed = React.useCallback((collapsed: boolean) => {
-    setState(s => ({ ...s, sidebarCollapsed: collapsed }));
-  }, []);
-  
-  const togglePageExpanded = React.useCallback((pageId: string) => {
-    setState(s => {
-      const newExpanded = new Set(s.expandedPageIds);
-      if (newExpanded.has(pageId)) {
-        newExpanded.delete(pageId);
-      } else {
-        newExpanded.add(pageId);
-      }
-      return { ...s, expandedPageIds: newExpanded };
+  const [pages, dispatch] = React.useReducer(pagesReducer, []);
+  const [templates, setTemplates] = React.useState<NoteTemplate[]>([]);
+  const [meta, setMeta] = React.useState<Map<string, PageMetaInfo>>(new Map());
+  const [searchHits, setSearchHits] = React.useState<NoteSearchHit[]>([]);
+  const [view, setViewState] = React.useState<NotesView>("tree");
+  const [selectedPageId, setSelectedPageIdState] = React.useState<string | null>(initialPageId);
+  const [searchQuery, setSearchQueryState] = React.useState("");
+  const [sidebarCollapsed, setSidebarCollapsedState] = React.useState(false);
+  const [sidebarOpen, setSidebarOpenState] = React.useState(false);
+  const [expandedPageIds, setExpandedPageIds] = React.useState<Set<string>>(new Set());
+  const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const pagesRef = React.useRef(pages);
+  const metaRef = React.useRef(meta);
+  React.useEffect(() => {
+    pagesRef.current = pages;
+  }, [pages]);
+  React.useEffect(() => {
+    metaRef.current = meta;
+  }, [meta]);
+  const purgeRef = React.useRef<string | null>(null);
+
+  const putMeta = React.useCallback((pageId: string, info: PageMetaInfo) => {
+    setMeta((previous) => {
+      const next = new Map(previous);
+      next.set(pageId, info);
+      return next;
     });
   }, []);
-  
-  const isPageExpanded = React.useCallback((pageId: string) => {
-    return state.expandedPageIds.has(pageId);
-  }, [state.expandedPageIds]);
-  
-  const createNewPage = React.useCallback(async (userId: string, parentId: string | null = null) => {
-    setState(s => ({ ...s, error: null }));
-    try {
-      const pages = state.pages;
-      if (wouldExceedMaxPages(pages)) {
-        throw new Error(`Maximum of ${MAX_PAGES} pages reached`);
+
+  const optimistic = React.useCallback(
+    async <T,>(apply: PagesAction[], undo: PagesAction[], op: () => Promise<T>): Promise<T> => {
+      apply.forEach(dispatch);
+      try {
+        return await op();
+      } catch (err) {
+        undo.forEach(dispatch);
+        toast.error(messageOf(err, "Something went wrong"));
+        throw err;
       }
-      
-      const depth = parentId ? validateDepth(pages, parentId) : 1;
-      if (depth > MAX_DEPTH) {
-        throw new Error(`Maximum nesting depth of ${MAX_DEPTH} reached`);
+    },
+    []
+  );
+
+  const loadPages = React.useCallback(async (userId: string) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const next = await listPages(userId);
+      dispatch({ type: "set", pages: next });
+    } catch (err) {
+      setLoadError(messageOf(err, "Couldn't load your pages."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadTemplates = React.useCallback(async (userId: string) => {
+    try {
+      setTemplates(await listTemplates(userId));
+    } catch {
+      setTemplates([]);
+    }
+  }, []);
+
+  const setView = React.useCallback((next: NotesView) => setViewState(next), []);
+  const setSelectedPageId = React.useCallback((pageId: string | null) => {
+    setSelectedPageIdState(pageId);
+    if (pageId) setSidebarOpenState(false);
+  }, []);
+  const setSearchQuery = React.useCallback((query: string) => setSearchQueryState(query), []);
+  const setSidebarCollapsed = React.useCallback((collapsed: boolean) => setSidebarCollapsedState(collapsed), []);
+  const setSidebarOpen = React.useCallback((open: boolean) => setSidebarOpenState(open), []);
+  const clearError = React.useCallback(() => setError(null), []);
+
+  const togglePageExpanded = React.useCallback((pageId: string) => {
+    setExpandedPageIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(pageId)) next.delete(pageId);
+      else next.add(pageId);
+      return next;
+    });
+  }, []);
+  const isPageExpanded = React.useCallback(
+    (pageId: string) => expandedPageIds.has(pageId),
+    [expandedPageIds]
+  );
+
+  // Decrypt only pages whose ciphertext changed; every list reads this map.
+  React.useEffect(() => {
+    let active = true;
+    const pending = pages.filter((page) => metaRef.current.get(page.id)?.cipher !== cipherKeyOf(page));
+    if (pending.length === 0) return;
+    void Promise.all(
+      pending.map(async (page) => {
+        try {
+          const decrypted = await decryptMetaFields(uid, page.id, page);
+          return {
+            id: page.id,
+            info: { cipher: cipherKeyOf(page), ...decrypted } satisfies PageMetaInfo,
+          };
+        } catch {
+          return {
+            id: page.id,
+            info: {
+              cipher: cipherKeyOf(page),
+              title: "Can't decrypt this page",
+              tags: [],
+              excerpt: "",
+              failed: true,
+            } satisfies PageMetaInfo,
+          };
+        }
+      })
+    ).then((entries) => {
+      if (!active) return;
+      setMeta((previous) => {
+        const next = new Map(previous);
+        for (const entry of entries) next.set(entry.id, entry.info);
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [pages, uid]);
+
+  const createNewPage = React.useCallback(
+    async (userId: string, parentId: string | null = null) => {
+      const current = pagesRef.current;
+      if (wouldExceedMaxPages(current)) {
+        toast.error(`Maximum of ${MAX_PAGES} pages reached`);
+        return null;
       }
-      
-      const siblings = pages.filter(p => p.parentId === parentId);
-      const order = siblings.length > 0 ? siblings[siblings.length - 1].order + 1000 : 0;
-      
-      const pageId = await createPage(userId, parentId, order, depth);
-      
-      // Reload to get the full page data
-      await loadPages(userId);
-      return pageId;
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to create page" }));
-      return null;
-    }
-  }, [state.pages, loadPages]);
-  
-  const updatePage = React.useCallback(async (userId: string, pageId: string, updates: PageMetaUpdates) => {
-    try {
-      await updatePageMeta(userId, pageId, updates);
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to update page" }));
-    }
-  }, [loadPages]);
-  
-  const movePage = React.useCallback(async (userId: string, pageId: string, newParentId: string | null, newOrder: number) => {
-    const page = state.pages.find(p => p.id === pageId);
-    if (!page) return;
-    
-    const newDepth = validateDepth(state.pages, newParentId);
-    if (newDepth > MAX_DEPTH) {
-      setState(s => ({ ...s, error: `Maximum nesting depth of ${MAX_DEPTH} reached` }));
-      return;
-    }
-    
-    // Check for circular reference
-    const subtreeIds = getSubtreeIds(state.pages, pageId);
-    if (subtreeIds.includes(newParentId!)) {
-      setState(s => ({ ...s, error: "Cannot move page into its own descendant" }));
-      return;
-    }
-    
-    try {
-      await updatePageMeta(userId, pageId, { parentId: newParentId, order: newOrder });
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to move page" }));
-    }
-  }, [state.pages, loadPages]);
-  
-  const deletePage = React.useCallback(async (userId: string, pageId: string, hard = false) => {
-    try {
-      await deletePage(userId, pageId, hard);
-      if (state.selectedPageId === pageId) {
-        setState(s => ({ ...s, selectedPageId: null }));
+      if (parentId && !current.some((page) => page.id === parentId)) {
+        toast.error("That parent page no longer exists");
+        return null;
       }
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to delete page" }));
-    }
-  }, [state.selectedPageId, loadPages]);
-  
-  const restorePage = React.useCallback(async (userId: string, pageId: string) => {
-    try {
-      await restorePage(userId, pageId);
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to restore page" }));
-    }
-  }, [loadPages]);
-  
-  const toggleFavorite = React.useCallback(async (userId: string, pageId: string) => {
-    const page = state.pages.find(p => p.id === pageId);
-    if (!page) return;
-    try {
-      await updatePageMeta(userId, pageId, { isFavorite: !page.isFavorite });
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to toggle favorite" }));
-    }
-  }, [state.pages, loadPages]);
-  
-  const toggleArchive = React.useCallback(async (userId: string, pageId: string) => {
-    const page = state.pages.find(p => p.id === pageId);
-    if (!page) return;
-    try {
-      await updatePageMeta(userId, pageId, { status: page.status === "archived" ? "active" : "archived" });
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to toggle archive" }));
-    }
-  }, [state.pages, loadPages]);
-  
-  const duplicatePage = React.useCallback(async (userId: string, pageId: string) => {
-    const page = state.pages.find(p => p.id === pageId);
-    if (!page) return null;
-    
-    try {
-      const body = await loadBody(userId, pageId);
-      const { title } = await decryptMetaFields(userId, pageId, page);
-      const newPageId = await createPage(userId, page.parentId, page.order + 500, page.depth, `${title} (copy)`);
-      if (body) {
-        await saveBody(userId, newPageId, body);
+      const depth = parentId ? depthOf(current, parentId) + 1 : 1;
+      if (depth > 8) {
+        toast.error("Maximum nesting depth of 8 reached");
+        return null;
       }
-      await loadPages(userId);
-      return newPageId;
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to duplicate page" }));
-      return null;
-    }
-  }, [state.pages, loadPages]);
-  
-  const performSearch = React.useCallback(async (userId: string, query: string) => {
-    setState(s => ({ ...s, loading: true }));
-    try {
-      const needle = query.trim().toLowerCase();
-      if (!needle) {
-        setState(s => ({ ...s, searchHits: [], loading: false }));
+      const siblings = current.filter((page) => page.parentId === parentId);
+      const last = siblings.reduce<number | null>(
+        (max, page) => (max === null || page.order > max ? page.order : max),
+        null
+      );
+      const order = orderBetween(last, null);
+      try {
+        const page = await createPage(userId, parentId, order, depth);
+        dispatch({ type: "add", page });
+        putMeta(page.id, {
+          cipher: cipherKeyOf(page),
+          title: "Untitled",
+          tags: [],
+          excerpt: "",
+        });
+        return page.id;
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't create the page"));
+        return null;
+      }
+    },
+    [putMeta]
+  );
+
+  const movePage = React.useCallback(
+    async (userId: string, pageId: string, newParentId: string | null, newOrder: number) => {
+      const current = pagesRef.current;
+      const check = canMove(current, pageId, newParentId);
+      if (!check.ok) {
+        const reason =
+          check.reason === "self"
+            ? "A page can't move inside itself"
+            : check.reason === "cycle"
+              ? "Can't move a page into its own subpage"
+              : check.reason === "depth"
+                ? "Too deeply nested"
+                : "That page no longer exists";
+        toast.error(reason);
+        return false;
+      }
+      const page = current.find((item) => item.id === pageId);
+      if (!page) return false;
+      const depth = newParentId ? depthOf(current, newParentId) + 1 : 1;
+      try {
+        await optimistic(
+          [{ type: "patch", id: pageId, patch: { parentId: newParentId, order: newOrder, depth } }],
+          [{ type: "patch", id: pageId, patch: { parentId: page.parentId, order: page.order, depth: page.depth } }],
+          () => updatePageMeta(userId, pageId, { parentId: newParentId, order: newOrder, depth })
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [optimistic]
+  );
+
+  const hardDeletePages = React.useCallback(
+    async (userId: string, pageIds: string[]) => {
+      const unique = [...new Set(pageIds)];
+      if (unique.length === 0) return;
+      try {
+        await deletePagesPermanently(userId, unique);
+        dispatch({ type: "remove", ids: unique });
+        if (selectedPageId && unique.includes(selectedPageId)) setSelectedPageIdState(null);
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't delete every page; nothing was removed locally."));
+        throw err;
+      }
+    },
+    [selectedPageId]
+  );
+
+  const deletePageAction = React.useCallback(
+    async (userId: string, pageId: string, hard = false) => {
+      if (hard) {
+        await hardDeletePages(userId, getSubtreeIds(pagesRef.current, pageId));
         return;
       }
-      const hits: NoteSearchHit[] = [];
-      for (const page of state.pages) {
-        if (page.status !== "active") continue;
-        const { title, tags, excerpt } = await decryptMetaFields(userId, page.id, page);
-        const haystack = `${title} ${excerpt} ${tags.join(" ")}`.toLowerCase();
-        if (haystack.includes(needle)) {
-          hits.push({ pageId: page.id, title, excerpt, tags, updatedAt: page.updatedAt.toMillis() });
-        }
+      const page = pagesRef.current.find((item) => item.id === pageId);
+      if (!page) return;
+      const deletedAt = Timestamp.now();
+      try {
+        await optimistic(
+          [{ type: "patch", id: pageId, patch: { status: "trashed", deletedAt } }],
+          [{ type: "patch", id: pageId, patch: { status: page.status, deletedAt: page.deletedAt } }],
+          () => deletePage(userId, pageId)
+        );
+        if (selectedPageId === pageId) setSelectedPageIdState(null);
+      } catch {
+        // optimistic already showed the error
       }
-      hits.sort((a, b) => b.updatedAt - a.updatedAt);
-      setState(s => ({ ...s, searchHits: hits, loading: false }));
-    } catch (err) {
-      setState(s => ({ ...s, searchHits: [], loading: false, error: err instanceof Error ? err.message : "Search failed" }));
-    }
-  }, [state.pages]);
-  
-  const createTemplateFromPage = React.useCallback(async (userId: string, pageId: string, name: string) => {
-    try {
-      const body = await loadBody(userId, pageId);
-      if (body) {
-        await createTemplate(userId, name, body);
-        await loadTemplates(userId);
-      }
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to create template" }));
-    }
-  }, [loadTemplates]);
-  
-  const applyTemplate = React.useCallback(async (userId: string, templateId: string, pageId: string) => {
-    const template = state.templates.find(t => t.id === templateId);
-    if (!template) return;
-    try {
-      const body = await loadTemplateBody(userId, template);
-      await saveBody(userId, pageId, body);
-      await loadPages(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to apply template" }));
-    }
-  }, [state.templates, loadPages]);
-  
-  const deleteTemplate = React.useCallback(async (userId: string, templateId: string) => {
-    try {
-      await deleteTemplate(userId, templateId);
-      await loadTemplates(userId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to delete template" }));
-    }
-  }, [loadTemplates]);
-  
-  const loadPageBody = React.useCallback(async (userId: string, pageId: string) => {
-    try {
-      return await loadBody(userId, pageId);
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to load page body" }));
-      return null;
-    }
-  }, []);
-  
-  const savePageBody = React.useCallback(async (
-    userId: string,
-    pageId: string,
-    content: unknown,
-    prefs: { notesLargeBodies: boolean; allowInlineOverflow?: boolean } = { notesLargeBodies: false }
-  ) => {
-    try {
-      const saved = await saveBody(userId, pageId, content, prefs);
-      // Reflect the new body location locally instead of re-reading the whole tree.
-      setState(s => {
-        const current = s.pages.find((page) => page.id === pageId);
-        if (current?.bodyRef?.kind === saved.kind && current.bodyRef.key === saved.key) return s;
-        return {
-          ...s,
-          pages: s.pages.map((page) =>
-            page.id === pageId
-              ? { ...page, bodyRef: { kind: saved.kind, key: saved.key, bytes: saved.bytes, version: saved.version ?? "1" } }
-              : page
-          ),
-        };
-      });
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to save page body" }));
-      throw err;
-    }
-  }, []);
-
-  const savePageText = React.useCallback(async (
-    userId: string,
-    pageId: string,
-    fields: { title?: string; tags?: string[]; excerpt?: string }
-  ) => {
-    try {
-      const patch = await updatePageText(userId, pageId, fields);
-      // Update the local copy instead of re-reading the whole collection (Spark reads).
-      setState(s => ({
-        ...s,
-        pages: s.pages.map(page => (page.id === pageId ? { ...page, ...patch } : page)),
-      }));
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to update page details" }));
-    }
-  }, []);
-
-  const createPageWithContent = React.useCallback(async (
-    userId: string,
-    parentId: string | null,
-    title: string,
-    content: unknown
-  ): Promise<string | null> => {
-    try {
-      if (wouldExceedMaxPages(state.pages)) throw new Error(`Maximum of ${MAX_PAGES} pages reached`);
-      const depth = parentId ? validateDepth(state.pages, parentId) : 1;
-      if (depth > MAX_DEPTH) throw new Error(`Maximum nesting depth of ${MAX_DEPTH} reached`);
-      const siblings = state.pages.filter(p => p.parentId === parentId);
-      const order = siblings.length > 0 ? siblings[siblings.length - 1].order + 1000 : 0;
-      const pageId = await createPage(userId, parentId, order, depth, title);
-      await saveBody(userId, pageId, content, { notesLargeBodies: true });
-      await loadPages(userId);
-      return pageId;
-    } catch (err) {
-      setState(s => ({ ...s, error: err instanceof Error ? err.message : "Failed to create page from template" }));
-      return null;
-    }
-  }, [state.pages, loadPages]);
-  
-  const value: NotesState = {
-    ...state,
-    loadPages,
-    loadTemplates,
-    setView,
-    setSelectedPageId,
-    setSearchQuery,
-    setSidebarCollapsed,
-    togglePageExpanded,
-    isPageExpanded,
-    createNewPage,
-    updatePage,
-    movePage,
-    deletePage,
-    restorePage,
-    toggleFavorite,
-    toggleArchive,
-    duplicatePage,
-    performSearch,
-    createTemplateFromPage,
-    applyTemplate,
-    deleteTemplate,
-    loadPageBody,
-    savePageBody,
-    savePageText,
-    createPageWithContent,
-  };
-  
-  // Load initial data
-  React.useEffect(() => {
-    loadPages(uid);
-    loadTemplates(uid);
-  }, [uid, loadPages, loadTemplates]);
-  
-  return (
-    <NotesContext.Provider value={value}>
-      {children}
-    </NotesContext.Provider>
+    },
+    [hardDeletePages, optimistic, selectedPageId]
   );
+
+  const emptyTrash = React.useCallback(
+    async (userId: string) => {
+      const current = pagesRef.current;
+      const ids = current
+        .filter((page) => page.status === "trashed" || isEffectivelyHidden(current, page.id, ["trashed"]))
+        .map((page) => page.id);
+      await hardDeletePages(userId, ids);
+    },
+    [hardDeletePages]
+  );
+
+  const purgeExpired = React.useCallback(
+    async (userId: string) => {
+      const current = pagesRef.current;
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const roots = current
+        .filter((page) => page.status === "trashed" && (page.deletedAt?.toMillis() ?? 0) < cutoff)
+        .slice(0, 20);
+      if (roots.length === 0) return;
+      const ids = roots.flatMap((page) => getSubtreeIds(current, page.id));
+      await hardDeletePages(userId, ids);
+    },
+    [hardDeletePages]
+  );
+
+  const restorePageAction = React.useCallback(
+    async (userId: string, pageId: string) => {
+      const current = pagesRef.current;
+      const page = current.find((item) => item.id === pageId);
+      if (!page) return;
+      const parentTrashed = page.parentId ? isEffectivelyHidden(current, page.parentId, ["trashed"]) : false;
+      const parentId = parentTrashed ? null : page.parentId;
+      try {
+        await optimistic(
+          [{ type: "patch", id: pageId, patch: { status: "active", deletedAt: undefined, parentId } }],
+          [{ type: "patch", id: pageId, patch: { status: page.status, deletedAt: page.deletedAt, parentId: page.parentId } }],
+          () => updatePageMeta(userId, pageId, { status: "active", deletedAt: null, parentId })
+        );
+        if (parentTrashed) toast.info("Restored at the top level because its parent is still in Trash");
+      } catch {
+        // optimistic showed the error
+      }
+    },
+    [optimistic]
+  );
+
+  const toggleFavorite = React.useCallback(
+    async (userId: string, pageId: string) => {
+      const page = pagesRef.current.find((item) => item.id === pageId);
+      if (!page) return;
+      const next = !page.isFavorite;
+      try {
+        await optimistic(
+          [{ type: "patch", id: pageId, patch: { isFavorite: next } }],
+          [{ type: "patch", id: pageId, patch: { isFavorite: page.isFavorite } }],
+          () => updatePageMeta(userId, pageId, { isFavorite: next })
+        );
+      } catch {
+        // optimistic showed the error
+      }
+    },
+    [optimistic]
+  );
+
+  const toggleArchive = React.useCallback(
+    async (userId: string, pageId: string) => {
+      const page = pagesRef.current.find((item) => item.id === pageId);
+      if (!page || page.status === "trashed") return;
+      const next = page.status === "archived" ? "active" : "archived";
+      try {
+        await optimistic(
+          [{ type: "patch", id: pageId, patch: { status: next } }],
+          [{ type: "patch", id: pageId, patch: { status: page.status } }],
+          () => updatePageMeta(userId, pageId, { status: next })
+        );
+      } catch {
+        // optimistic showed the error
+      }
+    },
+    [optimistic]
+  );
+
+  const duplicatePage = React.useCallback(
+    async (userId: string, pageId: string, options: DuplicateOptions = {}) => {
+      const current = pagesRef.current;
+      const source = current.find((page) => page.id === pageId);
+      if (!source) return null;
+      const info = metaRef.current.get(pageId);
+      const title = info?.title ?? "Untitled";
+      const tags = info?.tags ?? [];
+      const siblings = current
+        .filter((page) => page.parentId === source.parentId)
+        .sort((a, b) => a.order - b.order);
+      const index = siblings.findIndex((page) => page.id === pageId);
+      const nextSibling = index >= 0 ? siblings[index + 1] : undefined;
+
+      let created = 0;
+      const duplicateOne = async (
+        original: NotePageMeta,
+        parentId: string | null,
+        order: number
+      ): Promise<string | null> => {
+        if (wouldExceedMaxPages(pagesRef.current, 1) || created >= 50) {
+          toast.error(`Stopped after ${created} pages (limit reached)`);
+          return null;
+        }
+        const sourceInfo = metaRef.current.get(original.id);
+        const sourceTitle = sourceInfo?.title ?? "Untitled";
+        const sourceTags = sourceInfo?.tags ?? [];
+        const page = await createPage(
+          userId,
+          parentId,
+          order,
+          parentId ? depthOf(pagesRef.current, parentId) + 1 : 1,
+          `${sourceTitle} (copy)`,
+          sourceTags,
+          sourceInfo?.excerpt ?? ""
+        );
+        created += 1;
+        dispatch({ type: "add", page });
+        putMeta(page.id, {
+          cipher: cipherKeyOf(page),
+          title: `${sourceTitle} (copy)`,
+          tags: sourceTags,
+          excerpt: sourceInfo?.excerpt ?? "",
+        });
+        try {
+          const body = await loadBody(userId, original.id);
+          if (body.content !== null) {
+            const store = body.store ?? (original.bodyRef?.kind === "drive" ? "drive" : "inline");
+            const saved = await saveBody(userId, page.id, body.content, { expectedRev: 0, store });
+            dispatch({
+              type: "patch",
+              id: page.id,
+              patch: { bodyRef: { kind: saved.store, key: page.id, bytes: saved.storedBytes, version: String(saved.rev) } },
+            });
+          }
+        } catch (err) {
+          toast.error(messageOf(err, "The copy was created but its text could not be copied"));
+        }
+        return page.id;
+      };
+
+      try {
+        const rootId = await duplicateOne(source, source.parentId, orderBetween(source.order, nextSibling?.order ?? null));
+        if (!rootId || !options.withSubpages) return rootId;
+
+        const byParent = new Map<string, NotePageMeta[]>();
+        for (const page of current) {
+          if (!page.parentId) continue;
+          const arr = byParent.get(page.parentId) ?? [];
+          arr.push(page);
+          byParent.set(page.parentId, arr);
+        }
+        const copyChildren = async (oldParent: string, newParent: string) => {
+          const children = [...(byParent.get(oldParent) ?? [])].sort((a, b) => a.order - b.order);
+          for (const child of children) {
+            if (created >= 50) break;
+            const newId = await duplicateOne(child, newParent, child.order);
+            if (newId) await copyChildren(child.id, newId);
+          }
+        };
+        await copyChildren(pageId, rootId);
+        return rootId;
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't duplicate the page"));
+        return null;
+      }
+    },
+    [putMeta]
+  );
+
+  const performSearch = React.useCallback(async (userId: string, query: string) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      setSearchHits([]);
+      return [];
+    }
+    const current = pagesRef.current.filter((page) => page.status === "active");
+    const missing = current.filter((page) => !metaRef.current.has(page.id));
+    if (missing.length > 0) {
+      const entries = await Promise.all(
+        missing.map(async (page) => {
+          try {
+            const decrypted = await decryptMetaFields(userId, page.id, page);
+            return { id: page.id, info: { cipher: cipherKeyOf(page), ...decrypted } satisfies PageMetaInfo };
+          } catch {
+            return {
+              id: page.id,
+              info: { cipher: cipherKeyOf(page), title: "Can't decrypt this page", tags: [], excerpt: "", failed: true } satisfies PageMetaInfo,
+            };
+          }
+        })
+      );
+      setMeta((previous) => {
+        const next = new Map(previous);
+        for (const entry of entries) next.set(entry.id, entry.info);
+        return next;
+      });
+    }
+    const hits: NoteSearchHit[] = [];
+    for (const page of current) {
+      const info = metaRef.current.get(page.id);
+      if (!info || info.failed) continue;
+      const haystack = `${info.title} ${info.excerpt} ${info.tags.join(" ")}`.toLowerCase();
+      if (haystack.includes(needle)) {
+        hits.push({
+          pageId: page.id,
+          title: info.title,
+          excerpt: info.excerpt,
+          tags: info.tags,
+          updatedAt: page.updatedAt.toMillis(),
+        });
+      }
+    }
+    hits.sort((a, b) => b.updatedAt - a.updatedAt);
+    setSearchHits(hits);
+    return hits;
+  }, []);
+
+  const createTemplateFromPage = React.useCallback(
+    async (userId: string, pageId: string, name: string) => {
+      try {
+        const body = await loadBody(userId, pageId);
+        if (body.content === null) throw new Error("This page has no content yet");
+        await createTemplate(userId, name, body.content);
+        await loadTemplates(userId);
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't save the template"));
+        throw err;
+      }
+    },
+    [loadTemplates]
+  );
+
+  const deleteTemplateAction = React.useCallback(
+    async (userId: string, templateId: string) => {
+      try {
+        await deleteTemplate(userId, templateId);
+        setTemplates((previous) => previous.filter((template) => template.id !== templateId));
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't delete the template"));
+        throw err;
+      }
+    },
+    []
+  );
+
+  const loadPageBody = React.useCallback((userId: string, pageId: string) => loadBody(userId, pageId), []);
+
+  const savePageBody = React.useCallback(
+    async (
+      userId: string,
+      pageId: string,
+      content: unknown,
+      opts: { expectedRev: number; store: "inline" | "drive" }
+    ) => {
+      const saved = await saveBody(userId, pageId, content, opts);
+      dispatch({
+        type: "patch",
+        id: pageId,
+        patch: {
+          bodyRef: { kind: saved.store, key: pageId, bytes: saved.storedBytes, version: String(saved.rev) },
+        },
+      });
+      return saved;
+    },
+    []
+  );
+
+  const savePageText = React.useCallback(
+    async (userId: string, pageId: string, fields: { title?: string; tags?: string[]; excerpt?: string }) => {
+      try {
+        const patch = await updatePageText(userId, pageId, fields);
+        dispatch({ type: "patch", id: pageId, patch });
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't save the page details"));
+        throw err;
+      }
+    },
+    []
+  );
+
+  const touchPageAction = React.useCallback(
+    async (userId: string, pageId: string, fields: { excerpt?: string; bodyRef?: NotePageMeta["bodyRef"] }) => {
+      const patch = await touchPage(userId, pageId, fields);
+      dispatch({
+        type: "patch",
+        id: pageId,
+        patch: { ...patch, ...(fields.bodyRef ? { bodyRef: fields.bodyRef } : {}) },
+      });
+    },
+    []
+  );
+
+  const createPageWithContent = React.useCallback(
+    async (userId: string, parentId: string | null, title: string, content: unknown) => {
+      const current = pagesRef.current;
+      if (wouldExceedMaxPages(current)) {
+        toast.error(`Maximum of ${MAX_PAGES} pages reached`);
+        return null;
+      }
+      const depth = parentId ? depthOf(current, parentId) + 1 : 1;
+      if (depth > 8) {
+        toast.error("Maximum nesting depth of 8 reached");
+        return null;
+      }
+      const siblings = current.filter((page) => page.parentId === parentId);
+      const last = siblings.reduce<number | null>(
+        (max, page) => (max === null || page.order > max ? page.order : max),
+        null
+      );
+      try {
+        const page = await createPage(userId, parentId, orderBetween(last, null), depth, title);
+        dispatch({ type: "add", page });
+        putMeta(page.id, { cipher: cipherKeyOf(page), title, tags: [], excerpt: "" });
+        const saved = await saveBody(userId, page.id, content, { expectedRev: 0, store: "inline" });
+        dispatch({
+          type: "patch",
+          id: page.id,
+          patch: { bodyRef: { kind: saved.store, key: page.id, bytes: saved.storedBytes, version: String(saved.rev) } },
+        });
+        return page.id;
+      } catch (err) {
+        toast.error(messageOf(err, "Couldn't create the page from this template"));
+        return null;
+      }
+    },
+    [putMeta]
+  );
+
+  React.useEffect(() => {
+    // Initial external fetch: loadPages flips the loading flag synchronously by design.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadPages(uid);
+    void loadTemplates(uid);
+  }, [uid, loadPages, loadTemplates]);
+
+  // Retention purge once per session after the first load (D53).
+  React.useEffect(() => {
+    if (loading || pages.length === 0 || purgeRef.current === uid) return;
+    purgeRef.current = uid;
+    void purgeExpired(uid).catch(() => {});
+  }, [uid, loading, pages.length, purgeExpired]);
+
+  const value = React.useMemo<NotesState>(
+    () => ({
+      pages,
+      templates,
+      meta,
+      searchHits,
+      view,
+      selectedPageId,
+      searchQuery,
+      sidebarCollapsed,
+      sidebarOpen,
+      expandedPageIds,
+      loading,
+      loadError,
+      error,
+      loadPages,
+      loadTemplates,
+      setView,
+      setSelectedPageId,
+      setSearchQuery,
+      setSidebarCollapsed,
+      setSidebarOpen,
+      togglePageExpanded,
+      isPageExpanded,
+      clearError,
+      createNewPage,
+      movePage,
+      deletePage: deletePageAction,
+      hardDeletePages,
+      emptyTrash,
+      purgeExpired,
+      restorePage: restorePageAction,
+      toggleFavorite,
+      toggleArchive,
+      duplicatePage,
+      performSearch,
+      createTemplateFromPage,
+      deleteTemplate: deleteTemplateAction,
+      loadPageBody,
+      savePageBody,
+      savePageText,
+      touchPage: touchPageAction,
+      planStorage: planPageStorage,
+      createPageWithContent,
+    }),
+    [
+      pages,
+      templates,
+      meta,
+      searchHits,
+      view,
+      selectedPageId,
+      searchQuery,
+      sidebarCollapsed,
+      sidebarOpen,
+      expandedPageIds,
+      loading,
+      loadError,
+      error,
+      loadPages,
+      loadTemplates,
+      setView,
+      setSelectedPageId,
+      setSearchQuery,
+      setSidebarCollapsed,
+      setSidebarOpen,
+      togglePageExpanded,
+      isPageExpanded,
+      clearError,
+      createNewPage,
+      movePage,
+      deletePageAction,
+      hardDeletePages,
+      emptyTrash,
+      purgeExpired,
+      restorePageAction,
+      toggleFavorite,
+      toggleArchive,
+      duplicatePage,
+      performSearch,
+      createTemplateFromPage,
+      deleteTemplateAction,
+      loadPageBody,
+      savePageBody,
+      savePageText,
+      touchPageAction,
+      createPageWithContent,
+    ]
+  );
+
+  return <NotesContext.Provider value={value}>{children}</NotesContext.Provider>;
 }
 
 export function useNotesStore(): NotesState {
   const context = React.useContext(NotesContext);
-  if (!context) {
-    throw new Error("useNotesStore must be used within a NotesProvider");
-  }
+  if (!context) throw new Error("useNotesStore must be used within a NotesProvider");
   return context;
 }

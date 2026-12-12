@@ -1,9 +1,9 @@
 /**
- * Client-side data layer for the Notes feature.
+ * Client-side data layer for the Notes feature (v11.2 F3).
  * Everything textual is encrypted in the browser before it reaches Firestore.
  *   - metadata (title/tags/excerpt) -> notePages/{pageId}
- *   - body (Tiptap JSON) under 20 KB -> notePageBodies/{pageId}
- *   - larger bodies -> encrypted Drive blob, pointer kept on the page doc
+ *   - body (Tiptap JSON) -> notePageBodies/{pageId}, or an encrypted Drive blob
+ * Every write returns or throws; callers decide what the user sees.
  */
 import {
   doc,
@@ -11,32 +11,79 @@ import {
   updateDoc,
   deleteDoc,
   getDoc,
-  runTransaction,
   collection,
   query,
   orderBy,
+  limit,
   getDocs,
+  writeBatch,
   Timestamp,
 } from "@/lib/firestore/instrumented";
+import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
-import { getNoteKey } from "./keyCache";
-import { encryptString, decryptString, encodeBody, decodeBody } from "./crypto";
+import { getNoteCryptoKey, getNoteKeyId } from "./keyCache";
+import { encryptString, decryptString, encodeBody, decodeBody, buildAAD, NoteCryptoError } from "./crypto";
 import type { NotePageMeta, NotePageBody, NoteTemplate, NoteSearchHit } from "@/types";
-import { INLINE_LIMIT_BYTES } from "@/lib/firestore/inlineLimit";
 import { getBlobClient } from "@/lib/blobClientBrowser";
+import { cachedRead, invalidate } from "@/lib/readCache";
+import { MAX_PAGES } from "./tree";
 
 const PAGES_COLLECTION = "notePages";
 const BODIES_COLLECTION = "notePageBodies";
 const TEMPLATES_COLLECTION = "noteTemplates";
 
-function aadForPage(uid: string, pageId: string, field: "m" | "b" | "tpl"): string {
-  return `${uid}|${pageId}|${field}`;
+export class NoteConflictError extends Error {
+  constructor() {
+    super("Page changed elsewhere");
+    this.name = "NoteConflictError";
+  }
 }
 
-async function getKey(uid: string): Promise<CryptoKey> {
-  const base64 = await getNoteKey(uid);
-  const raw = Uint8Array.from(atob(base64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  return globalThis.crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+export class NoteLoadError extends Error {
+  constructor(
+    public reason: "decrypt" | "drive" | "network",
+    message: string
+  ) {
+    super(message);
+    this.name = "NoteLoadError";
+  }
+}
+
+export interface SaveResult {
+  rev: number;
+  store: "inline" | "drive";
+  storedBytes: number;
+}
+
+export interface LoadedBody {
+  content: unknown | null;
+  rev: number;
+  store: "inline" | "drive";
+}
+
+const isPermissionDenied = (e: unknown) => e instanceof FirebaseError && e.code === "permission-denied";
+const pagesCacheKey = (uid: string) => `notes:${uid}:pages`;
+const invalidatePages = (uid: string) => invalidate(`notes:${uid}:`);
+
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+async function decryptMetaField(
+  key: CryptoKey,
+  keyId: string,
+  text: string,
+  uid: string,
+  pageId: string,
+  field: "title" | "tags" | "excerpt"
+): Promise<string> {
+  try {
+    return await decryptString(key, text, buildAAD(uid, pageId, `m:${field}`), keyId);
+  } catch (err) {
+    if (!(err instanceof NoteCryptoError)) throw err;
+    // Legacy pages wrote every metadata field with the shared "m" AAD.
+    return decryptString(key, text, buildAAD(uid, pageId, "m"), keyId);
+  }
 }
 
 export async function decryptMetaFields(
@@ -44,32 +91,48 @@ export async function decryptMetaFields(
   pageId: string,
   meta: Pick<NotePageMeta, "titleCiphertext" | "tagsCiphertext" | "excerptCiphertext">
 ) {
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, pageId, "m");
-  const [title, tags, excerpt] = await Promise.all([
-    decryptString(key, meta.titleCiphertext, aad),
-    decryptString(key, meta.tagsCiphertext, aad).then(JSON.parse),
-    decryptString(key, meta.excerptCiphertext, aad),
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  const [title, tagsJson, excerpt] = await Promise.all([
+    decryptMetaField(key, keyId, meta.titleCiphertext, uid, pageId, "title"),
+    decryptMetaField(key, keyId, meta.tagsCiphertext, uid, pageId, "tags"),
+    decryptMetaField(key, keyId, meta.excerptCiphertext, uid, pageId, "excerpt"),
   ]);
+  let tags: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(tagsJson);
+    if (Array.isArray(parsed)) tags = parsed.filter((tag): tag is string => typeof tag === "string");
+  } catch {
+    tags = [];
+  }
   return { title, tags, excerpt };
 }
 
-async function encryptMetaFields(uid: string, pageId: string, title: string, tags: string[], excerpt: string) {
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, pageId, "m");
+export async function encryptMetaFields(
+  uid: string,
+  pageId: string,
+  title: string,
+  tags: string[],
+  excerpt: string
+) {
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const [titleCiphertext, tagsCiphertext, excerptCiphertext] = await Promise.all([
-    encryptString(key, title, aad),
-    encryptString(key, JSON.stringify(tags), aad),
-    encryptString(key, excerpt, aad),
+    encryptString(key, title, buildAAD(uid, pageId, "m:title"), keyId),
+    encryptString(key, JSON.stringify(tags), buildAAD(uid, pageId, "m:tags"), keyId),
+    encryptString(key, excerpt, buildAAD(uid, pageId, "m:excerpt"), keyId),
   ]);
   return { titleCiphertext, tagsCiphertext, excerptCiphertext };
 }
 
 export async function listPages(uid: string): Promise<NotePageMeta[]> {
-  const ref = collection(db, "users", uid, PAGES_COLLECTION);
-  const q = query(ref, orderBy("order"));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as NotePageMeta));
+  return cachedRead(pagesCacheKey(uid), 10 * 60_000, async () => {
+    const q = query(
+      collection(db, "users", uid, PAGES_COLLECTION),
+      orderBy("order"),
+      limit(MAX_PAGES + 50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as NotePageMeta);
+  });
 }
 
 export async function getPage(uid: string, pageId: string): Promise<NotePageMeta | null> {
@@ -83,217 +146,276 @@ export async function createPage(
   parentId: string | null,
   order: number,
   depth: number,
-  title: string = "Untitled"
-): Promise<string> {
-  const key = await getKey(uid);
+  title: string = "Untitled",
+  tags: string[] = [],
+  excerpt: string = ""
+): Promise<NotePageMeta> {
   const pageId = crypto.randomUUID();
-  const aad = aadForPage(uid, pageId, "m");
-
-  const [titleCiphertext, tagsCiphertext, excerptCiphertext] = await Promise.all([
-    encryptString(key, title, aad),
-    encryptString(key, "[]", aad),
-    encryptString(key, "", aad),
-  ]);
-
-  const meta: Omit<NotePageMeta, "id"> = {
+  const encrypted = await encryptMetaFields(uid, pageId, title, tags, excerpt);
+  const now = Timestamp.now();
+  const meta: NotePageMeta = {
+    id: pageId,
     parentId,
     order,
     depth,
-    titleCiphertext,
-    tagsCiphertext,
-    excerptCiphertext,
+    ...encrypted,
     status: "active",
     isFavorite: false,
     isTemplate: false,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
+    createdAt: now,
+    updatedAt: now,
   };
-
-  await setDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), meta);
-  return pageId;
+  const { id: _id, ...docData } = meta;
+  void _id;
+  await setDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), docData);
+  invalidatePages(uid);
+  return meta;
 }
 
-export async function updatePageMeta(
-  uid: string,
-  pageId: string,
-  updates: Partial<
-    Pick<
-      NotePageMeta,
-      "parentId" | "order" | "titleCiphertext" | "tagsCiphertext" | "excerptCiphertext" | "status" | "isFavorite" | "isTemplate" | "templateId"
-    >
+type PageMetaUpdates = Partial<
+  Pick<
+    NotePageMeta,
+    | "parentId"
+    | "order"
+    | "depth"
+    | "titleCiphertext"
+    | "tagsCiphertext"
+    | "excerptCiphertext"
+    | "status"
+    | "isFavorite"
+    | "isTemplate"
+    | "templateId"
+    | "bodyRef"
   >
-): Promise<void> {
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
-    ...updates,
-    updatedAt: Timestamp.now(),
-  });
+> & {
+  /** `null` clears the field in Firestore (the rules allow it). */
+  deletedAt?: Timestamp | null;
+};
+
+/** Structural changes only. `updatedAt` means "last edited text" and is not touched here. */
+export async function updatePageMeta(uid: string, pageId: string, updates: PageMetaUpdates): Promise<void> {
+  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...updates });
+  invalidatePages(uid);
 }
 
-/** Encrypts + re-encrypts the metadata fields for a page. Returns the ciphertext patch. */
+/** Encrypts metadata text fields, then writes them (this is an edit, so updatedAt moves). */
 export async function updatePageText(
   uid: string,
   pageId: string,
   fields: { title?: string; tags?: string[]; excerpt?: string }
-): Promise<{ titleCiphertext?: string; tagsCiphertext?: string; excerptCiphertext?: string }> {
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, pageId, "m");
+): Promise<{
+  titleCiphertext?: string;
+  tagsCiphertext?: string;
+  excerptCiphertext?: string;
+  updatedAt: Timestamp;
+}> {
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const patch: Record<string, string> = {};
-  if (fields.title !== undefined) patch.titleCiphertext = await encryptString(key, fields.title, aad);
-  if (fields.tags !== undefined) patch.tagsCiphertext = await encryptString(key, JSON.stringify(fields.tags), aad);
-  if (fields.excerpt !== undefined) patch.excerptCiphertext = await encryptString(key, fields.excerpt, aad);
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt: Timestamp.now() });
-  return patch;
+  if (fields.title !== undefined) {
+    patch.titleCiphertext = await encryptString(key, fields.title, buildAAD(uid, pageId, "m:title"), keyId);
+  }
+  if (fields.tags !== undefined) {
+    patch.tagsCiphertext = await encryptString(
+      key,
+      JSON.stringify(fields.tags),
+      buildAAD(uid, pageId, "m:tags"),
+      keyId
+    );
+  }
+  if (fields.excerpt !== undefined) {
+    patch.excerptCiphertext = await encryptString(
+      key,
+      fields.excerpt,
+      buildAAD(uid, pageId, "m:excerpt"),
+      keyId
+    );
+  }
+  const updatedAt = Timestamp.now();
+  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt });
+  invalidatePages(uid);
+  return { ...patch, updatedAt };
+}
+
+/** Writes the last-edit time, excerpt and body pointer. Rate-limited by the caller. */
+export async function touchPage(
+  uid: string,
+  pageId: string,
+  fields: { excerpt?: string; bodyRef?: NotePageMeta["bodyRef"] }
+): Promise<{ excerptCiphertext?: string; updatedAt: Timestamp }> {
+  const patch: Record<string, unknown> = {};
+  if (fields.excerpt !== undefined) {
+    const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+    patch.excerptCiphertext = await encryptString(
+      key,
+      fields.excerpt,
+      buildAAD(uid, pageId, "m:excerpt"),
+      keyId
+    );
+  }
+  if (fields.bodyRef !== undefined) patch.bodyRef = fields.bodyRef;
+  const updatedAt = Timestamp.now();
+  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt });
+  invalidatePages(uid);
+  return { excerptCiphertext: patch.excerptCiphertext as string | undefined, updatedAt };
 }
 
 export async function deletePage(uid: string, pageId: string, hard = false): Promise<void> {
   if (hard) {
-    await deleteDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId));
-    await deleteDoc(doc(db, "users", uid, BODIES_COLLECTION, pageId)).catch(() => {});
-    // Trash the encrypted Drive copy too; ignore failures (it is already unreachable without the pointer).
-    await getBlobClient(uid).deleteRemote("page", pageId).catch(() => {});
+    await deletePagesPermanently(uid, [pageId]);
     return;
   }
   await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
     status: "trashed",
     deletedAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   });
+  invalidatePages(uid);
+}
+
+/**
+ * Purge order per page: Drive blob -> body doc -> page doc, in batches of <= 400.
+ * A failure aborts and leaves the page retryable; nothing is silently orphaned.
+ */
+export async function deletePagesPermanently(uid: string, pageIds: string[]): Promise<void> {
+  const client = getBlobClient(uid);
+  for (const pageId of pageIds) {
+    await client.deleteRemote("page", pageId);
+  }
+  for (let start = 0; start < pageIds.length; start += 400) {
+    const chunk = pageIds.slice(start, start + 400);
+    const batch = writeBatch(db);
+    for (const pageId of chunk) {
+      batch.delete(doc(db, "users", uid, BODIES_COLLECTION, pageId));
+      batch.delete(doc(db, "users", uid, PAGES_COLLECTION, pageId));
+    }
+    await batch.commit();
+  }
+  invalidatePages(uid);
 }
 
 export async function restorePage(uid: string, pageId: string): Promise<void> {
   await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
     status: "active",
     deletedAt: null,
-    updatedAt: Timestamp.now(),
   });
-}
-
-function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).length;
+  invalidatePages(uid);
 }
 
 export async function saveBody(
   uid: string,
   pageId: string,
   content: unknown,
-  prefs: { notesLargeBodies: boolean; allowInlineOverflow?: boolean } = { notesLargeBodies: false }
-): Promise<{ kind: "inline" | "drive"; key: string; bytes: number; version?: string }> {
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, pageId, "b");
-  const { b, comp, bytes } = await encodeBody(content);
-  const envelope = await encryptString(key, b, aad);
-  const envelopeBytes = utf8Bytes(envelope);
-  const plainBytes = utf8Bytes(JSON.stringify(content));
-
-  // A page is "large" by its plain text: over 20 KB it belongs in Drive. An explicit inline overflow
-  // is allowed up to 60,000 characters, but only when the encrypted envelope still fits the 50 KB rules cap.
-  const fitsInline =
-    plainBytes <= INLINE_LIMIT_BYTES ||
-    (prefs.allowInlineOverflow === true && plainBytes <= 60_000 && envelopeBytes <= 50_000);
-
-  if (fitsInline) {
-    const bodyRef = doc(db, "users", uid, BODIES_COLLECTION, pageId);
-    const metaRef = doc(db, "users", uid, PAGES_COLLECTION, pageId);
-    await runTransaction(db, async (transaction) => {
-      const existing = await transaction.get(bodyRef);
-      const oldRev = existing.exists() ? (existing.data().rev as number | undefined) ?? 0 : 0;
-      const bodyDoc: NotePageBody = {
-        kind: "inline",
-        content: envelope,
-        comp,
-        bytes,
-        rev: oldRev + 1,
-      };
-      transaction.set(bodyRef, bodyDoc);
-      transaction.update(metaRef, {
-        bodyRef: { kind: "inline", key: pageId, bytes: envelopeBytes, version: "1" },
-        updatedAt: Timestamp.now(),
-      });
-    });
-    return { kind: "inline", key: pageId, bytes: envelopeBytes };
-  }
-
-  if (!prefs.notesLargeBodies) {
-    throw new Error("Page is larger than 20 KB. Enable Google Drive storage for large pages first.");
-  }
-
-  await getBlobClient(uid).write("page", pageId, { v: envelope });
-  await getBlobClient(uid).flush("page", pageId);
+  opts: { expectedRev: number; store: "inline" | "drive" }
+): Promise<SaveResult> {
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  const { b, comp } = await encodeBody(content);
+  const envelope = await encryptString(key, b, buildAAD(uid, pageId, "b"), keyId);
+  const storedBytes = utf8Bytes(envelope);
   const bodyRef = doc(db, "users", uid, BODIES_COLLECTION, pageId);
-  const metaRef = doc(db, "users", uid, PAGES_COLLECTION, pageId);
-  await runTransaction(db, async (transaction) => {
-    const existing = await transaction.get(bodyRef);
-    const oldRev = existing.exists() ? (existing.data().rev as number | undefined) ?? 0 : 0;
-    const bodyDoc: NotePageBody = {
-      kind: "drive",
-      key: pageId,
-      version: "1",
-      bytes: envelopeBytes,
-      rev: oldRev + 1,
-    };
-    transaction.set(bodyRef, bodyDoc);
-    transaction.update(metaRef, {
-      bodyRef: { kind: "drive", key: pageId, bytes: envelopeBytes, version: "1" },
-      updatedAt: Timestamp.now(),
-    });
-  });
-  return { kind: "drive", key: pageId, bytes: envelopeBytes, version: "1" };
+  const rev = opts.expectedRev + 1;
+
+  try {
+    if (opts.store === "drive") {
+      const client = getBlobClient(uid);
+      await client.write("page", pageId, { v: envelope, c: comp, s: 1 });
+      const flushed = await client.flush("page", pageId);
+      if (!flushed) throw new Error("Google Drive did not accept the page");
+      await setDoc(bodyRef, {
+        kind: "drive",
+        key: pageId,
+        version: String(rev),
+        bytes: storedBytes,
+        rev,
+      });
+    } else {
+      await setDoc(bodyRef, { kind: "inline", content: envelope, comp, bytes: storedBytes, rev });
+    }
+  } catch (err) {
+    if (isPermissionDenied(err)) {
+      // The rules reject a wrong rev. Tell a real conflict from a genuine denial.
+      const current = await getDoc(bodyRef).catch(() => null);
+      const currentRev = current?.exists() ? ((current.data().rev as number | undefined) ?? 0) : 0;
+      if (currentRev !== opts.expectedRev) throw new NoteConflictError();
+    }
+    throw err;
+  }
+  return { rev, store: opts.store, storedBytes };
 }
 
-export async function loadBody(uid: string, pageId: string): Promise<unknown | null> {
+export async function loadBody(uid: string, pageId: string): Promise<LoadedBody> {
   const snap = await getDoc(doc(db, "users", uid, BODIES_COLLECTION, pageId));
-  if (!snap.exists()) return null;
+  if (!snap.exists()) return { content: null, rev: 0, store: "inline" };
 
   const body = snap.data() as NotePageBody;
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, pageId, "b");
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  const aad = buildAAD(uid, pageId, "b");
 
   if (body.kind === "inline") {
-    if (typeof body.content !== "string") return null;
-    const decrypted = await decryptString(key, body.content, aad);
-    return decodeBody({ b: decrypted, comp: body.comp });
+    if (typeof body.content !== "string") {
+      throw new NoteLoadError("decrypt", "This page has an unsupported body format.");
+    }
+    try {
+      const plain = await decryptString(key, body.content, aad, keyId);
+      return { content: await decodeBody({ b: plain, comp: body.comp }), rev: body.rev, store: "inline" };
+    } catch {
+      throw new NoteLoadError("decrypt", "This page could not be decrypted.");
+    }
   }
 
   const result = await getBlobClient(uid).readThrough("page", body.key);
-  if (result.source === "none" || result.source === "error" || !result.json) return null;
-  const envelope = (result.json as { v?: unknown }).v;
-  if (typeof envelope !== "string") return null;
-  const decrypted = await decryptString(key, envelope, aad);
-  return decodeBody({ b: decrypted, comp: "gz" });
+  if (result.source === "none" || result.source === "error" || !result.json) {
+    throw new NoteLoadError("drive", "Couldn't load this page from Google Drive.");
+  }
+  const blob = result.json as { v?: unknown; c?: "gz" | "none" };
+  if (typeof blob.v !== "string") throw new NoteLoadError("drive", "Drive copy is not a valid page.");
+  try {
+    const plain = await decryptString(key, blob.v, aad, keyId);
+    return {
+      content: await decodeBody({ b: plain, comp: blob.c ?? "gz" }),
+      rev: body.rev,
+      store: "drive",
+    };
+  } catch {
+    throw new NoteLoadError("decrypt", "This page could not be decrypted.");
+  }
 }
 
 export async function listTemplates(uid: string): Promise<NoteTemplate[]> {
-  const ref = collection(db, "users", uid, TEMPLATES_COLLECTION);
-  const q = query(ref, orderBy("updatedAt", "desc"));
+  const q = query(collection(db, "users", uid, TEMPLATES_COLLECTION), limit(30));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as NoteTemplate));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as NoteTemplate)
+    .sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis());
+}
+
+async function encryptTemplateContent(uid: string, templateId: string, content: unknown): Promise<string> {
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  const { b } = await encodeBody(content);
+  return encryptString(key, b, buildAAD(uid, templateId, "tpl"), keyId);
 }
 
 export async function createTemplate(uid: string, name: string, content: unknown): Promise<string> {
-  const key = await getKey(uid);
   const templateId = crypto.randomUUID();
-  const aad = aadForPage(uid, templateId, "tpl");
-  const { b } = await encodeBody(content);
-  const encrypted = await encryptString(key, b, aad);
-
+  const encrypted = await encryptTemplateContent(uid, templateId, content);
+  const now = Timestamp.now();
   const template: Omit<NoteTemplate, "id"> = {
     name,
     content: encrypted,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
+    createdAt: now,
+    updatedAt: now,
   };
-
   await setDoc(doc(db, "users", uid, TEMPLATES_COLLECTION, templateId), template);
   return templateId;
 }
 
-export async function updateTemplate(uid: string, templateId: string, updates: Partial<NoteTemplate>): Promise<void> {
-  const patch: Record<string, unknown> = { ...updates, updatedAt: Timestamp.now() };
+export async function updateTemplate(
+  uid: string,
+  templateId: string,
+  updates: { name?: string; content?: unknown }
+): Promise<void> {
+  const patch: Record<string, unknown> = { updatedAt: Timestamp.now() };
+  if (updates.name !== undefined) patch.name = updates.name;
   if (updates.content !== undefined) {
-    const key = await getKey(uid);
-    const aad = aadForPage(uid, templateId, "tpl");
-    const { b } = await encodeBody(updates.content);
-    patch.content = await encryptString(key, b, aad);
+    patch.content = await encryptTemplateContent(uid, templateId, updates.content);
   }
   await updateDoc(doc(db, "users", uid, TEMPLATES_COLLECTION, templateId), patch);
 }
@@ -302,13 +424,20 @@ export async function deleteTemplate(uid: string, templateId: string): Promise<v
   await deleteDoc(doc(db, "users", uid, TEMPLATES_COLLECTION, templateId));
 }
 
-/** Decrypt a stored template body back to Tiptap JSON. */
+/** Decrypt a stored template body back to Tiptap JSON. Legacy gzip is tried first. */
 export async function loadTemplateBody(uid: string, template: NoteTemplate): Promise<unknown | null> {
-  if (typeof template.content !== "string") return template.content ?? null;
-  const key = await getKey(uid);
-  const aad = aadForPage(uid, template.id, "tpl");
-  const decrypted = await decryptString(key, template.content, aad);
-  return decodeBody({ b: decrypted, comp: "gz" });
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  const aad = buildAAD(uid, template.id, "tpl");
+  const decrypted = await decryptString(key, template.content, aad, keyId);
+  try {
+    return await decodeBody({ b: decrypted, comp: "gz" });
+  } catch {
+    try {
+      return await decodeBody({ b: decrypted, comp: "none" });
+    } catch {
+      throw new NoteLoadError("decrypt", "This template could not be decrypted.");
+    }
+  }
 }
 
 export async function searchPages(uid: string, queryText: string): Promise<NoteSearchHit[]> {
@@ -328,5 +457,3 @@ export async function searchPages(uid: string, queryText: string): Promise<NoteS
 
   return hits.sort((a, b) => b.updatedAt - a.updatedAt);
 }
-
-export { encryptMetaFields };

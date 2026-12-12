@@ -1,180 +1,261 @@
 "use client";
 
 import * as React from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import { Placeholder } from "@tiptap/extensions";
-import Link from "@tiptap/extension-link";
-import Image from "@tiptap/extension-image";
-import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
-import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import Details from "@tiptap/extension-details";
-import DetailsContent from "@tiptap/extension-details";
-import DetailsSummary from "@tiptap/extension-details";
-import { TextStyle } from "@tiptap/extension-text-style";
-import Highlight from "@tiptap/extension-highlight";
-import TextAlign from "@tiptap/extension-text-align";
-import { common, createLowlight } from "lowlight";
+import { useRouter } from "next/navigation";
+import { EditorContent, useEditor } from "@tiptap/react";
+import { toast } from "sonner";
+import {
+  Archive,
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  CheckSquare,
+  Code,
+  Heading1,
+  Heading2,
+  Heading3,
+  Heart,
+  Highlighter,
+  Image as ImageIcon,
+  Italic,
+  Link as LinkIcon,
+  List,
+  ListOrdered,
+  Loader2,
+  MoreHorizontal,
+  Quote,
+  Redo2,
+  Save,
+  Strikethrough,
+  Table as TableIcon,
+  Undo2,
+  X,
+  CloudOff,
+  AlertTriangle,
+  Check,
+  HardDrive,
+  Flame,
+  Lightbulb,
+} from "lucide-react";
 import { useNotesStore } from "./notesStore";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
-import { decryptMetaFields } from "@/lib/notes/data";
-import { clearDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
+import { LargePageDialog } from "./LargePageDialog";
+import { SelectionToolbar } from "./SelectionToolbar";
+import { createNoteExtensions } from "@/lib/notes/editorExtensions";
+import { clearDraft, clearStaleDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
+import { encodeBody } from "@/lib/notes/crypto";
+import {
+  LIMITS,
+  estimateEnvelopeBytes,
+  planPageStorage,
+  type DriveStatus,
+  type LargePref,
+} from "@/lib/notes/pageStorage";
+import {
+  NoteHoldError,
+  createSaveController,
+  type SaveController,
+  type SaveStatus,
+} from "@/lib/notes/saveController";
+import { plainTextOf } from "@/lib/notes/excerpt";
+import { askForUrl } from "@/lib/notes/urlPrompt";
 import { listDriveConnections } from "@/lib/driveClient";
 import { driveStatus } from "@/lib/googleSettings";
 import { auth } from "@/lib/firebase";
-import { LargePageDialog } from "./LargePageDialog";
-import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
-  Bold, Italic, Strikethrough, Code, Heading1, Heading2, Heading3, List, ListOrdered,
-  Quote, Table as TableIcon, CheckSquare, Image as ImageIcon, Link as LinkIcon,
-  AlignLeft, AlignCenter, AlignRight, AlignJustify, Highlighter, MoreHorizontal, Save, Loader2,
-  Heart, Archive, X, HardDrive, Flame,
-} from "lucide-react";
-import { SlashCommand } from "./SlashMenu";
-import { FloatingMenu } from "./FloatingMenu";
-import { toast } from "sonner";
-import { createPersister } from "@/lib/persistThrottle";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import type { NotePageMeta } from "@/types";
 
-const lowlight = createLowlight(common);
+const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+const asContent = (value: unknown) => value as never;
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback;
 
-const extensions = [
-  StarterKit.configure({
-    codeBlock: false, // CodeBlockLowlight replaces it
-  }),
-  Placeholder.configure({ placeholder: "Start writing..." }),
-  Link.configure({ openOnClick: false, HTMLAttributes: { class: "text-primary underline" } }),
-  Image.configure({ HTMLAttributes: { class: "rounded-lg max-w-full h-auto" } }),
-  Table.configure({ resizable: true }),
-  TableRow,
-  TableCell,
-  TableHeader,
-  TaskList,
-  TaskItem.configure({ nested: true }),
-  CodeBlockLowlight.configure({ lowlight }),
-  Details,
-  DetailsContent,
-  DetailsSummary,
-  TextStyle,
-  Highlight.configure({ multicolor: true }),
-  TextAlign.configure({ types: ["heading", "paragraph"] }),
-  SlashCommand,
-];
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "ready"; rev: number; store: "inline" | "drive" }
+  | { kind: "error"; message: string };
 
-interface PageEditorProps {
-  uid: string;
-  pageId: string;
-}
+type AskInfo = { storedBytes: number; chars: number; fits: boolean };
 
-const asJSON = (value: unknown) => value as never;
+const STATUS_COPY: Record<SaveStatus, string> = {
+  saved: "Saved",
+  dirty: "Unsaved",
+  saving: "Saving…",
+  offline: "Offline — will retry",
+  conflict: "Conflict",
+  error: "Couldn't save (will retry)",
+  "local-only": "Not saved to the cloud",
+};
 
-const rawBytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-const exceedsInline = (value: unknown) => rawBytesOf(value) > 20 * 1024;
+const toDriveStatus = (readiness: "unknown" | "connected" | "needs_reconnect" | "not_connected"): DriveStatus =>
+  readiness === "connected" ? "connected" : readiness === "needs_reconnect" ? "needs_reconnect" : "none";
 
 export function PageEditor({ uid, pageId }: PageEditorProps) {
   const router = useRouter();
-  const { loadPageBody, savePageBody, pages, savePageText, toggleFavorite, toggleArchive } = useNotesStore();
+  const {
+    pages,
+    meta,
+    setSelectedPageId,
+    loadPageBody,
+    savePageBody,
+    savePageText,
+    touchPage,
+    createTemplateFromPage,
+    toggleFavorite,
+    toggleArchive,
+    duplicatePage,
+    createPageWithContent,
+  } = useNotesStore();
   const { prefs, setPref } = useGeneralPrefs();
   const page = pages.find((item) => item.id === pageId);
-  const [loading, setLoading] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
-  const [lastSaved, setLastSaved] = React.useState<Date | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [tags, setTags] = React.useState<string[]>([]);
-  const [tagInput, setTagInput] = React.useState("");
-  const [largeOpen, setLargeOpen] = React.useState(false);
-  const [largeBytes, setLargeBytes] = React.useState(0);
-  const [localOnly, setLocalOnly] = React.useState(false);
-  const [driveApproved, setDriveApproved] = React.useState(false);
-  const [driveReady, setDriveReady] = React.useState<"unknown" | "connected" | "needs_reconnect" | "not_connected">("unknown");
-  const dirtyRef = React.useRef(false);
-  const pendingRef = React.useRef<unknown>(null);
-  const driveApprovedRef = React.useRef(false);
-  const allowInlineRef = React.useRef(false);
-  const localOnlyRef = React.useRef(false);
-  const titleTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const draftTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const info = meta.get(pageId);
 
-  // Keep the preference snapshot in a ref so the autosave interval sees the latest values.
-  const largePrefRef = React.useRef(prefs.notesLargeBodies);
+  const extensions = React.useMemo(() => createNoteExtensions(), []);
+  const [loadState, setLoadState] = React.useState<LoadState>({ kind: "loading" });
+  const [status, setStatus] = React.useState<SaveStatus>("saved");
+  const [title, setTitle] = React.useState(info?.title ?? "Untitled");
+  const [tags, setTags] = React.useState<string[]>(info?.tags ?? []);
+  const [tagInput, setTagInput] = React.useState("");
+  const [draftOffer, setDraftOffer] = React.useState<{ json: unknown; savedAt: number } | null>(null);
+  const [askOpen, setAskOpen] = React.useState(false);
+  const [askInfo, setAskInfo] = React.useState<AskInfo | null>(null);
+  const [remember, setRemember] = React.useState(false);
+  const [driveReady, setDriveReady] = React.useState<
+    "unknown" | "connected" | "needs_reconnect" | "not_connected"
+  >("unknown");
+  const [templateOpen, setTemplateOpen] = React.useState(false);
+  const [templateName, setTemplateName] = React.useState("");
+  const [templateSaving, setTemplateSaving] = React.useState(false);
+  const [restoring, setRestoring] = React.useState(false);
+
+  const controllerRef = React.useRef<SaveController<unknown> | null>(null);
+  const chosenStoreRef = React.useRef<"drive" | "keep" | null>(null);
+  const askDismissedRef = React.useRef(false);
+  const driveReadyRef = React.useRef(driveReady);
+  const prefRef = React.useRef<LargePref>(prefs.notesLargeBodies);
+  const pageBodyKindRef = React.useRef<"inline" | "drive">("inline");
+  const bodyRefRef = React.useRef<NotePageMeta["bodyRef"]>(undefined);
+  const excerptRef = React.useRef("");
+  const lastTouchRef = React.useRef(0);
+  const pageUpdatedAtRef = React.useRef(0);
+  const titleRef = React.useRef(title);
+
+  // Keep the refs that the persister reads in sync after render (never during it).
   React.useEffect(() => {
-    largePrefRef.current = prefs.notesLargeBodies;
-  }, [prefs.notesLargeBodies]);
+    driveReadyRef.current = driveReady;
+    prefRef.current = prefs.notesLargeBodies;
+    pageUpdatedAtRef.current = page?.updatedAt?.toMillis?.() ?? 0;
+    if (page?.bodyRef?.kind) pageBodyKindRef.current = page.bodyRef.kind;
+    titleRef.current = title;
+  }, [driveReady, prefs.notesLargeBodies, page?.updatedAt, page?.bodyRef?.kind, title]);
 
   const editor = useEditor({
     extensions,
     content: null,
-    editable: true,
+    editable: false,
     immediatelyRender: false,
     onUpdate: ({ editor: current }) => {
-      pendingRef.current = current.getJSON();
-      dirtyRef.current = true;
-      setHasUnsavedChanges(true);
-      // Safety net: keep the text on this device shortly after typing stops.
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
-      draftTimerRef.current = setTimeout(() => {
-        void saveDraft(uid, pageId, current.getJSON());
-      }, 800);
+      controllerRef.current?.change(current.getJSON());
     },
     editorProps: {
       attributes: {
         class: "prose prose-sm max-w-none focus:outline-none min-h-[400px] p-4",
         spellcheck: "true",
       },
+      handlePaste: (_view, event) => {
+        const html = event.clipboardData?.getData("text/html") ?? "";
+        // Never accept data: images from the clipboard (M1).
+        if (/<img[^>]+src=["']?\s*data:/i.test(html)) {
+          toast.error("Images must use an https:// address");
+          return true;
+        }
+        return false;
+      },
     },
   });
 
-  // Load page body when the selection changes (parent remounts the editor per page).
-  React.useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const [body, draft] = await Promise.all([loadPageBody(uid, pageId), loadDraft(uid, pageId)]);
-      if (!mounted) return;
-      const cloudJson = body ?? { type: "doc", content: [{ type: "paragraph" }] };
-      const recovered = Boolean(draft) && JSON.stringify(draft!.json) !== JSON.stringify(body);
-      const initial = recovered ? draft!.json : cloudJson;
-      // Do not treat the initial load as an edit (would cost an unnecessary write).
-      editor?.commands.setContent(asJSON(initial), { emitUpdate: false });
-      if (recovered) {
-        pendingRef.current = initial;
-        dirtyRef.current = true;
-        setHasUnsavedChanges(true);
-        toast.info("Recovered unsaved text from this device");
-      }
-      setLoading(false);
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [uid, pageId, editor, loadPageBody]);
-
-  // Load the decrypted title/tags (metadata) for the header.
-  const titleCiphertext = page?.titleCiphertext;
-  const tagsCiphertext = page?.tagsCiphertext;
-  const excerptCiphertext = page?.excerptCiphertext;
+  // Load the cloud body first; a draft is only offered, never silently applied (B5/F6.3).
   React.useEffect(() => {
     let active = true;
-    if (!titleCiphertext || !tagsCiphertext || !excerptCiphertext) return;
-    void decryptMetaFields(uid, pageId, { titleCiphertext, tagsCiphertext, excerptCiphertext }).then((meta) => {
-      if (!active) return;
-      setTitle(meta.title);
-      setTags(meta.tags);
-    });
-    return () => { active = false; };
-  }, [uid, pageId, titleCiphertext, tagsCiphertext, excerptCiphertext]);
+    // Reset the view state when the route/page changes: this is the load effect itself.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoadState({ kind: "loading" });
+    setStatus("saved");
+    setDraftOffer(null);
+    setAskOpen(false);
+    setAskInfo(null);
+    askDismissedRef.current = false;
+    chosenStoreRef.current = null;
 
-  // A page that already lives in Drive stays there (no flip-flopping).
-  const pageBodyKind = page?.bodyRef?.kind;
-  React.useEffect(() => {
-    if (pageBodyKind === "drive") driveApprovedRef.current = true;
-  }, [pageBodyKind]);
+    void (async () => {
+      try {
+        await clearStaleDraft(uid, pageId);
+        const [body, draft] = await Promise.all([loadPageBody(uid, pageId), loadDraft(uid, pageId)]);
+        if (!active) return;
+        const cloud = body.content ?? EMPTY_DOC;
+        const cloudJson = JSON.stringify(cloud);
+        editor?.commands.setContent(asContent(cloud), { emitUpdate: false });
+        editor?.setEditable(true);
+        pageBodyKindRef.current = body.store;
+        bodyRefRef.current = page?.bodyRef;
+        excerptRef.current = plainTextOf(cloud);
+        lastTouchRef.current = Date.now();
+        const draftFresh =
+          Boolean(draft) &&
+          Date.now() - draft!.savedAt <= 30 * 24 * 60 * 60 * 1000 &&
+          draft!.savedAt > pageUpdatedAtRef.current &&
+          JSON.stringify(draft!.json) !== cloudJson;
+        if (draftFresh) setDraftOffer(draft);
+        else if (draft) void clearDraft(uid, pageId);
+        setLoadState({ kind: "ready", rev: body.rev, store: body.store });
+      } catch (error) {
+        if (!active) return;
+        editor?.setEditable(false);
+        setLoadState({ kind: "error", message: messageOf(error, "Couldn't load this page.") });
+      }
+    })();
 
-  // When the large-page dialog opens, learn whether Drive can be used right now.
+    return () => {
+      active = false;
+    };
+    // `editor` mounts once; page metadata is intentionally read from refs so a
+    // metadata touch does not reload the document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, pageId, editor, loadPageBody]);
+
+  // Keep the header in sync with decrypted metadata without clobbering active typing.
   React.useEffect(() => {
-    if (!largeOpen || driveReady !== "unknown") return;
+    // Decrypted metadata arrives after the first render; mirror it into the header.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (info && !info.failed) setTitle(info.title);
+  }, [info?.title, info?.failed, info]);
+  const tagsKey = info?.tags?.join("\u0000") ?? "";
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (info && !info.failed) setTags(info.tags);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tagsKey, info?.failed]);
+
+  // Learn whether Drive can be used before the first large save needs it.
+  React.useEffect(() => {
     let active = true;
     void (async () => {
       try {
@@ -189,74 +270,289 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         if (active) setDriveReady("not_connected");
       }
     })();
-    return () => { active = false; };
-  }, [largeOpen, driveReady]);
+    return () => {
+      active = false;
+    };
+  }, [uid]);
 
-  // Autosave: at most every 3 s while typing, flushed on unmount/selection change.
+  // The controller exists only after a successful load (B5).
   React.useEffect(() => {
-    const persister = createPersister<unknown>({
-      write: async (value) => {
-        setSaving(true);
-        try {
-          await savePageBody(uid, pageId, value, {
-            notesLargeBodies: driveApprovedRef.current,
-            allowInlineOverflow: allowInlineRef.current,
-          });
-          setLastSaved(new Date());
-          setHasUnsavedChanges(false);
-          setLocalOnly(false);
-          dirtyRef.current = false;
-          void clearDraft(uid, pageId);
-          toast.success("Saved", { duration: 1000 });
-        } finally {
-          setSaving(false);
-        }
-      },
-      equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
-      minIntervalMs: 10_000,
-    });
+    if (loadState.kind !== "ready" || !editor) return;
+    const initialValue = editor.getJSON();
 
-    const interval = window.setInterval(() => {
-      const value = pendingRef.current;
-      if (!dirtyRef.current || !value) return;
-      if (
-        exceedsInline(value) &&
-        !largePrefRef.current &&
-        !allowInlineRef.current &&
-        !driveApprovedRef.current
-      ) {
-        if (!localOnlyRef.current) {
-          setLargeBytes(rawBytesOf(value));
-          setLargeOpen(true);
-        }
-        return; // wait for the user's choice in the dialog
-      }
-      persister.update(value);
-      dirtyRef.current = false;
-    }, 1000);
+    const controller = createSaveController<unknown>(
+      {
+        write: async (value, expectedRev) => {
+          const encoded = await encodeBody(value);
+          const storedBytes = estimateEnvelopeBytes(encoded.b.length);
+          const chars = JSON.stringify(value).length;
+          const fits = chars <= LIMITS.firebaseChars && storedBytes <= LIMITS.firebaseStored;
+          const current: "inline" | "drive" =
+            chosenStoreRef.current === "drive" ||
+            (chosenStoreRef.current !== "keep" && pageBodyKindRef.current === "drive")
+              ? "drive"
+              : "inline";
+          const plan = planPageStorage({
+            storedBytes,
+            chars,
+            driveStatus: toDriveStatus(driveReadyRef.current),
+            pref: prefRef.current,
+            current,
+          });
+
+          if (plan === "ask") {
+            setAskInfo({ storedBytes, chars, fits });
+            if (!askDismissedRef.current) setAskOpen(true);
+            throw new NoteHoldError();
+          }
+          if (plan === "local-only") {
+            setAskInfo({ storedBytes, chars, fits });
+            throw new NoteHoldError("Not saved to the cloud");
+          }
+          if (plan === "too-large") {
+            toast.error("This page is too large; split it into smaller pages");
+            throw new NoteHoldError("This page is too large");
+          }
+
+          const store = plan === "drive" ? "drive" : "inline";
+          const saved = await savePageBody(uid, pageId, value, { expectedRev, store });
+          pageBodyKindRef.current = saved.store;
+
+          const excerpt = plainTextOf(value);
+          const bodyRef = {
+            kind: saved.store,
+            key: pageId,
+            bytes: saved.storedBytes,
+            version: String(saved.rev),
+          } satisfies NonNullable<NotePageMeta["bodyRef"]>;
+          const previousKind = bodyRefRef.current?.kind;
+          bodyRefRef.current = bodyRef;
+          const now = Date.now();
+          if (excerpt !== excerptRef.current || previousKind !== saved.store || now - lastTouchRef.current > 120_000) {
+            excerptRef.current = excerpt;
+            lastTouchRef.current = now;
+            void touchPage(uid, pageId, { excerpt, bodyRef }).catch(() => {});
+          }
+          return { rev: saved.rev };
+        },
+        saveDraft: (value) => saveDraft(uid, pageId, value),
+        clearDraft: () => clearDraft(uid, pageId),
+        isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine),
+        onStatus: setStatus,
+        now: () => Date.now(),
+        setTimer: (fn, ms) => window.setTimeout(fn, ms),
+        clearTimer: (handle) => window.clearTimeout(handle as number),
+      },
+      { value: initialValue, rev: loadState.rev }
+    );
+
+    controllerRef.current = controller;
+    // A fresh controller owns a clean document, so start from "saved".
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStatus("saved");
+
+    const flushOnHidden = () => {
+      if (document.visibilityState === "hidden") void controller.flush();
+    };
+    const flush = () => {
+      void controller.flush();
+    };
+
+    document.addEventListener("visibilitychange", flushOnHidden);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("blur", flush);
 
     return () => {
-      window.clearInterval(interval);
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
-      if (pendingRef.current) persister.update(pendingRef.current);
-      void persister.flush();
-      persister.dispose();
+      document.removeEventListener("visibilitychange", flushOnHidden);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("blur", flush);
+      controllerRef.current = null;
+      void controller.dispose();
     };
-  }, [uid, pageId, savePageBody]);
+  }, [loadState, editor, uid, pageId, savePageBody, touchPage]);
 
-  // Warn before leaving with unsaved changes.
+  // Warn before leaving only while the controller still has unsaved text.
   React.useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (hasUnsavedChanges) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
+    const handler = (event: BeforeUnloadEvent) => {
+      if (!controllerRef.current?.hasUnsaved()) return;
+      event.preventDefault();
+      event.returnValue = "";
     };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasUnsavedChanges]);
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, []);
 
-  if (!editor || loading) {
+  const commitTitle = async (value: string) => {
+    const next = value.trim() || "Untitled";
+    if (next === (info?.title ?? "")) {
+      setTitle(next);
+      return;
+    }
+    setTitle(next);
+    try {
+      await savePageText(uid, pageId, { title: next });
+    } catch {
+      setTitle(info?.title ?? "Untitled");
+    }
+  };
+
+  const addTag = async () => {
+    const value = tagInput.trim().replace(/^#/, "").replace(/\s+/g, "-").toLowerCase();
+    setTagInput("");
+    if (!value || tags.includes(value)) return;
+    const previous = tags;
+    const next = [...tags, value];
+    setTags(next);
+    try {
+      await savePageText(uid, pageId, { tags: next });
+    } catch {
+      setTags(previous);
+    }
+  };
+
+  const removeTag = async (tag: string) => {
+    const previous = tags;
+    const next = tags.filter((item) => item !== tag);
+    setTags(next);
+    try {
+      await savePageText(uid, pageId, { tags: next });
+    } catch {
+      setTags(previous);
+    }
+  };
+
+  const saveNow = () => {
+    void controllerRef.current?.flush();
+  };
+
+  const keepDraft = () => {
+    if (!editor || !draftOffer) return;
+    editor.commands.setContent(asContent(draftOffer.json), { emitUpdate: false });
+    editor.setEditable(true);
+    controllerRef.current?.change(draftOffer.json);
+    setDraftOffer(null);
+    toast.info("Recovered unsaved text from this device");
+  };
+
+  const discardDraft = () => {
+    setDraftOffer(null);
+    void clearDraft(uid, pageId);
+  };
+
+  const connectDrive = () => {
+    const value = editor?.getJSON();
+    if (value) {
+      void saveDraft(uid, pageId, value).finally(() => router.push("/settings/google#drive"));
+      return;
+    }
+    router.push("/settings/google#drive");
+  };
+
+  const chooseDrive = () => {
+    chosenStoreRef.current = "drive";
+    askDismissedRef.current = false;
+    setAskOpen(false);
+    if (remember) void setPref("notesLargeBodies", "drive");
+    controllerRef.current?.setLocalOnly(false);
+  };
+
+  const chooseKeep = () => {
+    chosenStoreRef.current = "keep";
+    askDismissedRef.current = false;
+    setAskOpen(false);
+    if (remember) void setPref("notesLargeBodies", "keep");
+    controllerRef.current?.setLocalOnly(false);
+  };
+
+  const chooseLocalOnly = () => {
+    askDismissedRef.current = true;
+    setAskOpen(false);
+    controllerRef.current?.setLocalOnly(true);
+  };
+
+  const openAsk = () => {
+    askDismissedRef.current = false;
+    setAskOpen(true);
+  };
+
+  const loadNewerVersion = async () => {
+    if (!editor || !controllerRef.current) return;
+    setRestoring(true);
+    try {
+      await saveDraft(uid, pageId, editor.getJSON());
+      const body = await loadPageBody(uid, pageId);
+      const cloud = body.content ?? EMPTY_DOC;
+      editor.commands.setContent(asContent(cloud), { emitUpdate: false });
+      controllerRef.current.reset({ value: cloud, rev: body.rev });
+      excerptRef.current = plainTextOf(cloud);
+      await clearDraft(uid, pageId);
+      toast.success("Loaded the newer version");
+    } catch (error) {
+      toast.error(messageOf(error, "Couldn't load the newer version"));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const saveMineAsCopy = async () => {
+    if (!editor || !controllerRef.current) return;
+    setRestoring(true);
+    try {
+      const local = editor.getJSON();
+      const copy = await createPageWithContent(
+        uid,
+        page?.parentId ?? null,
+        `${titleRef.current} (conflict copy)`,
+        local
+      );
+      if (copy) await loadNewerVersion();
+      else toast.error("Couldn't create the copy");
+    } catch (error) {
+      toast.error(messageOf(error, "Couldn't create the copy"));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const saveAsTemplate = async () => {
+    const name = templateName.trim();
+    if (!name) return;
+    setTemplateSaving(true);
+    try {
+      await controllerRef.current?.flush();
+      await createTemplateFromPage(uid, pageId, name);
+      setTemplateOpen(false);
+      setTemplateName("");
+      toast.success(`Saved “${name}” as a template`);
+    } catch {
+      // the store already showed the error
+    } finally {
+      setTemplateSaving(false);
+    }
+  };
+
+  const moveBackToFirebase = async () => {
+    if (!editor || !controllerRef.current) return;
+    setRestoring(true);
+    try {
+      await controllerRef.current.flush();
+      const value = editor.getJSON();
+      const saved = await savePageBody(uid, pageId, value, {
+        expectedRev: controllerRef.current.rev(),
+        store: "inline",
+      });
+      controllerRef.current.reset({ value, rev: saved.rev });
+      chosenStoreRef.current = "keep";
+      pageBodyKindRef.current = "inline";
+      toast.success("Moved back to Firebase");
+    } catch (error) {
+      toast.error(messageOf(error, "Couldn't move this page back to Firebase"));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  if (!editor || loadState.kind === "loading") {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -264,114 +560,90 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     );
   }
 
-  const addLink = () => {
-    const url = window.prompt("Enter URL:");
-    if (url) editor.chain().focus().setLink({ href: url }).run();
-  };
+  if (loadState.kind === "error") {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-md text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-destructive" />
+          <p className="text-lg font-medium">Couldn&apos;t open this page</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadState.message}</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Editing is disabled so nothing can overwrite the saved text.
+          </p>
+          <Button
+            className="mt-4"
+            onClick={() => {
+              setLoadState({ kind: "loading" });
+              void loadPageBody(uid, pageId)
+                .then((body) => {
+                  const cloud = body.content ?? EMPTY_DOC;
+                  editor?.commands.setContent(asContent(cloud), { emitUpdate: false });
+                  editor?.setEditable(true);
+                  excerptRef.current = plainTextOf(cloud);
+                  setLoadState({ kind: "ready", rev: body.rev, store: body.store });
+                })
+                .catch((error: unknown) =>
+                  setLoadState({ kind: "error", message: messageOf(error, "Couldn't load this page.") })
+                );
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
-  const addImage = () => {
-    const url = window.prompt("Enter image URL:");
-    if (url) editor.chain().focus().setImage({ src: url }).run();
-  };
-
-  const commitTitle = (value: string) => {
-    const next = value.trim() || "Untitled";
-    setTitle(next);
-    void savePageText(uid, pageId, { title: next });
-  };
-
-  const addTag = () => {
-    const value = tagInput.trim().replace(/^#/, "").replace(/\s+/g, "-").toLowerCase();
-    if (!value || tags.includes(value)) {
-      setTagInput("");
-      return;
-    }
-    const next = [...tags, value];
-    setTags(next);
-    setTagInput("");
-    void savePageText(uid, pageId, { tags: next });
-  };
-
-  const removeTag = (tag: string) => {
-    const next = tags.filter((item) => item !== tag);
-    setTags(next);
-    void savePageText(uid, pageId, { tags: next });
-  };
-
-  const storedInDrive = page?.bodyRef?.kind === "drive" || driveApproved;
-
-  // User chose Google Drive for this large page: remember it and sync the preference.
-  const chooseDrive = () => {
-    driveApprovedRef.current = true;
-    allowInlineRef.current = false;
-    localOnlyRef.current = false;
-    setDriveApproved(true);
-    setLocalOnly(false);
-    setLargeOpen(false);
-    if (!prefs.notesLargeBodies) void setPref("notesLargeBodies", true);
-    dirtyRef.current = true;
-  };
-
-  // User chose to keep it in Firebase while it fits under the inline cap.
-  const chooseKeepInline = () => {
-    if (largeBytes > 60_000) {
-      // Too large for the inline fallback; keep it local instead of failing every save.
-      localOnlyRef.current = true;
-      setLocalOnly(true);
-      setLargeOpen(false);
-      return;
-    }
-    allowInlineRef.current = true;
-    driveApprovedRef.current = false;
-    localOnlyRef.current = false;
-    setDriveApproved(false);
-    setLocalOnly(false);
-    setLargeOpen(false);
-    dirtyRef.current = true;
-  };
-
-  const connectDrive = () => {
-    // Persist a device draft first: routing away unmounts the editor and the beforeunload guard
-    // does not run for client-side navigation.
-    const pending = pendingRef.current;
-    if (pending) {
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
-      void saveDraft(uid, pageId, pending).finally(() => router.push("/settings/google#drive"));
-      return;
-    }
-    router.push("/settings/google#drive");
-  };
-
-  // User chose to keep it on this device for now; nothing is sent.
-  const chooseLocalOnly = () => {
-    localOnlyRef.current = true;
-    setLocalOnly(true);
-    setLargeOpen(false);
-  };
+  /* eslint-disable react-hooks/refs -- these choices are written by dialog handlers, which re-render this header */
+  const storedInDrive =
+    chosenStoreRef.current === "drive" ||
+    (chosenStoreRef.current !== "keep" && (pageBodyKindRef.current === "drive" || page?.bodyRef?.kind === "drive"));
+  /* eslint-enable react-hooks/refs */
+  const canMoveBack =
+    storedInDrive && ((page?.bodyRef?.bytes ?? 0) === 0 || (page?.bodyRef?.bytes ?? 0) <= LIMITS.firebaseStored);
+  const breadcrumb = breadcrumbOf(page, pages, meta);
+  const lastEdited = page?.updatedAt
+    ? new Date(page.updatedAt.toMillis()).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : null;
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-gray-900">
-      {/* Page header */}
+    <div className="flex h-full min-w-0 flex-col bg-white dark:bg-gray-900">
       <div className="border-b border-border px-4 py-3">
         <div className="flex items-start gap-2">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={(e) => commitTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="Untitled"
-            aria-label="Page title"
-            className="min-w-0 flex-1 bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/50"
-          />
+          <div className="min-w-0 flex-1">
+            {breadcrumb && (
+              <p className="truncate text-[11px] text-muted-foreground" title={breadcrumb}>
+                {breadcrumb}
+              </p>
+            )}
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              onBlur={(event) => void commitTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  (event.target as HTMLInputElement).blur();
+                }
+              }}
+              placeholder="Untitled"
+              aria-label="Page title"
+              className="w-full bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/50"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {lastEdited ? `Last edited ${lastEdited}` : "Not edited yet"}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => { void toggleFavorite(uid, pageId); }}
-            className={cn("rounded p-1.5 transition-colors hover:bg-secondary cursor-pointer", page?.isFavorite && "text-yellow-500")}
+            onClick={() => void toggleFavorite(uid, pageId)}
+            className={cn(
+              "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
+              page?.isFavorite && "text-yellow-500"
+            )}
             aria-label={page?.isFavorite ? "Remove from favorites" : "Add to favorites"}
             title="Favorite"
           >
@@ -379,31 +651,75 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           </button>
           <button
             type="button"
-            onClick={() => { void toggleArchive(uid, pageId); }}
-            className={cn("rounded p-1.5 transition-colors hover:bg-secondary cursor-pointer", page?.status === "archived" && "text-primary")}
+            onClick={() => void toggleArchive(uid, pageId)}
+            className={cn(
+              "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
+              page?.status === "archived" && "text-primary"
+            )}
             aria-label={page?.status === "archived" ? "Unarchive" : "Archive"}
             title={page?.status === "archived" ? "Unarchive" : "Archive"}
           >
             <Archive className="h-4 w-4" />
           </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary"
+                aria-label="Page actions"
+                title="Page actions"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem
+                onSelect={() => {
+                  setTemplateName(title);
+                  setTemplateOpen(true);
+                }}
+              >
+                Save as template
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void duplicatePage(uid, pageId, { withSubpages: true })}>
+                Duplicate with subpages
+              </DropdownMenuItem>
+              {storedInDrive && canMoveBack && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={restoring} onSelect={() => void moveBackToFirebase()}>
+                    Move back to Firebase
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {tags.map((tag) => (
-            <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+            >
               #{tag}
-              <button type="button" onClick={() => removeTag(tag)} className="cursor-pointer rounded hover:text-foreground" aria-label={`Remove tag ${tag}`}>
+              <button
+                type="button"
+                onClick={() => void removeTag(tag)}
+                className="cursor-pointer rounded hover:text-foreground"
+                aria-label={`Remove tag ${tag}`}
+              >
                 <X className="h-3 w-3" />
               </button>
             </span>
           ))}
           <input
             value={tagInput}
-            onChange={(e) => setTagInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === ",") {
-                e.preventDefault();
-                addTag();
+            onChange={(event) => setTagInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === ",") {
+                event.preventDefault();
+                void addTag();
               }
             }}
             placeholder="Add tag"
@@ -415,84 +731,288 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             {storedInDrive ? <HardDrive className="h-3.5 w-3.5" /> : <Flame className="h-3.5 w-3.5" />}
-            Stored in: {storedInDrive ? "Google Drive" : "Firebase (encrypted)"}
+            Stored in: {storedInDrive ? "Google Drive (encrypted)" : "Firebase (encrypted)"}
           </span>
-          {localOnly && <span className="text-amber-600">Not synced — kept on this device</span>}
-          {saving && <span>Saving…</span>}
-          {!saving && lastSaved && <span>Saved {lastSaved.toLocaleTimeString()}</span>}
+          <span className={cn("inline-flex items-center gap-1", status === "conflict" && "text-destructive")}>
+            {status === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {status === "saved" && <Check className="h-3.5 w-3.5 text-green-600" />}
+            {status === "local-only" && <CloudOff className="h-3.5 w-3.5 text-amber-600" />}
+            {(status === "error" || status === "conflict") && (
+              <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
+            )}
+            {STATUS_COPY[status]}
+          </span>
         </div>
       </div>
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1 p-2 border-b border-border bg-muted/30">
-        <div className="flex items-center gap-1 border-r border-border pr-2 mr-2">
-          <button onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("heading", { level: 1 }) && "bg-primary text-primary-foreground")} title="Heading 1"><Heading1 className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("heading", { level: 2 }) && "bg-primary text-primary-foreground")} title="Heading 2"><Heading2 className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("heading", { level: 3 }) && "bg-primary text-primary-foreground")} title="Heading 3"><Heading3 className="h-4 w-4" /></button>
+
+      {draftOffer && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="flex-1">
+            Recovered unsaved text from this device ({new Date(draftOffer.savedAt).toLocaleString()}).
+          </span>
+          <Button size="sm" variant="outline" onClick={keepDraft}>
+            Keep
+          </Button>
+          <Button size="sm" variant="outline" onClick={discardDraft}>
+            Discard
+          </Button>
+        </div>
+      )}
+
+      {status === "conflict" && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs">
+          <span className="flex-1 text-destructive">
+            This page was changed in another tab or device. Nothing has been overwritten.
+          </span>
+          <Button size="sm" variant="outline" disabled={restoring} onClick={() => void loadNewerVersion()}>
+            Load newer version
+          </Button>
+          <Button size="sm" variant="outline" disabled={restoring} onClick={() => void saveMineAsCopy()}>
+            Save mine as a copy
+          </Button>
+        </div>
+      )}
+
+      {status === "local-only" && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="flex-1">
+            {driveReady === "connected"
+              ? "Not saved to the cloud yet. Choose where this page should live."
+              : "Not saved to the cloud. Connect Google Drive to sync this large page."}
+          </span>
+          <Button size="sm" variant="outline" onClick={openAsk}>
+            Choose where to save
+          </Button>
+          {driveReady !== "connected" && (
+            <Button size="sm" variant="outline" onClick={connectDrive}>
+              Connect Google Drive
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/30 p-2">
+        <div className="mr-2 flex items-center gap-1 border-r border-border pr-2">
+          <ToolButton label="Heading 1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
+            <Heading1 className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Heading 2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
+            <Heading2 className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Heading 3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>
+            <Heading3 className="h-4 w-4" />
+          </ToolButton>
         </div>
 
         <div className="flex items-center gap-1 border-r border-border px-2">
-          <button onClick={() => editor.chain().focus().toggleBold().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("bold") && "bg-primary text-primary-foreground")} title="Bold"><Bold className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleItalic().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("italic") && "bg-primary text-primary-foreground")} title="Italic"><Italic className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleStrike().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("strike") && "bg-primary text-primary-foreground")} title="Strikethrough"><Strikethrough className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleCode().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("code") && "bg-primary text-primary-foreground")} title="Inline code"><Code className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleHighlight().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("highlight") && "bg-primary text-primary-foreground")} title="Highlight"><Highlighter className="h-4 w-4" /></button>
+          <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}>
+            <Bold className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Italic" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}>
+            <Italic className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Strikethrough" active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}>
+            <Strikethrough className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Inline code" active={editor.isActive("code")} onClick={() => editor.chain().focus().toggleCode().run()}>
+            <Code className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Highlight" active={editor.isActive("highlight")} onClick={() => editor.chain().focus().toggleHighlight().run()}>
+            <Highlighter className="h-4 w-4" />
+          </ToolButton>
         </div>
 
         <div className="flex items-center gap-1 border-r border-border px-2">
-          <button onClick={() => editor.chain().focus().toggleBulletList().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("bulletList") && "bg-primary text-primary-foreground")} title="Bullet list"><List className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleOrderedList().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("orderedList") && "bg-primary text-primary-foreground")} title="Numbered list"><ListOrdered className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleTaskList().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("taskList") && "bg-primary text-primary-foreground")} title="Task list"><CheckSquare className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().toggleBlockquote().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("blockquote") && "bg-primary text-primary-foreground")} title="Quote"><Quote className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().setCodeBlock().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("codeBlock") && "bg-primary text-primary-foreground")} title="Code block"><Code className="h-4 w-4" /></button>
+          <ToolButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}>
+            <List className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
+            <ListOrdered className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Task list" active={editor.isActive("taskList")} onClick={() => editor.chain().focus().toggleTaskList().run()}>
+            <CheckSquare className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Quote" active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
+            <Quote className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Code block" active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().setCodeBlock().run()}>
+            <Code className="h-4 w-4" />
+          </ToolButton>
         </div>
 
         <div className="flex items-center gap-1 border-r border-border px-2">
-          <button onClick={addLink} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("link") && "bg-primary text-primary-foreground")} title="Add link"><LinkIcon className="h-4 w-4" /></button>
-          <button onClick={addImage} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("image") && "bg-primary text-primary-foreground")} title="Add image"><ImageIcon className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("table") && "bg-primary text-primary-foreground")} title="Add table"><TableIcon className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().setDetails().run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive("details") && "bg-primary text-primary-foreground")} title="Add collapsible section"><MoreHorizontal className="h-4 w-4" /></button>
+          <ToolButton
+            label="Add link"
+            active={editor.isActive("link")}
+            onClick={() =>
+              void askForUrl("link").then((url) => {
+                if (url) editor.chain().focus().setLink({ href: url }).run();
+              })
+            }
+          >
+            <LinkIcon className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton
+            label="Add image"
+            onClick={() =>
+              void askForUrl("image").then((url) => {
+                if (url) editor.chain().focus().setImage({ src: url }).run();
+              })
+            }
+          >
+            <ImageIcon className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Add table" active={editor.isActive("table")} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
+            <TableIcon className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Add toggle" active={editor.isActive("details")} onClick={() => editor.chain().focus().setDetails().run()}>
+            <MoreHorizontal className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Add callout" active={editor.isActive("callout")} onClick={() => editor.chain().focus().setCallout().run()}>
+            <Lightbulb className="h-4 w-4" />
+          </ToolButton>
         </div>
 
         <div className="flex items-center gap-1 border-r border-border px-2">
-          <button onClick={() => editor.chain().focus().setTextAlign("left").run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive({ textAlign: "left" }) && "bg-primary text-primary-foreground")} title="Align left"><AlignLeft className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().setTextAlign("center").run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive({ textAlign: "center" }) && "bg-primary text-primary-foreground")} title="Align center"><AlignCenter className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().setTextAlign("right").run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive({ textAlign: "right" }) && "bg-primary text-primary-foreground")} title="Align right"><AlignRight className="h-4 w-4" /></button>
-          <button onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={cn("p-1.5 rounded hover:bg-secondary transition-colors", editor.isActive({ textAlign: "justify" }) && "bg-primary text-primary-foreground")} title="Align justify"><AlignJustify className="h-4 w-4" /></button>
+          <ToolButton label="Align left" active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}>
+            <AlignLeft className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Align centre" active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}>
+            <AlignCenter className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Align right" active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}>
+            <AlignRight className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Align justify" active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()}>
+            <AlignJustify className="h-4 w-4" />
+          </ToolButton>
+        </div>
+
+        <div className="flex items-center gap-1 border-r border-border px-2">
+          <ToolButton label="Undo" onClick={() => editor.chain().focus().undo().run()}>
+            <Undo2 className="h-4 w-4" />
+          </ToolButton>
+          <ToolButton label="Redo" onClick={() => editor.chain().focus().redo().run()}>
+            <Redo2 className="h-4 w-4" />
+          </ToolButton>
         </div>
 
         <div className="flex-1" />
 
-        <div className="flex items-center gap-2">
-          {hasUnsavedChanges && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
-          {lastSaved && <span className="text-xs text-muted-foreground">Saved {lastSaved.toLocaleTimeString()}</span>}
-          <button
-            onClick={() => { pendingRef.current = editor.getJSON(); dirtyRef.current = true; }}
-            disabled={saving || !hasUnsavedChanges}
-            aria-label="Save now"
-            title="Save now"
-            className="px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={saveNow}
+          // The status chip already re-renders on every controller status change.
+          // eslint-disable-next-line react-hooks/refs
+          disabled={status === "saving" || !controllerRef.current?.hasUnsaved()}
+          aria-label="Save now"
+          title="Save now"
+          className="cursor-pointer rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {status === "saving" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+        </button>
       </div>
 
       <div className="flex-1 overflow-auto">
         <EditorContent editor={editor} />
       </div>
 
-      <FloatingMenu editor={editor} />
+      <SelectionToolbar editor={editor} />
 
       <LargePageDialog
-        open={largeOpen}
-        onOpenChange={setLargeOpen}
+        open={askOpen}
+        onOpenChange={(open) => {
+          setAskOpen(open);
+          if (!open) askDismissedRef.current = true;
+        }}
         onDrive={chooseDrive}
-        onKeep={chooseKeepInline}
+        onKeep={chooseKeep}
         onLocalOnly={chooseLocalOnly}
         onConnect={connectDrive}
-        plainBytes={largeBytes}
+        storedBytes={askInfo?.storedBytes ?? 0}
+        chars={askInfo?.chars ?? 0}
+        fitsInline={askInfo?.fits ?? true}
         driveReady={driveReady}
+        remember={remember}
+        onRememberChange={setRemember}
       />
+
+      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Save as template</DialogTitle>
+            <DialogDescription>
+              Creates an encrypted template from this page&apos;s current text. Using it always creates a new page.
+            </DialogDescription>
+          </DialogHeader>
+          <input
+            value={templateName}
+            onChange={(event) => setTemplateName(event.target.value)}
+            placeholder="Template name"
+            aria-label="Template name"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-ring"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTemplateOpen(false)} disabled={templateSaving}>
+              Cancel
+            </Button>
+            <Button onClick={() => void saveAsTemplate()} disabled={templateSaving || !templateName.trim()}>
+              {templateSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save template
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+interface PageEditorProps {
+  uid: string;
+  pageId: string;
+}
+
+function ToolButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={cn(
+        "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
+        active && "bg-primary text-primary-foreground"
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function breadcrumbOf(
+  page: NotePageMeta | undefined,
+  pages: NotePageMeta[],
+  meta: ReadonlyMap<string, { title: string; failed?: boolean }>
+): string {
+  if (!page?.parentId) return "";
+  const parts: string[] = [];
+  const byId = new Map(pages.map((item) => [item.id, item]));
+  let current: string | null = page.parentId;
+  for (let guard = 0; current && guard < 8; guard += 1) {
+    const info = meta.get(current);
+    if (info) parts.unshift(info.failed ? "Encrypted page" : info.title);
+    current = byId.get(current)?.parentId ?? null;
+  }
+  return parts.join(" / ");
 }
