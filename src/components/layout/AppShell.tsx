@@ -28,8 +28,15 @@ function subscribeCollapsed(onChange: () => void): () => void {
 }
 
 export function AppShell({
-  children, onSearch, focusMode = false,
-}: { children: React.ReactNode; onSearch?: (q: string) => void; /** Hides the sidebar and header (document reader focus mode). */ focusMode?: boolean }) {
+  children, onSearch, focusMode = false, flush = false,
+}: {
+  children: React.ReactNode;
+  onSearch?: (q: string) => void;
+  /** Hides the sidebar and header (document reader focus mode). */
+  focusMode?: boolean;
+  /** Full-bleed content with no padding and no page scroll; the page manages its own scrolling (Note). */
+  flush?: boolean;
+}) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
 
@@ -79,7 +86,17 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {!focusMode && <Header onMenuClick={() => setMobileOpen(true)} onSearch={onSearch} />}
         {!focusMode && <VerifyEmailBanner />}
-        <main className={focusMode ? "flex-1 overflow-y-auto overflow-x-hidden p-3" : "flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6"}>{children}</main>
+        <main
+          className={
+            flush && !focusMode
+              ? "min-h-0 flex-1 overflow-hidden"
+              : focusMode
+                ? "flex-1 overflow-y-auto overflow-x-hidden p-3"
+                : "flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6"
+          }
+        >
+          {children}
+        </main>
       </div>
     </div>
   );
