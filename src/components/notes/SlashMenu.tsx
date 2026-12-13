@@ -43,6 +43,7 @@ export const SlashCommand = Extension.create({
           return !$from.parent.type.name.toLowerCase().includes("codeblock") && /\s/.test(previous);
         },
         command: ({ editor: currentEditor, range, props }) => {
+          if (props.canRun && !props.canRun(currentEditor)) return;
           currentEditor.chain().focus().deleteRange(range).run();
           props.run(currentEditor);
         },
@@ -69,14 +70,14 @@ export const SlashCommand = Extension.create({
             };
             state.position(props.clientRect?.() ?? null);
             document.body.appendChild(state.menu);
-            paintMenu(state);
+            paintMenu(state, editor);
           },
           onUpdate: (props: SuggestionProps<SlashCommandDef>) => {
             state.items = props.items;
             state.selected = 0;
             state.command = (item) => props.command(item);
             state.position(props.clientRect?.() ?? null);
-            paintMenu(state);
+            paintMenu(state, editor);
           },
           onKeyDown: ({ event }) => {
             if (event.key === "Escape") {
@@ -89,12 +90,13 @@ export const SlashCommand = Extension.create({
               state.selected =
                 (state.selected + (event.key === "ArrowDown" ? 1 : -1) + state.items.length) %
                 state.items.length;
-              paintMenu(state);
+              paintMenu(state, editor);
               return true;
             }
             if (event.key === "Enter") {
               const item = state.items[state.selected];
               if (item) {
+                if (item.canRun && !item.canRun(editor)) return true;
                 state.command(item);
                 state.menu?.remove();
                 state.menu = null;
@@ -113,7 +115,7 @@ export const SlashCommand = Extension.create({
   },
 });
 
-function paintMenu(state: MenuState) {
+function paintMenu(state: MenuState, editor: Parameters<SlashCommandDef["run"]>[0]) {
   if (!state.menu) return;
   state.menu.innerHTML = "";
   if (state.items.length === 0) {
@@ -134,14 +136,19 @@ function paintMenu(state: MenuState) {
 
     for (const item of items) {
       const index = flatIndex++;
+      const disabled = Boolean(item.canRun && !item.canRun(editor));
       const button = document.createElement("button");
       button.type = "button";
       button.id = `note-slash-option-${index}`;
       button.dataset.index = String(index);
+      button.disabled = disabled;
       button.setAttribute("role", "option");
       button.setAttribute("aria-selected", String(index === state.selected));
       button.className =
-        "flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors cursor-pointer " +
+        "flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors " +
+        (disabled
+          ? "cursor-not-allowed opacity-50 "
+          : "cursor-pointer ") +
         (index === state.selected ? "bg-secondary" : "hover:bg-secondary/60");
 
       const icon = document.createElement("span");
@@ -155,12 +162,13 @@ function paintMenu(state: MenuState) {
       title.textContent = item.title;
       const description = document.createElement("span");
       description.className = "block truncate text-xs text-muted-foreground";
-      description.textContent = item.description;
+      description.textContent = disabled && item.disabledHint ? item.disabledHint : item.description;
       copy.append(title, description);
 
       button.append(icon, copy);
       button.addEventListener("mousedown", (event) => {
         event.preventDefault();
+        if (disabled) return;
         state.command(item);
         state.menu?.remove();
         state.menu = null;

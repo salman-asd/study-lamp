@@ -4,7 +4,8 @@ import * as React from "react";
 import { Editor } from "@tiptap/react";
 import { cn } from "@/lib/utils";
 import { askForUrl } from "@/lib/notes/urlPrompt";
-import { HIGHLIGHT_COLORS, TEXT_COLORS } from "@/lib/notes/noteColors";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ColorPicker } from "./ColorPicker";
 import {
   AlignCenter,
   AlignLeft,
@@ -16,6 +17,7 @@ import {
   Highlighter,
   Italic,
   Link as LinkIcon,
+  Palette,
   Strikethrough,
   Underline,
   X,
@@ -109,29 +111,22 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
         <Highlighter className="h-3.5 w-3.5" />
       </ToolButton>
       <span className="mx-0.5 h-5 w-px bg-border" />
-      {TEXT_COLORS.map((color) => (
-        <button
-          key={color.id}
-          type="button"
-          aria-label={`Text colour ${color.label}`}
-          title={color.label}
-          className={cn("h-4 w-4 cursor-pointer rounded-full border border-border", editor.isActive("textStyle", { color: color.value }) && "ring-2 ring-primary")}
-          style={{ backgroundColor: color.value }}
-          onClick={() => editor.chain().focus().setColor(color.value).run()}
-        />
-      ))}
-      <span className="mx-0.5 h-5 w-px bg-border" />
-      {HIGHLIGHT_COLORS.slice(0, 4).map((color) => (
-        <button
-          key={color.id}
-          type="button"
-          aria-label={`Highlight ${color.label}`}
-          title={`Highlight ${color.label}`}
-          className={cn("h-4 w-4 cursor-pointer rounded-sm border border-border", editor.isActive("highlight", { color: color.value }) && "ring-2 ring-primary")}
-          style={{ backgroundColor: color.value }}
-          onClick={() => editor.chain().focus().setHighlight({ color: color.value }).run()}
-        />
-      ))}
+      <SelectionColor
+        icon={<Palette className="h-3.5 w-3.5" />}
+        label="Text colour"
+        kind="text"
+        value={String(editor.getAttributes("textStyle").color ?? "")}
+        onPick={(value) => editor.chain().focus().setColor(value).run()}
+        onClear={() => editor.chain().focus().unsetColor().run()}
+      />
+      <SelectionColor
+        icon={<Highlighter className="h-3.5 w-3.5" />}
+        label="Highlight colour"
+        kind="highlight"
+        value={String(editor.getAttributes("highlight").color ?? "")}
+        onPick={(value) => editor.chain().focus().setHighlight({ color: value }).run()}
+        onClear={() => editor.chain().focus().unsetHighlight().run()}
+      />
       <span className="mx-0.5 h-5 w-px bg-border" />
       <ToolButton label="Align left" active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}>
         <AlignLeft className="h-3.5 w-3.5" />
@@ -153,6 +148,53 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
         </ToolButton>
       )}
     </div>
+  );
+}
+
+function SelectionColor({
+  icon,
+  label,
+  kind,
+  value,
+  onPick,
+  onClear,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  kind: "text" | "highlight";
+  value: string;
+  onPick: (value: string) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label={label}
+          title={label}
+          className="cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary"
+        >
+          {icon}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto p-2">
+        <ColorPicker
+          kind={kind}
+          value={value || null}
+          onPick={(next) => {
+            onPick(next);
+            setOpen(false);
+          }}
+          onClear={() => {
+            onClear();
+            setOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 

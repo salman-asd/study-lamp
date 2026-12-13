@@ -39,15 +39,22 @@ watch-and-take-notes workflow.
 - In-app notifications (bell icon) for pace and review reminders —
   in-app only today, no push/email delivery.
 
-**Note editor** (v11.3)
+**Note editor** (v11.3–v11.4)
 - Encrypted rich-text pages with a page tree: drag the handle to reorder or
   nest, or use the row menu for move/indent/outdent.
-- Polished headings, lists, tables (with a floating table toolbar), callouts,
+- Polished headings, lists, tables (draggable column widths and row heights,
+  edge `+` handles, table/cell borders, floating toolbar), callouts,
   toggles, task progress, code blocks and resizable images.
 - Reading mode (`Alt+R`) with an outline, progress bar and text scale; a
   distraction-free layout that hides the app chrome.
-- Themeable paper palettes, text width and body font (cross-device), plus
-  text/highlight colours that follow light and dark mode.
+- Themeable paper palettes, text width and body font (cross-device, with
+  Reset appearance), plus 10-colour text/highlight palettes, custom hex/wheel
+  pickers with contrast hints, recent colours, safe formatting reset
+  (`Ctrl/Cmd+Shift+0`), and a format painter (`Ctrl/Cmd+Alt+C` / `V`).
+- Note editor modules (`src/components/notes/`, `src/lib/notes/`):
+  `ColorPicker.tsx`, `recentColors.ts`, `clearFormatting.ts`,
+  `formatPainter.ts`, `tableSize.ts`, `TableAddHandles.tsx`, and the
+  `RowResize` extension in `noteTable.ts`.
 - A searchable template gallery with categories and previews.
 
 **AI tools** (bring-your-own API key, encrypted at rest)

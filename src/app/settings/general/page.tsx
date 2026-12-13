@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { updateAiPreferences } from "@/lib/aiPreferencesClient";
 import { VIEWER_COPY, VIEWER_LABELS, type ViewerPrefKey } from "@/lib/documentViewer";
 import type { GeneralPrefs } from "@/lib/generalPrefs";
-import { NOTE_PALETTES, isNoteBg } from "@/lib/notes/noteThemes";
-import { Check, Loader2 } from "lucide-react";
+import { NOTE_BG_DEFAULT, NOTE_PALETTES, isNoteBg } from "@/lib/notes/noteThemes";
+import { Check, Loader2, RotateCcw } from "lucide-react";
 
 export default function GeneralSettingsPage() {
   return (
@@ -114,7 +114,7 @@ function GeneralSettingsContent() {
   const router = useRouter();
   const { user, profile, logout } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { saveState } = useGeneralPrefs();
+  const { prefs, saveState, setPrefs } = useGeneralPrefs();
   const { defaultLanguage, setDefaultLanguage } = useAiLanguageContext();
   const { startTour, resetAll } = useTour();
   const { enabled: shortcutsEnabled, setEnabled: setShortcutsEnabled, openHelp } = useShortcuts();
@@ -253,6 +253,25 @@ function GeneralSettingsContent() {
             ]}
             width="w-32"
           />
+        </Row>
+        <Row label="Reset appearance" hint="Return background, width and font to Paper, Normal and Sans.">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={prefs.noteBg === NOTE_BG_DEFAULT && prefs.noteWidth === "normal" && prefs.noteFont === "sans"}
+            onClick={() => {
+              const previous = { noteBg: prefs.noteBg, noteWidth: prefs.noteWidth, noteFont: prefs.noteFont };
+              void setPrefs({ noteBg: NOTE_BG_DEFAULT, noteWidth: "normal", noteFont: "sans" }).then(() => {
+                toast("Appearance reset", {
+                  action: { label: "Undo", onClick: () => void setPrefs(previous) },
+                });
+              });
+            }}
+          >
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            Reset appearance
+          </Button>
         </Row>
       </Section>
 

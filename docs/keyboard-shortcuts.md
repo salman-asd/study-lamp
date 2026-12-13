@@ -42,8 +42,10 @@ These keys work only while the Note page tree or editor has focus. They are loca
 | Editor | `/` (after a space or at the start of a block) | Open the insert-block menu (headings, lists, quote, toggle, callout, and more) |
 | | `↑` / `↓` | Move through the `/` menu |
 | | `Enter` | Insert the selected `/` menu item |
-| | `Esc` | Close the `/` menu, the selection toolbar, leave reading mode, or leave a text field |
+| | `Esc` | Close the `/` menu, the selection toolbar, cancel the format painter, leave reading mode, or leave a text field |
 | | `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+U` | Bold, italic, underline |
+| | `Ctrl/Cmd+Shift+0` | Clear text formatting (keeps links) |
+| | `Ctrl/Cmd+Alt+C`, `Ctrl/Cmd+Alt+V` | Copy style / apply style (format painter) |
 | | `Ctrl/Cmd+Alt+1` to `4` | Heading 1 to Heading 4 |
 | | `Ctrl/Cmd+Shift+8`, `Ctrl/Cmd+Shift+7`, `Ctrl/Cmd+Shift+9` | Bullet list, numbered list, to-do list |
 | | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo, redo |

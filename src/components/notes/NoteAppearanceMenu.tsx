@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Check, Palette } from "lucide-react";
+import { Check, Palette, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
+import { NOTE_BG_DEFAULT, NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
 
 const WIDTHS: Array<{ key: NoteWidth; label: string }> = [
   { key: "narrow", label: "Narrow" },
@@ -43,7 +44,18 @@ export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
 }
 
 export function NoteAppearanceMenu() {
-  const { prefs, setPref } = useGeneralPrefs();
+  const { prefs, setPref, setPrefs } = useGeneralPrefs();
+  const isDefault =
+    prefs.noteBg === NOTE_BG_DEFAULT && prefs.noteFont === "sans" && prefs.noteWidth === "normal";
+  const resetAppearance = () => {
+    if (isDefault) return;
+    const previous = { noteBg: prefs.noteBg, noteFont: prefs.noteFont, noteWidth: prefs.noteWidth };
+    void setPrefs({ noteBg: NOTE_BG_DEFAULT, noteFont: "sans", noteWidth: "normal" }).then(() => {
+      toast("Appearance reset", {
+        action: { label: "Undo", onClick: () => void setPrefs(previous) },
+      });
+    });
+  };
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -105,9 +117,20 @@ export function NoteAppearanceMenu() {
             ))}
           </div>
         </div>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Saved to your account, so it follows you to every device.
-        </p>
+        <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Saved to your account, so it follows you to every device.
+          </p>
+          <button
+            type="button"
+            disabled={isDefault}
+            onClick={resetAppearance}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 text-xs transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RotateCcw className="h-3 w-3" aria-hidden />
+            Reset
+          </button>
+        </div>
       </PopoverContent>
     </Popover>
   );

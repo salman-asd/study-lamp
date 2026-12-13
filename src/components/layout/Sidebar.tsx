@@ -18,6 +18,7 @@ const studentNav = [
   { href: "/playlists", label: "Playlists", icon: ListVideo, tour: "nav-playlists" },
   { href: "/library", label: "Library", icon: ListVideo, tour: "nav-library" },
   { href: "/study-materials", label: "Study Materials", icon: FileText },
+  { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
   { href: "/shared", label: "Shared", icon: Share2 },
   { href: "/continue-learning", label: "Continue Learning", icon: PlayCircle, tour: "nav-continue" },
   { href: "/watch-later", label: "Watch Later", icon: Clock },
@@ -25,7 +26,6 @@ const studentNav = [
   { href: "/favorites", label: "Favorites", icon: Star },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
-  { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
 ];
 
 const adminNav = [

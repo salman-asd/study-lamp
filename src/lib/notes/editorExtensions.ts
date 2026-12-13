@@ -4,7 +4,7 @@
  */
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
-import { Table, TableRow } from "@tiptap/extension-table";
+import { NoteTable, NoteTableRow, RowResize } from "./noteTable";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
@@ -15,11 +15,51 @@ import TextAlign from "@tiptap/extension-text-align";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { ResizableImage } from "@/components/ui/ResizableImage";
 import { CodeBlockView } from "@/components/notes/CodeBlockView";
+import { toast } from "sonner";
 import { Callout } from "./callout";
+import { ClearFormatting } from "./clearFormatting";
+import { FormatPainter } from "./formatPainter";
 import { TaskListProgress } from "./taskProgress";
 import { NoteTableCell, NoteTableHeader } from "./tableCells";
+import { sanitizeNoteColor } from "./noteColors";
 import { lowlight } from "./codeLanguages";
 import { SlashCommand } from "@/components/notes/SlashMenu";
+
+const SafeColor = Color.extend({
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          color: {
+            default: null,
+            parseHTML: (element: HTMLElement) => sanitizeNoteColor(element.style.color),
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const safe = sanitizeNoteColor(attributes.color);
+              return safe ? { style: `color: ${safe}` } : {};
+            },
+          },
+        },
+      },
+    ];
+  },
+});
+
+const SafeHighlight = Highlight.extend({
+  addAttributes() {
+    return {
+      color: {
+        default: null,
+        parseHTML: (element: HTMLElement) =>
+          sanitizeNoteColor(element.getAttribute("data-color") || element.style.backgroundColor),
+        renderHTML: (attributes: Record<string, unknown>) => {
+          const safe = sanitizeNoteColor(attributes.color);
+          return safe ? { "data-color": safe, style: `background-color: ${safe}; color: inherit` } : {};
+        },
+      },
+    };
+  },
+}).configure({ multicolor: true });
 
 const NoteCodeBlock = CodeBlockLowlight.extend({
   addNodeView() {
@@ -44,8 +84,9 @@ export function createNoteExtensions() {
     }),
     Placeholder.configure({ placeholder: "Start writing… (type / for blocks)" }),
     ResizableImage.configure({ HTMLAttributes: { class: "rounded-lg max-w-full h-auto" } }),
-    Table.configure({ resizable: true }),
-    TableRow,
+    NoteTable.configure({ resizable: true, cellMinWidth: 56, handleWidth: 6, lastColumnResizable: true }),
+    NoteTableRow,
+    RowResize,
     NoteTableCell,
     NoteTableHeader,
     TaskList,
@@ -56,10 +97,24 @@ export function createNoteExtensions() {
     DetailsContent,
     DetailsSummary,
     TextStyle,
-    Color,
-    Highlight.configure({ multicolor: true }),
+    SafeColor,
+    SafeHighlight,
     TextAlign.configure({ types: ["heading", "paragraph"] }),
     Callout,
+    ClearFormatting.configure({
+      onCleared: (editor) => {
+        if (typeof window === "undefined") return;
+        toast("Formatting cleared", {
+          action: { label: "Undo", onClick: () => editor.chain().focus().undo().run() },
+        });
+      },
+    }),
+    FormatPainter.configure({
+      onNotify: (message) => {
+        if (typeof window === "undefined") return;
+        toast.info(message);
+      },
+    }),
     SlashCommand,
   ];
 }

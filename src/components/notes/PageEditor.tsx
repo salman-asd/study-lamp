@@ -14,7 +14,8 @@ import {
   AlertTriangle,
   Check,
   HardDrive,
-  Flame,
+  Lock,
+  Paintbrush,
 } from "lucide-react";
 import { useNotesStore } from "./notesStore";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
@@ -23,11 +24,13 @@ import { SelectionToolbar } from "./SelectionToolbar";
 import { EditorToolbar } from "./EditorToolbar";
 import { BlockToolbar } from "./BlockToolbar";
 import { InsertPlusButton } from "./InsertPlusButton";
+import { TableAddHandles } from "./TableAddHandles";
 import { ReadingBar } from "./ReadingBar";
 import { OutlineRail } from "./OutlineRail";
 import { NoteStatusBar } from "./NoteStatusBar";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
+import { describeStyle, getPainterStorage } from "@/lib/notes/formatPainter";
 import { buildOutline, type OutlineHeading } from "@/lib/notes/outline";
 import { clearDraft, clearStaleDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
 import { encodeBody } from "@/lib/notes/crypto";
@@ -138,6 +141,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const [fontScale, setFontScale] = React.useState(110);
   const [progress, setProgress] = React.useState(0);
   const [outline, setOutline] = React.useState<OutlineHeading[]>([]);
+  const [painterInfo, setPainterInfo] = React.useState<{ armed: boolean; label: string }>({
+    armed: false,
+    label: "",
+  });
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const progressFrameRef = React.useRef<number | null>(null);
 
@@ -395,7 +402,25 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   React.useEffect(() => {
     if (!editor || loadState.kind !== "ready") return;
     editor.setEditable(!reading);
+    if (reading) editor.commands.cancelPainter();
   }, [editor, reading, loadState.kind]);
+
+  // Keep the format painter status chip and cursor state in sync.
+  React.useEffect(() => {
+    if (!editor) return;
+    const sync = () => {
+      const state = getPainterStorage(editor);
+      setPainterInfo({
+        armed: state.armed && editor.isEditable,
+        label: describeStyle(state.snapshot),
+      });
+    };
+    sync();
+    editor.on("transaction", sync);
+    return () => {
+      editor.off("transaction", sync);
+    };
+  }, [editor]);
 
   // Restore the last reading choice for this device after the first paint.
   React.useEffect(() => {
@@ -715,6 +740,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       data-note-width={prefs.noteWidth}
       data-note-font={prefs.noteFont}
       data-reading={reading ? "true" : undefined}
+      data-painting={!reading && painterInfo.armed ? "true" : undefined}
       style={{ "--note-reading-scale": fontScale / 100 } as React.CSSProperties}
     >
       {reading && (
@@ -847,9 +873,25 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            {storedInDrive ? <HardDrive className="h-3.5 w-3.5" /> : <Flame className="h-3.5 w-3.5" />}
-            Stored in: {storedInDrive ? "Google Drive (encrypted)" : "Firebase (encrypted)"}
+          <span
+            className="inline-flex items-center gap-1"
+            title={
+              storedInDrive
+                ? "Encrypted before it is saved. Stored in your Google Drive."
+                : "Encrypted before it is saved. Stored in Study Lamp storage."
+            }
+            aria-label={
+              storedInDrive
+                ? "Encrypted before it is saved. Stored in your Google Drive."
+                : "Encrypted before it is saved. Stored in Study Lamp storage."
+            }
+          >
+            {storedInDrive ? (
+              <HardDrive className="h-3.5 w-3.5" aria-hidden />
+            ) : (
+              <Lock className="h-3.5 w-3.5" aria-hidden />
+            )}
+            {storedInDrive ? "Stored encrypted · Drive" : "Stored encrypted"}
           </span>
           <span className={cn("inline-flex items-center gap-1", status === "conflict" && "text-destructive")}>
             {status === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -920,6 +962,25 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         readingDisabled={loadState.kind !== "ready"}
       />
 
+      {!reading && painterInfo.armed && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-1 text-xs text-foreground"
+        >
+          <Paintbrush className="h-3.5 w-3.5 text-primary" aria-hidden />
+          <span>
+            Painting style (<strong>{painterInfo.label}</strong>) · select text to apply · Esc to cancel
+          </span>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().cancelPainter().run()}
+            className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[11px] hover:bg-secondary"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
         <div
           ref={scrollRef}
@@ -935,6 +996,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 
       {!reading && <BlockToolbar editor={editor} />}
       {!reading && <InsertPlusButton editor={editor} />}
+      {!reading && <TableAddHandles editor={editor} />}
       {!reading && <NoteStatusBar editor={editor} status={status} />}
       {!reading && <SelectionToolbar editor={editor} />}
 

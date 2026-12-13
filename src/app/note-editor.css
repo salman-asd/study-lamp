@@ -19,36 +19,55 @@
    Alignment   inline style="text-align: …"
    ───────────────────────────────────────────────────────────────────────────── */
 
+/* ── Colour tokens (D65). They live on :root so Radix popovers, which render
+   in a portal on <body>, resolve the same colours as the page itself. ────── */
+:root {
+  /* Text colour tokens: readable on every light palette. */
+  --note-c-gray: hsl(220 8% 42%);
+  --note-c-red: hsl(2 66% 46%);
+  --note-c-orange: hsl(24 84% 37%);
+  --note-c-gold: hsl(42 85% 30%);
+  --note-c-green: hsl(150 45% 30%);
+  --note-c-teal: hsl(180 60% 26%);
+  --note-c-blue: hsl(214 70% 44%);
+  --note-c-purple: hsl(268 50% 44%);
+  --note-c-pink: hsl(330 70% 40%);
+  --note-c-brown: hsl(25 45% 33%);
+
+  /* Highlight tokens: translucent so the background palette shows through. */
+  --note-h-yellow: hsl(48 95% 60% / 0.45);
+  --note-h-orange: hsl(28 95% 58% / 0.38);
+  --note-h-red: hsl(0 85% 62% / 0.33);
+  --note-h-pink: hsl(335 85% 65% / 0.35);
+  --note-h-purple: hsl(268 80% 70% / 0.35);
+  --note-h-blue: hsl(210 90% 60% / 0.35);
+  --note-h-teal: hsl(175 70% 45% / 0.35);
+  --note-h-green: hsl(142 60% 50% / 0.35);
+  --note-h-brown: hsl(28 45% 50% / 0.35);
+  --note-h-gray: hsl(220 10% 60% / 0.35);
+}
+
+.dark {
+  --note-c-gray: hsl(220 10% 68%);
+  --note-c-red: hsl(2 80% 68%);
+  --note-c-orange: hsl(26 88% 64%);
+  --note-c-gold: hsl(45 90% 62%);
+  --note-c-green: hsl(145 45% 62%);
+  --note-c-teal: hsl(176 55% 60%);
+  --note-c-blue: hsl(212 85% 70%);
+  --note-c-purple: hsl(268 70% 76%);
+  --note-c-pink: hsl(330 85% 72%);
+  --note-c-brown: hsl(28 50% 62%);
+}
+
 /* ── Surface themes (N2). Default: Paper. ─────────────────────────────────── */
 .note-surface {
   --note-bg: 40 33% 98%;
   background: hsl(var(--note-bg));
-
-  /* Text colour tokens: readable on every light palette. */
-  --note-c-gray: hsl(220 8% 42%);
-  --note-c-red: hsl(2 66% 46%);
-  --note-c-orange: hsl(24 82% 44%);
-  --note-c-green: hsl(150 45% 30%);
-  --note-c-blue: hsl(214 70% 44%);
-  --note-c-purple: hsl(268 50% 48%);
-
-  /* Highlight tokens: translucent so the background palette shows through. */
-  --note-h-yellow: hsl(48 95% 60% / 0.45);
-  --note-h-green: hsl(142 60% 50% / 0.35);
-  --note-h-blue: hsl(210 90% 60% / 0.35);
-  --note-h-pink: hsl(335 85% 65% / 0.35);
-  --note-h-orange: hsl(28 95% 58% / 0.38);
-  --note-h-gray: hsl(220 10% 60% / 0.35);
 }
 
 .dark .note-surface {
   --note-bg: 160 16% 12%;
-  --note-c-gray: hsl(220 10% 68%);
-  --note-c-red: hsl(2 80% 68%);
-  --note-c-orange: hsl(26 88% 64%);
-  --note-c-green: hsl(145 45% 62%);
-  --note-c-blue: hsl(212 85% 70%);
-  --note-c-purple: hsl(268 70% 76%);
 }
 
 .note-surface[data-note-bg="sage"] { --note-bg: 140 25% 95%; }
@@ -279,31 +298,42 @@
 .note-content div[data-type="details"] [data-type="detailsContent"] { padding-top: 0.25rem; }
 .note-content div[data-type="details"] [data-type="detailsContent"] > * + * { margin-top: 0.4rem; }
 
-/* ── Table ────────────────────────────────────────────────────────────────── */
+/* ── Table (v11.4 P5.2/P5.3/P5.4) ─────────────────────────────────────────── */
 .note-content .tableWrapper {
-  overflow-x: auto;
+  overflow: auto;
   margin: 0.9rem 0;
-  border: 1px solid hsl(var(--border));
   border-radius: 0.75rem;
 }
 .note-content table {
-  border-collapse: separate;
-  border-spacing: 0;
+  border-collapse: collapse;
   width: 100%;
-  min-width: 28rem;
   table-layout: fixed;
+  --tbl-bw: 1px;
+  --tbl-bc: hsl(var(--border));
 }
 .note-content th,
 .note-content td {
   position: relative;
-  min-width: 6rem;
+  min-width: 0;
   padding: 0.5rem 0.75rem;
   vertical-align: top;
-  border-right: 1px solid hsl(var(--border));
-  border-bottom: 1px solid hsl(var(--border));
+  border: var(--tbl-bw) solid var(--tbl-bc);
 }
-.note-content tr > :last-child { border-right: 0; }
-.note-content tr:last-child > * { border-bottom: 0; }
+.note-content table[data-borders="outer"] { border: var(--tbl-bw) solid var(--tbl-bc); }
+.note-content table[data-borders="outer"] th,
+.note-content table[data-borders="outer"] td { border: 0; }
+.note-content table[data-borders="rows"] th,
+.note-content table[data-borders="rows"] td { border: 0; border-bottom: var(--tbl-bw) solid var(--tbl-bc); }
+.note-content table[data-borders="columns"] th,
+.note-content table[data-borders="columns"] td { border: 0; border-right: var(--tbl-bw) solid var(--tbl-bc); }
+.note-content table[data-borders="none"] th,
+.note-content table[data-borders="none"] td { border: 0; }
+/* While editing, faint guides for borderless tables (hidden in reading mode). */
+.note-surface:not([data-reading="true"]) .note-content table[data-borders="none"] td,
+.note-surface:not([data-reading="true"]) .note-content table[data-borders="none"] th {
+  outline: 1px dashed hsl(var(--border) / 0.6);
+  outline-offset: -1px;
+}
 .note-content th { font-weight: 600; text-align: left; background: hsl(var(--muted) / 0.7); }
 .note-content td > *,
 .note-content th > * { margin: 0; }
@@ -316,15 +346,18 @@
 }
 .note-content .column-resize-handle {
   position: absolute;
-  right: -2px;
+  right: -3px;
   top: 0;
   bottom: 0;
-  width: 4px;
-  background: hsl(var(--primary));
+  width: 6px;
+  background: hsl(var(--primary) / 0.6);
   pointer-events: none;
+  z-index: 2;
 }
 .note-content.resize-cursor,
 .note-content .resize-cursor { cursor: col-resize; }
+.note-content.row-resize-cursor,
+.note-content .row-resize-cursor { cursor: row-resize; }
 
 /* ── Callout (emoji comes from the stored `emoji` attribute) ───────────────── */
 .note-content .callout {
@@ -499,6 +532,11 @@
   float: left;
   height: 0;
   pointer-events: none;
+}
+
+/* ── Format painter cursor (v11.4 P6) ───────────────────────────────────────── */
+.note-surface[data-painting="true"] .ProseMirror {
+  cursor: copy;
 }
 
 /* ── Reading mode (N5) ────────────────────────────────────────────────────── */

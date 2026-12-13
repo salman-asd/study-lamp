@@ -13,6 +13,7 @@ import {
   CheckSquare,
   ChevronDown,
   Code,
+  Eraser,
   Heading1,
   Heading2,
   Heading3,
@@ -26,6 +27,7 @@ import {
   Loader2,
   Minus,
   MoreHorizontal,
+  Paintbrush,
   Palette,
   Quote,
   Redo2,
@@ -46,13 +48,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { toast } from "sonner";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { clearAllFormatting, clearBlockFormatting, clearTextFormatting } from "@/lib/notes/clearFormatting";
+import { getPainterStorage } from "@/lib/notes/formatPainter";
 import { askForUrl } from "@/lib/notes/urlPrompt";
 import { insertToggle } from "@/lib/notes/editorCommands";
-import { HIGHLIGHT_COLORS, TEXT_COLORS } from "@/lib/notes/noteColors";
 import { ALIGNMENT_LABELS, activeAlignment, activeBlockLabel, type Alignment } from "@/lib/notes/editorLabel";
 import type { SaveStatus } from "@/lib/notes/saveController";
 import { cn } from "@/lib/utils";
 import { NoteAppearanceMenu } from "./NoteAppearanceMenu";
+import { ColorPicker, type ColorKind } from "./ColorPicker";
 
 /** Re-render the toolbar whenever the document or selection changes. */
 function useEditorRender(editor: Editor) {
@@ -165,9 +171,9 @@ export function EditorToolbar({
 
       {/* Text colour */}
       <ColorPopover
+        kind="text"
         label="Text colour"
         icon={<Palette className="h-4 w-4" />}
-        colors={TEXT_COLORS}
         activeValue={String(editor.getAttributes("textStyle").color ?? "")}
         onPick={(value) => editor.chain().focus().setColor(value).run()}
         onClear={() => editor.chain().focus().unsetColor().run()}
@@ -175,9 +181,9 @@ export function EditorToolbar({
 
       {/* Highlight */}
       <ColorPopover
+        kind="highlight"
         label="Highlight colour"
         icon={<Highlighter className="h-4 w-4" />}
-        colors={HIGHLIGHT_COLORS}
         activeValue={String(editor.getAttributes("highlight").color ?? "")}
         onPick={(value) => editor.chain().focus().setHighlight({ color: value }).run()}
         onClear={() => editor.chain().focus().unsetHighlight().run()}
@@ -228,7 +234,10 @@ export function EditorToolbar({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56">
-          <DropdownMenuItem onSelect={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
+          <DropdownMenuItem
+            disabled={editor.isActive("table")}
+            onSelect={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          >
             <TableIcon className="h-4 w-4" /> Table
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => editor.chain().focus().toggleTaskList().run()}>
@@ -296,6 +305,8 @@ export function EditorToolbar({
       <ToolButton label="Redo (Ctrl/Cmd+Shift+Z)" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>
         <Redo2 className="h-4 w-4" />
       </ToolButton>
+      <ClearFormattingControl editor={editor} />
+      <FormatPainterControl editor={editor} disabled={!editor.isEditable} />
 
       <div className="flex-1" />
 
@@ -359,16 +370,16 @@ function StatusChip({ status }: { status: SaveStatus }) {
 }
 
 function ColorPopover({
+  kind,
   label,
   icon,
-  colors,
   activeValue,
   onPick,
   onClear,
 }: {
+  kind: ColorKind;
   label: string;
   icon: React.ReactNode;
-  colors: Array<{ id: string; label: string; value: string }>;
   activeValue: string;
   onPick: (value: string) => void;
   onClear: () => void;
@@ -383,37 +394,134 @@ function ColorPopover({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-2">
-        <div className="grid grid-cols-3 gap-1.5">
-          {colors.map((color) => (
-            <button
-              key={color.id}
-              type="button"
-              aria-label={color.label}
-              title={color.label}
-              onClick={() => {
-                onPick(color.value);
-                setOpen(false);
-              }}
-              className={cn(
-                "h-8 w-8 cursor-pointer rounded-md border border-border transition-transform hover:scale-105",
-                activeValue === color.value && "ring-2 ring-primary ring-offset-1"
-              )}
-              style={{ backgroundColor: color.value }}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => {
+        <ColorPicker
+          kind={kind}
+          value={activeValue || null}
+          onPick={(value) => {
+            onPick(value);
+            setOpen(false);
+          }}
+          onClear={() => {
             onClear();
             setOpen(false);
           }}
-          className="mt-2 w-full cursor-pointer rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary"
-        >
-          None
-        </button>
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+function runClear(editor: Editor, build: (state: EditorState) => Transaction | null) {
+  const tr = build(editor.state);
+  if (!tr) return;
+  editor.view.dispatch(tr);
+  editor.view.focus();
+  toast("Formatting cleared", {
+    action: { label: "Undo", onClick: () => editor.chain().focus().undo().run() },
+  });
+}
+
+function ClearFormattingControl({ editor }: { editor: Editor }) {
+  return (
+    <div className="inline-flex shrink-0 items-center">
+      <ToolButton
+        label="Clear text formatting (Ctrl/Cmd+Shift+0)"
+        onClick={() => runClear(editor, (state) => clearTextFormatting(state, { keepLinks: true }))}
+      >
+        <Eraser className="h-4 w-4" />
+      </ToolButton>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            className="inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            aria-label="Clear formatting options"
+            title="Clear formatting options"
+          >
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuItem onSelect={() => runClear(editor, (state) => clearTextFormatting(state, { keepLinks: true }))}>
+            Clear text formatting
+            <span className="ml-auto text-[10px] text-muted-foreground">Ctrl+Shift+0</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => runClear(editor, clearBlockFormatting)}>
+            Clear block formatting
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => runClear(editor, clearAllFormatting)}>
+            Clear everything (incl. links)
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function FormatPainterControl({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const painter = getPainterStorage(editor);
+
+  return (
+    <div className="inline-flex shrink-0 items-center">
+      <ToolButton
+        label={
+          painter.armed
+            ? painter.sticky
+              ? "Format painter active (sticky) — click or press Esc to cancel"
+              : "Format painter active — select text to apply, or Esc to cancel"
+            : "Format painter (click for once, double-click to keep painting)"
+        }
+        active={painter.armed}
+        disabled={disabled}
+        onClick={() => {
+          if (painter.armed) editor.chain().focus().cancelPainter().run();
+          else editor.chain().focus().armPainter({ sticky: false }).run();
+        }}
+        onDoubleClick={() => {
+          editor.chain().focus().armPainter({ sticky: true }).run();
+        }}
+      >
+        <Paintbrush className="h-4 w-4" />
+      </ToolButton>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            className="inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Format painter options"
+            title="Format painter options"
+          >
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuItem
+            onSelect={() => editor.chain().focus().setPainterIncludeBlock(!painter.includeBlock).run()}
+          >
+            <span className="flex h-4 w-4 items-center justify-center">
+              {painter.includeBlock && <Check className="h-3.5 w-3.5" />}
+            </span>
+            Also copy paragraph style (heading &amp; alignment)
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => editor.chain().focus().copyStyle().run()}>
+            Copy style
+            <span className="ml-auto text-[10px] text-muted-foreground">Ctrl+Alt+C</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!painter.snapshot}
+            onSelect={() => editor.chain().focus().pastePainter().run()}
+          >
+            Apply copied style
+            <span className="ml-auto text-[10px] text-muted-foreground">Ctrl+Alt+V</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -426,12 +534,14 @@ function ToolButton({
   active,
   disabled,
   onClick,
+  onDoubleClick,
   children,
 }: {
   label: string;
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  onDoubleClick?: () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -439,6 +549,7 @@ function ToolButton({
       type="button"
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       disabled={disabled}
       aria-label={label}
       aria-pressed={active}
