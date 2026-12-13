@@ -30,4 +30,18 @@ describe("generalPrefs", () => {
     const biggest = sanitizeGeneralPrefs({ studyViewMode: "list", studySort: "title", studyDock: "bottom", readerZoom: "fit-page", viewerPdf: "drive-preview", viewerGoogleDoc: "google-preview", viewerGoogleSheet: "google-preview", viewerOffice: "drive-preview" });
     assert.ok(generalPrefsSize(biggest) < MAX_GENERAL_PREFS_BYTES);
   });
+  it("fits the note appearance keys with their longest values", () => {
+    const biggest = sanitizeGeneralPrefs({
+      noteBg: "blush", noteFont: "serif", noteWidth: "narrow",
+      studyViewMode: "grid", studySort: "recent", studyDock: null, readerZoom: "fit-width",
+      viewerPdf: "drive-preview", viewerGoogleDoc: "google-preview", viewerGoogleSheet: "google-preview",
+      viewerOffice: "drive-preview", notesLargeBodies: "keep",
+    });
+    assert.ok(generalPrefsSize(biggest) < MAX_GENERAL_PREFS_BYTES);
+  });
+  it("defaults and rejects an unknown note background", () => {
+    assert.equal(DEFAULT_GENERAL_PREFS.noteBg, "paper");
+    assert.deepEqual(sanitizePartialPrefs({ noteBg: "neon" }), {});
+    assert.deepEqual(sanitizePartialPrefs({ noteBg: "sage" }), { noteBg: "sage" });
+  });
 });

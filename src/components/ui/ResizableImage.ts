@@ -33,6 +33,13 @@ export const ResizableImage = Image.extend({
         renderHTML: (attributes: Record<string, unknown>) =>
           attributes.width ? { width: String(attributes.width) } : {},
       },
+      align: {
+        default: "left",
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-align") ?? "left",
+        renderHTML: (attributes: Record<string, unknown>) => ({
+          "data-align": String(attributes.align ?? "left"),
+        }),
+      },
     };
   },
 
@@ -76,6 +83,21 @@ export const ResizableImage = Image.extend({
         button.addEventListener("click", () => setWidth(preset.width));
         bar.appendChild(button);
       }
+
+      // Alignment: cycle left -> centre -> right (v11.3 N4).
+      const alignOrder = ["left", "center", "right"] as const;
+      const align = document.createElement("button");
+      align.type = "button";
+      align.setAttribute("aria-label", "Change image alignment");
+      align.addEventListener("mousedown", (event) => event.preventDefault());
+      align.addEventListener("click", () => {
+        const current = String(node.attrs.align ?? "left");
+        const next = alignOrder[(alignOrder.indexOf(current as (typeof alignOrder)[number]) + 1) % alignOrder.length];
+        const pos = getPos();
+        if (typeof pos !== "number") return;
+        editor.view.dispatch(editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, align: next }));
+      });
+      bar.appendChild(align);
 
       const remove = document.createElement("button");
       remove.type = "button";
@@ -131,6 +153,10 @@ export const ResizableImage = Image.extend({
         const width = parseImageDimension(String(node.attrs.width ?? ""));
         if (width) img.setAttribute("width", String(width));
         else img.removeAttribute("width");
+        const alignment = String(node.attrs.align ?? "left");
+        dom.setAttribute("data-align", alignment);
+        align.textContent = alignment === "center" ? "◼" : alignment === "right" ? "⯈" : "⯇";
+        align.title = `Align ${alignment} (click to change)`;
       };
       render();
 

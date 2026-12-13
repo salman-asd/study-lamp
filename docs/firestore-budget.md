@@ -61,6 +61,9 @@ The numbers below come from the code paths (and the pure planner/controller test
 | Open a page | 1 `notePageBodies/{pageId}` read; + Drive blob/pointer only when the page is Drive-backed | 0 | `/api/notes/key` is cached for the session; it is not called per page. |
 | 10 minutes of typing | 0 | ≤ 6 body writes/min (2 s debounce, ≥ 10 s gap) + at most 1 `touchPage` write per 2 minutes | Each body write is one body document; the excerpt/metadata touch is separate and throttled. Drafts are IndexedDB, not Firestore. |
 | Rename, move, indent/outdent, favorite, archive | 0 | 1 `notePages` update | Optimistic; a failure rolls back. |
+| Drag a page to reorder or nest (v11.3 N6) | 0 | 1 `notePages` update; when two midpoint orders collide, 1 batch that rewrites only that level | The pure `computeDropMove` decides before any write; a plain drop never rebalances. |
+| Reading mode, outline, word count, appearance (v11.3 N5/N8) | 0 | 0 | Reading mode and the font scale are in memory plus `localStorage` (`sl:note-reading`). Palette/width/font are one `generalPrefs` write when changed in Settings or the toolbar menu. |
+| Use a built-in or saved template (v11.3 N7) | 0 for built-in; saved template = 1 template-body read | 1 page + 1 body write | Search and category filters run on the in-memory template list; a template always creates a new page. |
 | Trash / restore | 0 | 1 `notePages` update | Trashed pages leave the tree through the in-memory list. |
 | Delete permanently / empty trash | 0 | 1 delete per page (body + page, plus blob/pointer cleanup) | Chunks of ≤ 400; retention purge does at most 20 expired roots when `/notes` opens. |
 | Search | 0 queries | 0 | Searches decrypted titles/tags/excerpts already in memory. |

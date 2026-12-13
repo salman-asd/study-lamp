@@ -35,4 +35,23 @@ describe("note editor schema (B3)", () => {
     const parsed = schema.nodeFromJSON(json);
     assert.equal(parsed.firstChild?.type.name, "callout");
   });
+
+  it("accepts the v11.3 attributes (tone danger, cell colour, image align)", () => {
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("Danger"));
+    const callout = schema.nodes.callout.create({ emoji: "🚫", tone: "danger" }, paragraph);
+    const cell = schema.nodes.tableCell.create(
+      { backgroundColor: "var(--note-h-blue)" },
+      schema.nodes.paragraph.create(null, schema.text("Cell"))
+    );
+    const row = schema.nodes.tableRow.create(null, cell);
+    const table = schema.nodes.table.create(null, row);
+    const image = schema.nodes.image.create({ src: "https://example.com/a.png", align: "center", width: 400 });
+    const doc = schema.nodes.doc.create(null, [callout, table, image]);
+    const json = doc.toJSON();
+    const parsed = schema.nodeFromJSON(json);
+    assert.equal(parsed.firstChild?.attrs.tone, "danger");
+    assert.equal(parsed.firstChild?.attrs.emoji, "🚫");
+    assert.equal(parsed.child(1).firstChild?.firstChild?.attrs.backgroundColor, "var(--note-h-blue)");
+    assert.equal(parsed.child(2).attrs.align, "center");
+  });
 });

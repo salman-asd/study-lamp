@@ -198,6 +198,23 @@ export async function updatePageMeta(uid: string, pageId: string, updates: PageM
   invalidatePages(uid);
 }
 
+/** Rewrite a level's sibling orders in one batch (v11.3 N6 rebalance). */
+export async function updatePageOrders(
+  uid: string,
+  updates: Array<{ id: string; order: number; parentId?: string | null; depth?: number }>
+): Promise<void> {
+  if (updates.length === 0) return;
+  const batch = writeBatch(db);
+  for (const update of updates) {
+    const patch: Record<string, unknown> = { order: update.order };
+    if (update.parentId !== undefined) patch.parentId = update.parentId;
+    if (update.depth !== undefined) patch.depth = update.depth;
+    batch.update(doc(db, "users", uid, PAGES_COLLECTION, update.id), patch);
+  }
+  await batch.commit();
+  invalidatePages(uid);
+}
+
 /** Encrypts metadata text fields, then writes them (this is an edit, so updatedAt moves). */
 export async function updatePageText(
   uid: string,

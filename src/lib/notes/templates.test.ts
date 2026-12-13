@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { NOTE_TEMPLATES, findTemplate } from "./templates";
+import {
+  NOTE_TEMPLATES,
+  TEMPLATE_CATEGORIES,
+  filterTemplates,
+  findTemplate,
+  searchTemplates,
+  templatePreview,
+} from "./templates";
 
 describe("note templates", () => {
-  it("exposes the seven documented templates with unique ids", () => {
-    assert.equal(NOTE_TEMPLATES.length, 7);
+  it("exposes the documented templates with unique ids", () => {
+    assert.equal(NOTE_TEMPLATES.length, 13);
     const ids = new Set(NOTE_TEMPLATES.map((template) => template.id));
     assert.equal(ids.size, NOTE_TEMPLATES.length);
     for (const name of [
@@ -16,6 +23,12 @@ describe("note templates", () => {
       "Weekly Planner",
       "To-do List",
       "Project Planner",
+      "Cornell Notes",
+      "Flashcard Review",
+      "Essay Outline",
+      "Book Notes",
+      "Habit Tracker",
+      "Blank Page",
     ]) {
       assert.ok(NOTE_TEMPLATES.some((template) => template.name === name), `missing ${name}`);
     }
@@ -65,5 +78,35 @@ describe("note templates", () => {
       assert.notEqual(first, second, `${template.id} reused the same object`);
       assert.ok(JSON.stringify(first).length <= 20 * 1024, `${template.id} is too large`);
     }
+  });
+
+  it("searches names, descriptions and tags", () => {
+    assert.deepEqual(searchTemplates("cornell").map((t) => t.id), ["cornell-notes"]);
+    assert.ok(searchTemplates("revision").some((t) => t.id === "general-study"));
+    assert.deepEqual(searchTemplates("  ").length, NOTE_TEMPLATES.length);
+    assert.deepEqual(searchTemplates("no such template"), []);
+  });
+
+  it("filters by category and labels every category", () => {
+    assert.ok(filterTemplates("study").every((template) => template.category === "study"));
+    assert.equal(filterTemplates("all").length, NOTE_TEMPLATES.length);
+    assert.deepEqual(
+      TEMPLATE_CATEGORIES.map((category) => category.id),
+      ["all", "study", "planning", "personal", "work", "other"]
+    );
+  });
+
+  it("builds a short plain-text preview", () => {
+    const template = findTemplate("general-study")!;
+    const preview = templatePreview(template.build(new Date(2026, 4, 4)));
+    assert.match(preview, /Topic/);
+    assert.match(preview, /Key ideas/);
+    assert.ok(preview.length <= 320);
+  });
+
+  it("the blank template is a single empty paragraph", () => {
+    const doc = findTemplate("blank")!.build() as { type: string; content: Array<{ type: string }> };
+    assert.equal(doc.content.length, 1);
+    assert.equal(doc.content[0].type, "paragraph");
   });
 });

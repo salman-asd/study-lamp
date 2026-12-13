@@ -1,0 +1,114 @@
+"use client";
+
+import * as React from "react";
+import { Check, Palette } from "lucide-react";
+import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
+
+const WIDTHS: Array<{ key: NoteWidth; label: string }> = [
+  { key: "narrow", label: "Narrow" },
+  { key: "normal", label: "Normal" },
+  { key: "wide", label: "Wide" },
+];
+
+/** Palette dots, reused by the toolbar and the reading bar. */
+export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
+  const { prefs, setPref } = useGeneralPrefs();
+  return (
+    <div className={cn("flex items-center gap-1.5", compact && "gap-1")}>
+      {NOTE_PALETTES.map((palette) => {
+        const active = prefs.noteBg === palette.key;
+        return (
+          <button
+            key={palette.key}
+            type="button"
+            onClick={() => void setPref("noteBg", palette.key as NoteBg)}
+            aria-label={`${palette.name} background`}
+            aria-pressed={active}
+            title={palette.name}
+            className={cn(
+              "relative grid h-6 w-6 place-items-center rounded-full border transition-transform hover:scale-110",
+              active ? "border-primary ring-2 ring-primary/40" : "border-border"
+            )}
+            style={{ backgroundColor: `hsl(${palette.light})` }}
+          >
+            {active && <Check className="h-3 w-3 text-primary" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function NoteAppearanceMenu() {
+  const { prefs, setPref } = useGeneralPrefs();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Note appearance"
+          title="Appearance"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <Palette className="h-4 w-4" />
+          <span className="hidden lg:inline">Appearance</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 space-y-4">
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Background</p>
+          <NotePaletteDots />
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Column width</p>
+          <div className="grid grid-cols-3 gap-1">
+            {WIDTHS.map((width) => (
+              <button
+                key={width.key}
+                type="button"
+                onClick={() => void setPref("noteWidth", width.key)}
+                aria-pressed={prefs.noteWidth === width.key}
+                className={cn(
+                  "cursor-pointer rounded-md border px-2 py-1 text-xs transition-colors",
+                  prefs.noteWidth === width.key
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border hover:bg-secondary"
+                )}
+              >
+                {width.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Body font</p>
+          <div className="grid grid-cols-2 gap-1">
+            {(["sans", "serif"] as NoteFont[]).map((font) => (
+              <button
+                key={font}
+                type="button"
+                onClick={() => void setPref("noteFont", font)}
+                aria-pressed={prefs.noteFont === font}
+                className={cn(
+                  "cursor-pointer rounded-md border px-2 py-1 text-xs capitalize transition-colors",
+                  prefs.noteFont === font
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border hover:bg-secondary",
+                  font === "serif" && "font-display"
+                )}
+              >
+                {font}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          Saved to your account, so it follows you to every device.
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+}

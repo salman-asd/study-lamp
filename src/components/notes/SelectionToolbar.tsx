@@ -4,6 +4,7 @@ import * as React from "react";
 import { Editor } from "@tiptap/react";
 import { cn } from "@/lib/utils";
 import { askForUrl } from "@/lib/notes/urlPrompt";
+import { HIGHLIGHT_COLORS, TEXT_COLORS } from "@/lib/notes/noteColors";
 import {
   AlignCenter,
   AlignLeft,
@@ -19,8 +20,6 @@ import {
   Underline,
   X,
 } from "lucide-react";
-
-const COLORS = ["#e11d48", "#d97706", "#16a34a", "#2563eb", "#7c3aed", "#111827"];
 
 export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   const [visible, setVisible] = React.useState(false);
@@ -110,14 +109,27 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
         <Highlighter className="h-3.5 w-3.5" />
       </ToolButton>
       <span className="mx-0.5 h-5 w-px bg-border" />
-      {COLORS.map((color) => (
+      {TEXT_COLORS.map((color) => (
         <button
-          key={color}
+          key={color.id}
           type="button"
-          aria-label={`Text colour ${color}`}
-          className={cn("h-4 w-4 rounded-full border border-border cursor-pointer", editor.isActive("textStyle", { color }) && "ring-2 ring-primary")}
-          style={{ backgroundColor: color }}
-          onClick={() => editor.chain().focus().setColor(color).run()}
+          aria-label={`Text colour ${color.label}`}
+          title={color.label}
+          className={cn("h-4 w-4 cursor-pointer rounded-full border border-border", editor.isActive("textStyle", { color: color.value }) && "ring-2 ring-primary")}
+          style={{ backgroundColor: color.value }}
+          onClick={() => editor.chain().focus().setColor(color.value).run()}
+        />
+      ))}
+      <span className="mx-0.5 h-5 w-px bg-border" />
+      {HIGHLIGHT_COLORS.slice(0, 4).map((color) => (
+        <button
+          key={color.id}
+          type="button"
+          aria-label={`Highlight ${color.label}`}
+          title={`Highlight ${color.label}`}
+          className={cn("h-4 w-4 cursor-pointer rounded-sm border border-border", editor.isActive("highlight", { color: color.value }) && "ring-2 ring-primary")}
+          style={{ backgroundColor: color.value }}
+          onClick={() => editor.chain().focus().setHighlight({ color: color.value }).run()}
         />
       ))}
       <span className="mx-0.5 h-5 w-px bg-border" />

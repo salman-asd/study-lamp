@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { updateAiPreferences } from "@/lib/aiPreferencesClient";
 import { VIEWER_COPY, VIEWER_LABELS, type ViewerPrefKey } from "@/lib/documentViewer";
 import type { GeneralPrefs } from "@/lib/generalPrefs";
+import { NOTE_PALETTES, isNoteBg } from "@/lib/notes/noteThemes";
 import { Check, Loader2 } from "lucide-react";
 
 export default function GeneralSettingsPage() {
@@ -214,6 +215,43 @@ function GeneralSettingsContent() {
               { value: "keep", label: "Keep in Firebase" },
             ]}
             width="w-44"
+          />
+        </Row>
+        <Row label="Editor background" hint="The paper colour behind your note. Follows light and dark theme.">
+          <PrefSelect
+            prefKey="noteBg"
+            label="Note editor background"
+            valueOf={(v) => v}
+            parse={(v) => (isNoteBg(v) ? v : "paper")}
+            options={NOTE_PALETTES.map((palette) => ({ value: palette.key, label: palette.name }))}
+            width="w-40"
+          />
+        </Row>
+        <Row label="Text width">
+          <PrefSelect
+            prefKey="noteWidth"
+            label="Note text width"
+            valueOf={(v) => v}
+            parse={(v) => (v === "narrow" || v === "wide" ? v : "normal")}
+            options={[
+              { value: "narrow", label: "Narrow" },
+              { value: "normal", label: "Normal" },
+              { value: "wide", label: "Wide" },
+            ]}
+            width="w-36"
+          />
+        </Row>
+        <Row label="Body font">
+          <PrefSelect
+            prefKey="noteFont"
+            label="Note body font"
+            valueOf={(v) => v}
+            parse={(v) => (v === "serif" ? "serif" : "sans")}
+            options={[
+              { value: "sans", label: "Sans" },
+              { value: "serif", label: "Serif" },
+            ]}
+            width="w-32"
           />
         </Row>
       </Section>

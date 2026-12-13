@@ -4,6 +4,7 @@ import * as React from "react";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { RouteProgressBar } from "./RouteProgressBar";
+import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
 
 const SIDEBAR_COLLAPSED_KEY = "sl:sidebar-collapsed";
@@ -37,8 +38,27 @@ export function AppShell({
   /** Full-bleed content with no padding and no page scroll; the page manages its own scrolling (Note). */
   flush?: boolean;
 }) {
+  return (
+    <AppChromeProvider initialFocus={focusMode}>
+      <AppShellInner onSearch={onSearch} focusMode={focusMode} flush={flush}>
+        {children}
+      </AppShellInner>
+    </AppChromeProvider>
+  );
+}
+
+function AppShellInner({
+  children, onSearch, focusMode, flush,
+}: {
+  children: React.ReactNode;
+  onSearch?: (q: string) => void;
+  focusMode: boolean;
+  flush: boolean;
+}) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
+  const { focusMode: requestedFocus } = useAppChrome();
+  const chromeHidden = focusMode || requestedFocus;
 
   const toggleCollapsed = React.useCallback(() => {
     try {
@@ -51,7 +71,7 @@ export function AppShell({
 
   // Ctrl/Cmd + \ collapses or expands the sidebar (Ctrl+B is already "bold" in the editors).
   React.useEffect(() => {
-    if (focusMode) return;
+    if (chromeHidden) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === "\\") {
@@ -61,7 +81,7 @@ export function AppShell({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusMode, toggleCollapsed]);
+  }, [chromeHidden, toggleCollapsed]);
 
   // Lets the guided tour open/close the mobile drawer (see components/tour/TourProvider).
   React.useEffect(() => {
@@ -78,19 +98,19 @@ export function AppShell({
     // sidebar and header included — out of view.
     <div className="flex h-screen overflow-hidden">
       <RouteProgressBar />
-      {!focusMode && (
+      {!chromeHidden && (
         <React.Suspense fallback={null}>
           <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
         </React.Suspense>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        {!focusMode && <Header onMenuClick={() => setMobileOpen(true)} onSearch={onSearch} />}
-        {!focusMode && <VerifyEmailBanner />}
+        {!chromeHidden && <Header onMenuClick={() => setMobileOpen(true)} onSearch={onSearch} />}
+        {!chromeHidden && <VerifyEmailBanner />}
         <main
           className={
-            flush && !focusMode
+            flush && !chromeHidden
               ? "min-h-0 flex-1 overflow-hidden"
-              : focusMode
+              : chromeHidden
                 ? "flex-1 overflow-y-auto overflow-x-hidden p-3"
                 : "flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6"
           }

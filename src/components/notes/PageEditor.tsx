@@ -6,44 +6,29 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { toast } from "sonner";
 import {
   Archive,
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  Bold,
-  CheckSquare,
-  Code,
-  Heading1,
-  Heading2,
-  Heading3,
   Heart,
-  Highlighter,
-  Image as ImageIcon,
-  Italic,
-  Link as LinkIcon,
-  List,
-  ListOrdered,
   Loader2,
   MoreHorizontal,
-  Quote,
-  Redo2,
-  Save,
-  Strikethrough,
-  Table as TableIcon,
-  Undo2,
   X,
   CloudOff,
   AlertTriangle,
   Check,
   HardDrive,
   Flame,
-  Lightbulb,
 } from "lucide-react";
 import { useNotesStore } from "./notesStore";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { EditorToolbar } from "./EditorToolbar";
+import { BlockToolbar } from "./BlockToolbar";
+import { InsertPlusButton } from "./InsertPlusButton";
+import { ReadingBar } from "./ReadingBar";
+import { OutlineRail } from "./OutlineRail";
+import { NoteStatusBar } from "./NoteStatusBar";
+import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
+import { buildOutline, type OutlineHeading } from "@/lib/notes/outline";
 import { clearDraft, clearStaleDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
 import { encodeBody } from "@/lib/notes/crypto";
 import {
@@ -125,6 +110,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     createPageWithContent,
   } = useNotesStore();
   const { prefs, setPref } = useGeneralPrefs();
+  const { setFocusMode } = useAppChrome();
   const page = pages.find((item) => item.id === pageId);
   const info = meta.get(pageId);
 
@@ -145,6 +131,15 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const [templateName, setTemplateName] = React.useState("");
   const [templateSaving, setTemplateSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
+  // Reading mode is a view state, never data (D60). The last choice for this
+  // device is remembered in localStorage, never in Firestore. It is restored
+  // after mount so the server HTML and the first client render always match.
+  const [reading, setReading] = React.useState(false);
+  const [fontScale, setFontScale] = React.useState(110);
+  const [progress, setProgress] = React.useState(0);
+  const [outline, setOutline] = React.useState<OutlineHeading[]>([]);
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const progressFrameRef = React.useRef<number | null>(null);
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
   const chosenStoreRef = React.useRef<"drive" | "keep" | null>(null);
@@ -177,7 +172,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     },
     editorProps: {
       attributes: {
-        class: "prose prose-sm max-w-none focus:outline-none min-h-[400px] p-4",
+        class: "note-content focus:outline-none min-h-[400px]",
         spellcheck: "true",
       },
       handlePaste: (_view, event) => {
@@ -381,6 +376,110 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
+
+  const applyReading = React.useCallback(
+    (next: boolean) => {
+      if (next) void controllerRef.current?.flush();
+      setReading(next);
+      setFocusMode(next);
+      try {
+        window.localStorage.setItem("sl:note-reading", next ? "1" : "0");
+      } catch {
+        // storage can be blocked: the choice just is not remembered
+      }
+    },
+    [setFocusMode, setReading]
+  );
+
+  // The editor is only editable when the page is ready and we are not reading.
+  React.useEffect(() => {
+    if (!editor || loadState.kind !== "ready") return;
+    editor.setEditable(!reading);
+  }, [editor, reading, loadState.kind]);
+
+  // Restore the last reading choice for this device after the first paint.
+  React.useEffect(() => {
+    let saved = false;
+    try {
+      saved = window.localStorage.getItem("sl:note-reading") === "1";
+    } catch {
+      // storage can be blocked: start in edit mode
+    }
+    if (!saved) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore after hydration
+    setReading(true);
+    setFocusMode(true);
+  }, [setFocusMode]);
+
+  // Always restore the app chrome when this editor unmounts.
+  React.useEffect(() => () => setFocusMode(false), [setFocusMode]);
+
+  // Alt+R toggles reading; Escape leaves it.
+  React.useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "r" || event.key === "R")) {
+        event.preventDefault();
+        applyReading(!reading);
+      } else if (event.key === "Escape" && reading) {
+        event.preventDefault();
+        applyReading(false);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [reading, applyReading]);
+
+  // Ctrl/Cmd+S flushes the controller (the manual save now lives here).
+  React.useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void controllerRef.current?.flush();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  // Build the reading-mode outline from the document headings, debounced.
+  React.useEffect(() => {
+    if (!editor || !reading) return;
+    let timer: number | undefined;
+    const update = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setOutline(buildOutline(editor.getJSON())), 200);
+    };
+    // Entering reading mode is exactly when the outline should first appear.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOutline(buildOutline(editor.getJSON()));
+    editor.on("update", update);
+    return () => {
+      window.clearTimeout(timer);
+      editor.off("update", update);
+    };
+  }, [editor, reading]);
+
+  const handleScroll = React.useCallback(() => {
+    if (progressFrameRef.current !== null) return;
+    progressFrameRef.current = window.requestAnimationFrame(() => {
+      progressFrameRef.current = null;
+      const element = scrollRef.current;
+      if (!element) return;
+      const max = element.scrollHeight - element.clientHeight;
+      setProgress(max <= 0 ? 100 : Math.min(100, Math.max(0, (element.scrollTop / max) * 100)));
+    });
+  }, [setProgress]);
+
+  const scrollToHeading = React.useCallback(
+    (index: number) => {
+      if (!editor) return;
+      const headings = Array.from(
+        editor.view.dom.querySelectorAll<HTMLElement>("h1, h2, h3")
+      ).filter((element) => (element.textContent ?? "").trim() !== "");
+      headings[index]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [editor]
+  );
 
   const commitTitle = async (value: string) => {
     const next = value.trim() || "Untitled";
@@ -610,8 +709,27 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     : null;
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-white dark:bg-gray-900">
-      <div className="border-b border-border px-4 py-3">
+    <div
+      className="note-surface flex h-full min-w-0 flex-col"
+      data-note-bg={prefs.noteBg}
+      data-note-width={prefs.noteWidth}
+      data-note-font={prefs.noteFont}
+      data-reading={reading ? "true" : undefined}
+      style={{ "--note-reading-scale": fontScale / 100 } as React.CSSProperties}
+    >
+      {reading && (
+        <ReadingBar
+          title={title}
+          progress={progress}
+          fontScale={fontScale}
+          onFontScale={setFontScale}
+          onExit={() => applyReading(false)}
+        />
+      )}
+
+      {!reading && (
+      <div className="border-b border-border py-3">
+        <div className="note-column-header">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             {breadcrumb && (
@@ -743,7 +861,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             {STATUS_COPY[status]}
           </span>
         </div>
+        </div>
       </div>
+      )}
 
       {draftOffer && (
         <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -791,133 +911,32 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/30 p-2">
-        <div className="mr-2 flex items-center gap-1 border-r border-border pr-2">
-          <ToolButton label="Heading 1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
-            <Heading1 className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Heading 2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
-            <Heading2 className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Heading 3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>
-            <Heading3 className="h-4 w-4" />
-          </ToolButton>
-        </div>
+      <EditorToolbar
+        editor={editor}
+        status={status}
+        canSave={status === "dirty" || status === "offline" || status === "error"}
+        onSaveNow={saveNow}
+        onToggleReading={() => applyReading(true)}
+        readingDisabled={loadState.kind !== "ready"}
+      />
 
-        <div className="flex items-center gap-1 border-r border-border px-2">
-          <ToolButton label="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}>
-            <Bold className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Italic" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}>
-            <Italic className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Strikethrough" active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}>
-            <Strikethrough className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Inline code" active={editor.isActive("code")} onClick={() => editor.chain().focus().toggleCode().run()}>
-            <Code className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Highlight" active={editor.isActive("highlight")} onClick={() => editor.chain().focus().toggleHighlight().run()}>
-            <Highlighter className="h-4 w-4" />
-          </ToolButton>
-        </div>
-
-        <div className="flex items-center gap-1 border-r border-border px-2">
-          <ToolButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}>
-            <List className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
-            <ListOrdered className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Task list" active={editor.isActive("taskList")} onClick={() => editor.chain().focus().toggleTaskList().run()}>
-            <CheckSquare className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Quote" active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
-            <Quote className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Code block" active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().setCodeBlock().run()}>
-            <Code className="h-4 w-4" />
-          </ToolButton>
-        </div>
-
-        <div className="flex items-center gap-1 border-r border-border px-2">
-          <ToolButton
-            label="Add link"
-            active={editor.isActive("link")}
-            onClick={() =>
-              void askForUrl("link").then((url) => {
-                if (url) editor.chain().focus().setLink({ href: url }).run();
-              })
-            }
-          >
-            <LinkIcon className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton
-            label="Add image"
-            onClick={() =>
-              void askForUrl("image").then((url) => {
-                if (url) editor.chain().focus().setImage({ src: url }).run();
-              })
-            }
-          >
-            <ImageIcon className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Add table" active={editor.isActive("table")} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
-            <TableIcon className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Add toggle" active={editor.isActive("details")} onClick={() => editor.chain().focus().setDetails().run()}>
-            <MoreHorizontal className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Add callout" active={editor.isActive("callout")} onClick={() => editor.chain().focus().setCallout().run()}>
-            <Lightbulb className="h-4 w-4" />
-          </ToolButton>
-        </div>
-
-        <div className="flex items-center gap-1 border-r border-border px-2">
-          <ToolButton label="Align left" active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}>
-            <AlignLeft className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Align centre" active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}>
-            <AlignCenter className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Align right" active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}>
-            <AlignRight className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Align justify" active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()}>
-            <AlignJustify className="h-4 w-4" />
-          </ToolButton>
-        </div>
-
-        <div className="flex items-center gap-1 border-r border-border px-2">
-          <ToolButton label="Undo" onClick={() => editor.chain().focus().undo().run()}>
-            <Undo2 className="h-4 w-4" />
-          </ToolButton>
-          <ToolButton label="Redo" onClick={() => editor.chain().focus().redo().run()}>
-            <Redo2 className="h-4 w-4" />
-          </ToolButton>
-        </div>
-
-        <div className="flex-1" />
-
-        <button
-          type="button"
-          onClick={saveNow}
-          // The status chip already re-renders on every controller status change.
-          // eslint-disable-next-line react-hooks/refs
-          disabled={status === "saving" || !controllerRef.current?.hasUnsaved()}
-          aria-label="Save now"
-          title="Save now"
-          className="cursor-pointer rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="min-w-0 flex-1 overflow-auto"
         >
-          {status === "saving" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-        </button>
+          <div className="note-column">
+            <EditorContent editor={editor} />
+          </div>
+        </div>
+        {reading && <OutlineRail headings={outline} onSelect={scrollToHeading} />}
       </div>
 
-      <div className="flex-1 overflow-auto">
-        <EditorContent editor={editor} />
-      </div>
-
-      <SelectionToolbar editor={editor} />
+      {!reading && <BlockToolbar editor={editor} />}
+      {!reading && <InsertPlusButton editor={editor} />}
+      {!reading && <NoteStatusBar editor={editor} status={status} />}
+      {!reading && <SelectionToolbar editor={editor} />}
 
       <LargePageDialog
         open={askOpen}
@@ -970,34 +989,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 interface PageEditorProps {
   uid: string;
   pageId: string;
-}
-
-function ToolButton({
-  label,
-  active,
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={cn(
-        "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
-        active && "bg-primary text-primary-foreground"
-      )}
-    >
-      {children}
-    </button>
-  );
 }
 
 function breadcrumbOf(

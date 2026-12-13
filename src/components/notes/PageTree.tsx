@@ -1,6 +1,16 @@
 "use client";
 
 import * as React from "react";
+import {
+  DndContext,
+  PointerSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
 import { useNotesStore } from "./notesStore";
 import {
   depthOf,
@@ -12,6 +22,7 @@ import {
   outdentTarget,
   type PageNode,
 } from "@/lib/notes/tree";
+import { dropPositionFor, type DropPosition } from "@/lib/notes/treeDrop";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -26,6 +37,7 @@ import {
   ChevronRight,
   FileText,
   FolderOpen,
+  GripVertical,
   MoreHorizontal,
   Plus,
   Search,
@@ -51,6 +63,7 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
     isPageExpanded,
     createNewPage,
     movePage,
+    movePageWithRebalance,
     deletePage,
     toggleFavorite,
     toggleArchive,
@@ -62,6 +75,29 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
   const [renameValue, setRenameValue] = React.useState("");
   const [movingId, setMovingId] = React.useState<string | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const overRect = over.rect;
+    // Use the pointer, not the dragged row's centre, so the top/middle/bottom
+    // third matches what the user is actually hovering.
+    const startY =
+      "clientY" in event.activatorEvent && typeof event.activatorEvent.clientY === "number"
+        ? event.activatorEvent.clientY
+        : null;
+    const activeRect = active.rect.current.translated;
+    const pointerY = startY !== null ? startY + event.delta.y : activeRect ? activeRect.top + activeRect.height / 2 : null;
+    let position: DropPosition = "inside";
+    if (pointerY !== null && overRect.height > 0) {
+      position = dropPositionFor((pointerY - overRect.top) / overRect.height);
+    }
+    void movePageWithRebalance(uid, String(active.id), String(over.id), position);
+  };
 
   const parents = React.useMemo(() => effectiveParents(pages), [pages]);
   const visibleIds = React.useMemo(() => {
@@ -171,6 +207,10 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
           ?.querySelector<HTMLElement>(`[data-page-row][data-page-id="${row.parentId}"]`)
           ?.focus();
       }
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      if (event.shiftKey) void outdent(page);
+      else void indent(page);
     } else if (event.key === "F2") {
       event.preventDefault();
       startRename(page);
@@ -193,6 +233,8 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
 
     return (
       <div key={page.id}>
+        <TreeRow id={page.id} title={row.title} enabled={mode === "active"}>
+          {(handle) => (
         <div className="group relative">
           <div
             data-page-row
@@ -210,6 +252,7 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
             )}
             style={{ paddingLeft: `${8 + depth * 16}px` }}
           >
+            {handle}
             {hasChildren ? (
               <button
                 type="button"
@@ -305,6 +348,8 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+          )}
+        </TreeRow>
         {hasChildren && expanded && <div role="group">{rowChildren.map((child) => renderRow(child, depth + 1))}</div>}
       </div>
     );
@@ -313,6 +358,7 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
   const roots = children.get("root") ?? [];
 
   return (
+    <DndContext sensors={sensors} onDragEnd={mode === "active" ? handleDragEnd : undefined}>
     <div ref={containerRef} className="flex-1 overflow-y-auto p-2" role="tree" aria-label={mode === "archive" ? "Archived pages" : "Note pages"}>
       {roots.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground/50">
@@ -331,6 +377,55 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
           onClose={() => setMovingId(null)}
         />
       )}
+    </div>
+    </DndContext>
+  );
+}
+
+function TreeRow({
+  id,
+  title,
+  enabled,
+  children,
+}: {
+  id: string;
+  title: string;
+  enabled: boolean;
+  children: (handle: React.ReactNode) => React.ReactNode;
+}) {
+  const { setNodeRef: setDragRef, setActivatorNodeRef, listeners, isDragging } = useDraggable({
+    id,
+    disabled: !enabled,
+  });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id, disabled: !enabled });
+  const handle = enabled ? (
+    <button
+      ref={setActivatorNodeRef}
+      type="button"
+      onClick={(event) => event.stopPropagation()}
+      aria-label={`Drag to move ${title}`}
+      title="Drag to move"
+      className="flex h-5 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground active:cursor-grabbing md:text-muted-foreground/0 md:group-hover:text-muted-foreground"
+      {...listeners}
+    >
+      <GripVertical className="h-3.5 w-3.5" />
+    </button>
+  ) : (
+    <span className="h-5 w-4 shrink-0" aria-hidden />
+  );
+  return (
+    <div
+      ref={(node) => {
+        setDragRef(node);
+        setDropRef(node);
+      }}
+      className={cn(
+        "rounded-md",
+        isDragging && "opacity-40",
+        isOver && !isDragging && "ring-2 ring-inset ring-primary/60"
+      )}
+    >
+      {children(handle)}
     </div>
   );
 }

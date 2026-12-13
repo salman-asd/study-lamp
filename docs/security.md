@@ -139,6 +139,14 @@ The script unwraps each `noteKeys/main` with the previous KEK and re-wraps it wi
 
 **Plaintext local drafts.** Unsaved text is kept in IndexedDB database `study-lamp-note-drafts` (Tiptap JSON, device-local, unencrypted) so it can be recovered when the network or key service is down. It is removed after a successful cloud save and the whole database is deleted on sign-out (`clearAllDrafts()` in `AuthProvider`). Drafts older than 30 days are deleted when their page opens. Clearing site data also removes them. They never leave the device.
 
+**Reading mode and appearance (v11.3).** Reading mode, the on-page outline, the reading font scale and the
+word/character counts are view state only: nothing is written to Firestore. The last reading choice for a
+device is `localStorage["sl:note-reading"]` and never leaves the browser. Note background, text width and
+body font are cross-device UI preferences in `users/{uid}.generalPrefs`; they contain only palette/font
+keys, never note text. Text colours and highlights use CSS token values (`var(--note-c-*)`,
+`var(--note-h-*)`), so the stored document contains no fixed hex colours. New note content is still
+encrypted exactly as above; reading mode does not change the encryption path.
+
 ## Blob-store allowlist (D15, updated by roadmap P5/P6 and v11.2)
 
 - Kinds: `annotations`, `doctext`, `transcript`, `backup`, `summary`, `note`, `page`. File names must match `^(annotations|doctext|transcript|backup|summary|note|page)-[A-Za-z0-9_-]{1,80}\.json$`, parent = the stored "Study Lamp data" folder id, size caps per kind (summary/note 1 MB, `page` 5 MB).

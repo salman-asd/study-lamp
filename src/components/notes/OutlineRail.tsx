@@ -1,0 +1,39 @@
+"use client";
+
+import * as React from "react";
+import type { OutlineHeading } from "@/lib/notes/outline";
+import { cn } from "@/lib/utils";
+
+/** Wide-screen outline rail for reading mode (v11.3 N5). */
+export function OutlineRail({
+  headings,
+  onSelect,
+}: {
+  headings: OutlineHeading[];
+  onSelect: (index: number) => void;
+}) {
+  if (headings.length === 0) return null;
+  return (
+    <aside className="sticky top-16 hidden max-h-[calc(100vh-8rem)] w-56 shrink-0 overflow-y-auto border-l border-border pl-4 xl:block" aria-label="Outline">
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">On this page</p>
+      <nav className="space-y-0.5">
+        {headings.map((heading, index) => (
+          <button
+            key={`${heading.level}-${index}-${heading.text}`}
+            type="button"
+            onClick={() => onSelect(index)}
+            className={cn(
+              "block w-full cursor-pointer truncate rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-secondary hover:text-foreground",
+              heading.level === 1 && "font-medium text-foreground",
+              heading.level === 2 && "pl-4",
+              heading.level === 3 && "pl-7"
+            )}
+            title={heading.text}
+          >
+            {heading.text}
+          </button>
+        ))}
+      </nav>
+    </aside>
+  );
+}

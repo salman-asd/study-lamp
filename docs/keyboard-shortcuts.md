@@ -37,23 +37,31 @@ These keys work only while the Note page tree or editor has focus. They are loca
 | | `→` | Expand the page, or focus its first child when already expanded |
 | | `←` | Collapse the page, or focus its parent when already collapsed |
 | | `F2` | Rename the focused page |
+| | `Tab` / `Shift+Tab` | Indent the focused page under the previous sibling / outdent it one level |
+| | Drag the `⠿` handle | Drop on the top third of a row to place before it, the bottom third to place after it, or the middle to make it a subpage |
 | Editor | `/` (after a space or at the start of a block) | Open the insert-block menu (headings, lists, quote, toggle, callout, and more) |
 | | `↑` / `↓` | Move through the `/` menu |
 | | `Enter` | Insert the selected `/` menu item |
-| | `Esc` | Close the `/` menu, the selection toolbar, or leave a text field |
+| | `Esc` | Close the `/` menu, the selection toolbar, leave reading mode, or leave a text field |
 | | `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+U` | Bold, italic, underline |
+| | `Ctrl/Cmd+Alt+1` to `4` | Heading 1 to Heading 4 |
+| | `Ctrl/Cmd+Shift+8`, `Ctrl/Cmd+Shift+7`, `Ctrl/Cmd+Shift+9` | Bullet list, numbered list, to-do list |
 | | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo, redo |
+| | `Ctrl/Cmd+S` | Save now (the normal autosave keeps running) |
+| | `Alt+R` | Toggle reading mode |
 | | Select text | Show the selection toolbar (headings, bold/italic/underline/strike, code, highlight, colour, alignment, link) |
 
 The page menu (the row's `⋯` button) has the mouse equivalents: New subpage, Rename, Favorite, Move to…,
 Move up/down, Indent/Outdent, Duplicate, Duplicate with subpages, Archive and Move to Trash. Selecting a
-page always closes the mobile page-list drawer.
+page always closes the mobile page-list drawer. Dragging uses the `⠿` handle on the left of each row and
+writes at most one batch per drop (an order rebalance only happens when two midpoints collide).
 
 ## Rules
 
-- Nothing fires while you type (input, textarea, select, editor). `Esc` leaves a text box.
-- Nothing fires while a dialog, menu, select list or guided tour is open.
-- Combos with Ctrl, Cmd or Alt are never used, so browser shortcuts keep working.
+- The global `SHORTCUTS` list does not fire while you type (input, textarea, select, editor). `Esc` leaves a text box.
+  The Note editor's own keys (save, reading mode, formatting) still work while it has focus.
+- The global list does not fire while a dialog, menu, select list or guided tour is open.
+- The global list never uses Ctrl, Cmd or Alt, so browser shortcuts keep working. Note's local keys above are the exception.
 - Plain `↑` / `↓` are not used (they scroll the page). Volume is `Shift+↑` / `Shift+↓`.
 - Player keys only act when a controllable player is on the page (YouTube or Google Drive video).
   Facebook / Vimeo embeds cannot be controlled from outside the iframe.

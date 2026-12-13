@@ -3,6 +3,8 @@
  * Pure: no React, no Firebase. Shared by the API route, the client store and the pages.
  */
 
+import { NOTE_BG_DEFAULT, NOTE_BG_KEYS, NOTE_FONT_KEYS, NOTE_WIDTH_KEYS, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
+
 export type StudyDock = "right" | "bottom" | "hidden";
 export type ReaderZoomPref = "fit-width" | "fit-page" | "actual";
 /** D54: ask every time, always use Drive, or keep in Firebase while it fits. */
@@ -21,6 +23,12 @@ export interface GeneralPrefs {
   viewerOffice: "reader" | "drive-preview";
   /** Where large note bodies go: ask, always Drive, or keep in Firebase while it fits. */
   notesLargeBodies: NotesLargeBodies;
+  /** Note editor background palette (v11.3 N2). Cross-device. */
+  noteBg: NoteBg;
+  /** Note body font family. */
+  noteFont: NoteFont;
+  /** Note editor column width. */
+  noteWidth: NoteWidth;
 }
 
 export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
@@ -33,6 +41,9 @@ export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
   viewerGoogleSheet: "reader",
   viewerOffice: "reader",
   notesLargeBodies: "ask",
+  noteBg: NOTE_BG_DEFAULT,
+  noteFont: "sans",
+  noteWidth: "normal",
 };
 
 export const GENERAL_PREF_KEYS = Object.keys(DEFAULT_GENERAL_PREFS) as Array<keyof GeneralPrefs>;
@@ -49,6 +60,9 @@ const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   viewerGoogleSheet: ["reader", "google-preview"],
   viewerOffice: ["reader", "drive-preview"],
   notesLargeBodies: ["ask", "drive", "keep"],
+  noteBg: NOTE_BG_KEYS,
+  noteFont: NOTE_FONT_KEYS,
+  noteWidth: NOTE_WIDTH_KEYS,
 };
 
 export function isValidGeneralPref<K extends keyof GeneralPrefs>(key: K, value: unknown): value is GeneralPrefs[K] {

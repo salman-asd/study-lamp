@@ -7,6 +7,7 @@ import {
   listPages,
   createPage,
   updatePageMeta,
+  updatePageOrders,
   updatePageText,
   deletePage,
   deletePagesPermanently,
@@ -31,6 +32,7 @@ import {
   MAX_PAGES,
 } from "@/lib/notes/tree";
 import { pagesReducer, type PagesAction } from "@/lib/notes/pagesState";
+import { computeDropMove, dropFailureMessage, type DropPosition } from "@/lib/notes/treeDrop";
 import { planPageStorage, type DriveStatus, type LargePref } from "@/lib/notes/pageStorage";
 
 export type NotesView = "tree" | "archive" | "trash" | "search";
@@ -76,6 +78,12 @@ interface NotesState {
 
   createNewPage: (uid: string, parentId?: string | null) => Promise<string | null>;
   movePage: (uid: string, pageId: string, newParentId: string | null, newOrder: number) => Promise<boolean>;
+  movePageWithRebalance: (
+    uid: string,
+    pageId: string,
+    targetId: string,
+    position: DropPosition
+  ) => Promise<boolean>;
   deletePage: (uid: string, pageId: string, hard?: boolean) => Promise<void>;
   hardDeletePages: (uid: string, pageIds: string[]) => Promise<void>;
   emptyTrash: (uid: string) => Promise<void>;
@@ -339,6 +347,46 @@ export function NotesProvider({
       }
     },
     [optimistic]
+  );
+
+  const movePageWithRebalance = React.useCallback(
+    async (userId: string, pageId: string, targetId: string, position: DropPosition) => {
+      const current = pagesRef.current;
+      const plan = computeDropMove(current, pageId, targetId, position);
+      if (!plan.ok) {
+        if (plan.reason !== "noop") toast.error(dropFailureMessage(plan.reason));
+        return plan.reason === "noop";
+      }
+      if (!plan.rebalanced) return movePage(userId, pageId, plan.parentId, plan.order);
+
+      const byId = new Map(current.map((item) => [item.id, item]));
+      const patches = plan.orders.map(({ id, order }) =>
+        id === pageId
+          ? { id, patch: { parentId: plan.parentId, order, depth: plan.depth } }
+          : { id, patch: { order } }
+      );
+      const undo = plan.orders.map(({ id }) => {
+        const page = byId.get(id);
+        return { id, patch: { parentId: page?.parentId ?? null, order: page?.order ?? 0, depth: page?.depth ?? 1 } };
+      });
+      try {
+        await optimistic(
+          [{ type: "patchMany", patches }],
+          [{ type: "patchMany", patches: undo }],
+          () =>
+            updatePageOrders(
+              userId,
+              plan.orders.map(({ id, order }) =>
+                id === pageId ? { id, order, parentId: plan.parentId, depth: plan.depth } : { id, order }
+              )
+            )
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [movePage, optimistic]
   );
 
   const hardDeletePages = React.useCallback(
@@ -752,6 +800,7 @@ export function NotesProvider({
       clearError,
       createNewPage,
       movePage,
+      movePageWithRebalance,
       deletePage: deletePageAction,
       hardDeletePages,
       emptyTrash,
@@ -796,6 +845,7 @@ export function NotesProvider({
       clearError,
       createNewPage,
       movePage,
+      movePageWithRebalance,
       deletePageAction,
       hardDeletePages,
       emptyTrash,

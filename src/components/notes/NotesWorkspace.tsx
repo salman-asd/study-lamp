@@ -8,6 +8,8 @@ import { SearchResults } from "./SearchResults";
 import { TemplatesDialog } from "./TemplatesDialog";
 import { useNotesStore } from "./notesStore";
 import { isEffectivelyHidden } from "@/lib/notes/tree";
+import { useAppChrome } from "@/components/layout/AppChromeContext";
+import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { cn } from "@/lib/utils";
 import {
   Archive,
@@ -46,6 +48,8 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   } = useNotesStore();
   const [templatesOpen, setTemplatesOpen] = React.useState(false);
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
+  const { focusMode } = useAppChrome();
+  const { prefs } = useGeneralPrefs();
 
   React.useEffect(() => {
     const target = selectedPageId ? `/notes/${selectedPageId}` : "/notes";
@@ -72,7 +76,8 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const tags = [...new Set(activePages.flatMap((page) => meta.get(page.id)?.tags ?? []))].sort();
 
   return (
-    <div className="flex h-full bg-background">
+    <div className={cn("flex h-full bg-background", focusMode && "bg-transparent")}>
+      {!focusMode && (
       <aside
         className={cn(
           "z-40 flex w-72 flex-col border-r border-border bg-card transition-transform duration-200",
@@ -258,8 +263,9 @@ export function NotesWorkspace({ uid }: { uid: string }) {
           </>
         )}
       </aside>
+      )}
 
-      {sidebarOpen && (
+      {!focusMode && sidebarOpen && (
         <button
           type="button"
           aria-label="Close page list"
@@ -269,17 +275,19 @@ export function NotesWorkspace({ uid }: { uid: string }) {
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-14 items-center gap-2 border-b border-border px-3 md:hidden">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            className="cursor-pointer rounded p-2 hover:bg-secondary"
-            aria-label="Open page list"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="text-sm font-semibold">Note</span>
-        </div>
+        {!focusMode && (
+          <div className="flex h-14 items-center gap-2 border-b border-border px-3 md:hidden">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="cursor-pointer rounded p-2 hover:bg-secondary"
+              aria-label="Open page list"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-semibold">Note</span>
+          </div>
+        )}
 
         {loading && pages.length === 0 ? (
           <div className="flex h-full items-center justify-center">
@@ -303,11 +311,41 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         ) : selectedPageId ? (
           <PageEditor key={selectedPageId} uid={uid} pageId={selectedPageId} />
         ) : (
-          <div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground">
-            <div>
-              <BookOpen className="mx-auto mb-4 h-12 w-12 opacity-50" />
-              <p className="text-lg">Select a page to start writing</p>
-              <p className="mt-1 text-sm">Or create a new page from the sidebar</p>
+          <div
+            className="note-surface flex h-full items-center justify-center p-6 text-center"
+            data-note-bg={prefs.noteBg}
+            data-note-font={prefs.noteFont}
+          >
+            <div className="note-column max-w-md py-12">
+              <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl border border-border bg-card/60">
+                <BookOpen className="h-7 w-7 text-muted-foreground" />
+              </div>
+              <h2 className="text-xl font-semibold text-foreground">Your notes start here</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Pick a page from the list, or start something new. Everything is encrypted on this device before it is stored.
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const pageId = await createNewPage(uid);
+                    if (pageId) {
+                      setSelectedPageId(pageId);
+                      setView("tree");
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  <Plus className="h-4 w-4" /> New page
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTemplatesOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-secondary"
+                >
+                  <LayoutTemplate className="h-4 w-4" /> From template
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -39,6 +39,17 @@ watch-and-take-notes workflow.
 - In-app notifications (bell icon) for pace and review reminders —
   in-app only today, no push/email delivery.
 
+**Note editor** (v11.3)
+- Encrypted rich-text pages with a page tree: drag the handle to reorder or
+  nest, or use the row menu for move/indent/outdent.
+- Polished headings, lists, tables (with a floating table toolbar), callouts,
+  toggles, task progress, code blocks and resizable images.
+- Reading mode (`Alt+R`) with an outline, progress bar and text scale; a
+  distraction-free layout that hides the app chrome.
+- Themeable paper palettes, text width and body font (cross-device), plus
+  text/highlight colours that follow light and dark mode.
+- A searchable template gallery with categories and previews.
+
 **AI tools** (bring-your-own API key, encrypted at rest)
 - Transcript-grounded video summaries and quizzes.
 - Universal transcript pipeline: official captions (YouTube) → a manually
