@@ -8,7 +8,7 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useShortcutHandler } from "@/components/shortcuts/ShortcutsProvider";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { VideoActionsBar } from "@/components/video/VideoActionsBar";
+import { VideoActionsBar, VideoNavigation } from "@/components/video/VideoActionsBar";
 import { PlaylistSidebar } from "@/components/video/PlaylistSidebar";
 import { WatchLayout } from "@/components/video/WatchLayout";
 import { CollapsibleTitle } from "@/components/video/CollapsibleTitle";
@@ -428,17 +428,21 @@ function PersonalVideoContent() {
         percent={video.watchedPercentage || 0}
         completed={video.status === "completed"}
         metaNote={isViewingOther ? "Personal video (viewing as admin)" : "Personal video"}
+        navigation={
+          <VideoNavigation
+            hasPrevious={!!prev}
+            hasNext={!!next}
+            onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}${suffix}`)}
+            onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}${suffix}`)}
+          />
+        }
         actions={
           <VideoActionsBar
             isFavorite={video.isFavorite}
             isWatchLater={video.isWatchLater}
             priority={video.priority}
             isCompleted={video.status === "completed"}
-            hasPrevious={!!prev}
-            hasNext={!!next}
             watch={watch}
-            onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}${suffix}`)}
-            onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}${suffix}`)}
             onToggleFavorite={handleToggleFavorite}
             onToggleWatchLater={handleToggleWatchLater}
             onSetPriority={handleSetPriority}
@@ -457,26 +461,34 @@ function PersonalVideoContent() {
             label: "Summary",
             content: (
               <>
-                {!isViewingOther && (
-                  <div className="mb-2 flex items-center justify-between gap-3">
-                    <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || generatingSummary} />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-2"
-                      onClick={handleGenerateSummary}
-                      data-tour="w-generate-summary"
-                      loading={generatingSummary}
-                      loadingText="Generating…"
-                    >
-                      <Sparkles className="h-4 w-4" />
-                      AI Summary
-                    </Button>
-                  </div>
-                )}
                 <SummaryPane
                   key={videoId}
                   defaultMode="preview" readOnly={isViewingOther}
+                  showModeLabel={false}
+                  toolbarActions={!isViewingOther ? (
+                    <div className="ml-auto inline-flex h-6 shrink-0 items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 gap-1.5 border-border px-2 text-xs"
+                        onClick={handleGenerateSummary}
+                        data-tour="w-generate-summary"
+                        loading={generatingSummary}
+                        loadingText="Generating…"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        AI Summary
+                      </Button>
+                      <div className="border-l border-border pl-1">
+                        <AiLanguagePicker
+                          compact
+                          value={language}
+                          onChange={setLanguage}
+                          disabled={!languageReady || generatingSummary}
+                        />
+                      </div>
+                    </div>
+                  ) : undefined}
                   value={summary}
                   onChange={handleSummaryChange}
                   placeholder="Write your own summary…"

@@ -131,7 +131,7 @@ export const TOURS: Record<TourId, TourDef> = {
     doneLabel: "Done",
     steps: [
       { target: "w-player", title: "Watch here", body: "Your position is saved automatically, so you can leave and resume.", side: "bottom", align: "start" },
-      { target: "w-actions", title: "Quick actions", body: "Mark watched, favourite, watch later and priority.", side: "top", align: "start" },
+      { target: "w-actions", title: "Quick actions", body: "Scroll to the end of the tabs and open Actions for Mark watched, favourite, watch later and priority.", side: "top", align: "start" },
       { target: "w-tabs", title: "Summary, notes, quiz, bookmarks", body: "Everything you learn from this video lives in these tabs.", side: "top", align: "start" },
       { target: "w-generate-summary", title: "Starter summary", body: "Generate a first-draft summary with AI, then edit it into your own words. (Needs an AI connection.)", side: "top", align: "start" },
     ],

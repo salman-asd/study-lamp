@@ -13,11 +13,11 @@ const PLAYLIST_TAB = "playlist";
 
 /**
  * Shared layout of both watch pages.
- * < xl : player, title, actions, tabs (Summary, Playlist, ...), one column.
+ * < xl : player, title, previous/next, tabs (Playlist, Summary, ..., Actions).
  * xl+  : the same column plus the playlist on the right.
  */
 export function WatchLayout({
-  backHref, player, stickyPlayer, title, durationSeconds, percent, completed, metaNote, actions,
+  backHref, player, stickyPlayer, title, durationSeconds, percent, completed, metaNote, navigation, actions,
   activeTab, onTabChange, tabs, playlist, playlistLabel, playlistVisible, onTogglePlaylist,
 }: {
   backHref: string;
@@ -29,6 +29,7 @@ export function WatchLayout({
   percent: number;
   completed: boolean;
   metaNote?: string;
+  navigation: React.ReactNode;
   actions: React.ReactNode;
   activeTab: string;
   onTabChange: (value: string) => void;
@@ -40,11 +41,52 @@ export function WatchLayout({
   onTogglePlaylist: () => void;
 }) {
   const isWide = useMediaQuery("(min-width: 1280px)");
+  const tabListRef = React.useRef<HTMLDivElement>(null);
+  const [tabFades, setTabFades] = React.useState({ left: false, right: false });
   const showSidebar = isWide && playlistVisible && !!playlist;
   const current = isWide && activeTab === PLAYLIST_TAB ? tabs[0].value : activeTab;
+  const actionTab = {
+    value: "actions",
+    label: "Actions",
+    content: actions,
+    className: undefined,
+  };
   const allTabs = !isWide && playlist
-    ? [{ value: PLAYLIST_TAB, label: `Playlist ${playlistLabel}`, content: playlist, className: undefined }, ...tabs]
-    : tabs;
+    ? [{ value: PLAYLIST_TAB, label: `Playlist ${playlistLabel}`, content: playlist, className: undefined }, ...tabs, actionTab]
+    : [...tabs, actionTab];
+  const tabLabels = allTabs.map((tab) => tab.label).join("\u001f");
+
+  const updateTabFades = React.useCallback(() => {
+    const element = tabListRef.current;
+    if (!element) return;
+    const next = {
+      left: element.scrollLeft > 0,
+      right: element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
+    };
+    setTabFades((previous) => previous.left === next.left && previous.right === next.right ? previous : next);
+  }, []);
+
+  React.useEffect(() => {
+    const element = tabListRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(updateTabFades);
+    observer.observe(element);
+    Array.from(element.children).forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+  }, [tabLabels, updateTabFades]);
+
+  React.useEffect(() => {
+    const element = tabListRef.current;
+    const activeTab = element?.querySelector<HTMLElement>('[data-state="active"]');
+    if (!element || !activeTab) return;
+    const listBounds = element.getBoundingClientRect();
+    const tabBounds = activeTab.getBoundingClientRect();
+    if (tabBounds.left < listBounds.left) {
+      element.scrollLeft -= listBounds.left - tabBounds.left;
+    } else if (tabBounds.right > listBounds.right) {
+      element.scrollLeft += tabBounds.right - listBounds.right;
+    }
+  }, [current, tabLabels]);
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -83,18 +125,35 @@ export function WatchLayout({
               </p>
               {!completed && percent > 0 && <Progress value={percent} className="mt-2 h-1" />}
             </div>
-
-            <div data-tour="w-actions">{actions}</div>
+            <div data-tour="w-navigation">{navigation}</div>
           </div>
 
           <Tabs value={current} onValueChange={onTabChange} className="mt-5">
-            <TabsList data-tour="w-tabs" className="flex h-10 w-full items-center justify-start">
-              {allTabs.map((tab) => (
-                <TabsTrigger key={tab.value} value={tab.value} className="h-full shrink-0 items-center justify-center py-0">{tab.label}</TabsTrigger>
-              ))}
-            </TabsList>
+            <div className="relative min-w-0">
+              <TabsList
+                ref={tabListRef}
+                data-tour="w-tabs"
+                className="watch-tabs-scroll flex h-10 w-full items-center justify-start"
+                onScroll={updateTabFades}
+              >
+                {allTabs.map((tab) => (
+                  <TabsTrigger
+                    key={tab.value}
+                    value={tab.value}
+                    data-tour={tab.value === "actions" ? "w-actions" : undefined}
+                    className="h-full shrink-0 items-center justify-center py-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                  >
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              {tabFades.left && <span aria-hidden className="pointer-events-none absolute inset-y-1 left-0 z-10 w-6 bg-gradient-to-r from-secondary to-transparent" />}
+              {tabFades.right && <span aria-hidden className="pointer-events-none absolute inset-y-1 right-0 z-10 w-6 bg-gradient-to-l from-secondary to-transparent" />}
+            </div>
             {allTabs.map((tab) => (
-              <TabsContent key={tab.value} value={tab.value} className={tab.className}>{tab.content}</TabsContent>
+              <TabsContent key={tab.value} value={tab.value} className={tab.className}>
+                {tab.content}
+              </TabsContent>
             ))}
           </Tabs>
         </div>

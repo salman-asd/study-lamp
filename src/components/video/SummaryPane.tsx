@@ -31,6 +31,8 @@ export function SummaryPane({
   noun = "summary",
   defaultMode = "write",
   readOnly = false,
+  showModeLabel = true,
+  toolbarActions,
 }: {
   value: string;
   onChange: (html: string) => void;
@@ -44,30 +46,37 @@ export function SummaryPane({
   defaultMode?: "write" | "preview";
   /** Preview only, with no Write button (someone else's content). */
   readOnly?: boolean;
+  showModeLabel?: boolean;
+  toolbarActions?: React.ReactNode;
 }) {
   const [mode, setMode] = React.useState<"write" | "preview">(defaultMode);
 
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">
-          {mode === "write" && !readOnly ? `Editing ${noun}` : "Preview"}
-        </p>
-        {!readOnly && <div className="flex gap-1" role="group" aria-label={`${noun} mode`}>
-          <ModeButton
-            active={mode === "write"}
-            onClick={() => setMode("write")}
-            icon={PencilLine}
-            label="Write"
-          />
-          <ModeButton
-            active={mode === "preview"}
-            onClick={() => setMode("preview")}
-            icon={Eye}
-            label="Preview"
-          />
-        </div>}
-      </div>
+      {(showModeLabel || !readOnly || toolbarActions) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showModeLabel && (
+            <p className="text-xs font-medium text-muted-foreground">
+              {mode === "write" && !readOnly ? `Editing ${noun}` : "Preview"}
+            </p>
+          )}
+          {!readOnly && <div className="flex shrink-0 gap-1" role="group" aria-label={`${noun} mode`}>
+            <ModeButton
+              active={mode === "write"}
+              onClick={() => setMode("write")}
+              icon={PencilLine}
+              label="Write"
+            />
+            <ModeButton
+              active={mode === "preview"}
+              onClick={() => setMode("preview")}
+              icon={Eye}
+              label="Preview"
+            />
+          </div>}
+          {toolbarActions}
+        </div>
+      )}
 
       {mode === "write" && !readOnly ? (
         <RichTextEditor
@@ -112,7 +121,7 @@ function ModeButton({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         active
           ? "bg-primary text-primary-foreground"
           : "text-muted-foreground hover:bg-secondary hover:text-foreground"

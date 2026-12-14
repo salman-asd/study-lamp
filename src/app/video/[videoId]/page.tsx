@@ -7,7 +7,7 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useShortcutHandler } from "@/components/shortcuts/ShortcutsProvider";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { VideoActionsBar } from "@/components/video/VideoActionsBar";
+import { VideoActionsBar, VideoNavigation } from "@/components/video/VideoActionsBar";
 import { PlaylistSidebar } from "@/components/video/PlaylistSidebar";
 import { WatchLayout } from "@/components/video/WatchLayout";
 import { CollapsibleTitle } from "@/components/video/CollapsibleTitle";
@@ -397,17 +397,21 @@ function VideoPageContent() {
         durationSeconds={video.durationSeconds}
         percent={state?.watchedPercentage || 0}
         completed={state?.status === "completed"}
+        navigation={
+          <VideoNavigation
+            hasPrevious={!!prev}
+            hasNext={!!next}
+            onPrevious={() => prev && router.push(`/video/${prev.id}?playlist=${playlistId}`)}
+            onNext={() => next && router.push(`/video/${next.id}?playlist=${playlistId}`)}
+          />
+        }
         actions={
           <VideoActionsBar
             isFavorite={!!state?.isFavorite}
             isWatchLater={!!state?.isWatchLater}
             priority={state?.priority || null}
             isCompleted={state?.status === "completed"}
-            hasPrevious={!!prev}
-            hasNext={!!next}
             watch={watch}
-            onPrevious={() => prev && router.push(`/video/${prev.id}?playlist=${playlistId}`)}
-            onNext={() => next && router.push(`/video/${next.id}?playlist=${playlistId}`)}
             onToggleFavorite={handleToggleFavorite}
             onToggleWatchLater={handleToggleWatchLater}
             onSetPriority={handleSetPriority}
@@ -426,23 +430,33 @@ function VideoPageContent() {
             label: "Summary",
             content: (
               <>
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || generatingSummary} />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-2"
-                    onClick={handleGenerateSummary}
-                    loading={generatingSummary}
-                    loadingText="Generating…"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    AI Summary
-                  </Button>
-                </div>
                 <SummaryPane
                   key={videoId}
                   defaultMode="preview"
+                  showModeLabel={false}
+                  toolbarActions={
+                    <div className="ml-auto inline-flex h-6 shrink-0 items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 gap-1.5 border-border px-2 text-xs"
+                        onClick={handleGenerateSummary}
+                        loading={generatingSummary}
+                        loadingText="Generating…"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        AI Summary
+                      </Button>
+                      <div className="border-l border-border pl-1">
+                        <AiLanguagePicker
+                          compact
+                          value={language}
+                          onChange={setLanguage}
+                          disabled={!languageReady || generatingSummary}
+                        />
+                      </div>
+                    </div>
+                  }
                   value={summary}
                   onChange={handleSummaryChange}
                   placeholder="Write your own summary of this video's key ideas…"

@@ -6,18 +6,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAiLanguageContext } from "@/components/ai/AiLanguageProvider";
 import { AI_LANGUAGE_LABELS, languagePickerTitle } from "@/lib/aiLanguageState";
 import type { AiLanguage } from "@/lib/ai/types";
+import { cn } from "@/lib/utils";
 
 interface AiLanguagePickerProps {
   value: AiLanguage;
   /** Overrides the language for the next generation only; never saves the default. */
   onChange: (language: AiLanguage) => void;
   disabled?: boolean;
+  compact?: boolean;
   /** Visible label. Defaults to "Language". */
   label?: string;
 }
 
 /** Compact EN/BN picker shown next to an AI "generate" action. */
-export function AiLanguagePicker({ value, onChange, disabled, label = "Language" }: AiLanguagePickerProps) {
+export function AiLanguagePicker({ value, onChange, disabled, compact = false, label = "Language" }: AiLanguagePickerProps) {
   const { defaultLanguage } = useAiLanguageContext();
   const overridden = value !== defaultLanguage;
   // One id per instance: several pickers can be on the same page.
@@ -26,12 +28,12 @@ export function AiLanguagePicker({ value, onChange, disabled, label = "Language"
   const customLabel = label !== "Language";
 
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+    <div className={cn("flex items-center text-xs text-muted-foreground", compact ? "gap-1" : "gap-2")}>
       {customLabel ? (
         <span id={labelId} className="hidden whitespace-nowrap sm:inline">{label}</span>
       ) : (
         <>
-          <Languages className="h-3.5 w-3.5" aria-hidden />
+          <Languages className={cn("h-3.5 w-3.5", compact && "h-3 w-3")} aria-hidden />
           <span id={labelId} className="sr-only">{label}</span>
         </>
       )}
@@ -43,7 +45,7 @@ export function AiLanguagePicker({ value, onChange, disabled, label = "Language"
         disabled={disabled}
       >
         <SelectTrigger
-          className="h-8 w-[4.5rem] px-2"
+          className={cn("w-[4.5rem]", compact ? "h-6 px-1.5" : "h-8 px-2")}
           aria-labelledby={labelId}
           aria-label={label === "Language" ? "AI response language" : label}
           title={languagePickerTitle(value, defaultLanguage)}
@@ -70,13 +72,16 @@ export function AiLanguagePicker({ value, onChange, disabled, label = "Language"
       {overridden && (
         <button
           type="button"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
+          className={cn(
+            "inline-flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-50",
+            compact ? "h-6 w-6" : "h-8 w-8",
+          )}
           onClick={() => onChange(defaultLanguage)}
           disabled={disabled}
           aria-label={`Reset language to default (${AI_LANGUAGE_LABELS[defaultLanguage]})`}
           title="Reset to your default language"
         >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+          <RotateCcw className={cn("h-3.5 w-3.5", compact && "h-3 w-3")} aria-hidden />
         </button>
       )}
     </div>

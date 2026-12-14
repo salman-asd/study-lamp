@@ -9,27 +9,21 @@ import { cn } from "@/lib/utils";
 import type { PriorityLevel } from "@/types";
 
 // Icon-only and equal-width on phones; icon + text once the bar itself is 36rem (576px) or wider.
-const ITEM = "h-8 min-w-0 px-0 @xl:h-9 @xl:px-3";
+const ITEM = "h-full min-w-0 px-0 @xl:px-2";
 const TEXT = "sr-only @xl:not-sr-only";
 
 export function VideoActionsBar({
-  isFavorite, isWatchLater, priority, isCompleted, hasPrevious, hasNext, watch,
-  onPrevious, onNext, onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
+  isFavorite, isWatchLater, priority, isCompleted, watch,
+  onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
 }: {
   isFavorite: boolean; isWatchLater: boolean; priority: PriorityLevel; isCompleted: boolean;
-  hasPrevious: boolean; hasNext: boolean;
   watch: { href: string; label: string; newTab: boolean };
-  onPrevious: () => void; onNext: () => void;
   onToggleFavorite: () => void; onToggleWatchLater: () => void;
   onSetPriority: (p: PriorityLevel) => void; onToggleWatched: () => void;
 }) {
   return (
     <div className="@container">
-      <div className="grid grid-cols-7 gap-1 rounded-xl border border-border bg-card p-1 @xl:flex @xl:flex-wrap @xl:items-center @xl:gap-2 @xl:p-2">
-        <Button variant="ghost" size="sm" className={ITEM} disabled={!hasPrevious} onClick={onPrevious} title="Previous video">
-          <ChevronLeft /> <span className={TEXT}>Prev</span>
-        </Button>
-
+      <div className="grid h-10 grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1 @xl:flex @xl:flex-wrap @xl:items-center @xl:gap-1">
         <Button variant={isWatchLater ? "accent" : "ghost"} size="sm" className={ITEM} onClick={onToggleWatchLater}
           aria-pressed={isWatchLater} title="Watch later">
           <Clock /> <span className={TEXT}>Watch later</span>
@@ -69,11 +63,30 @@ export function VideoActionsBar({
         >
           <SquarePlay /> <span className={TEXT}>{watch.label}</span>
         </a>
-
-        <Button variant="ghost" size="sm" className={ITEM} disabled={!hasNext} onClick={onNext} title="Next video">
-          <span className={TEXT}>Next</span> <ChevronRight />
-        </Button>
       </div>
+    </div>
+  );
+}
+
+export function VideoNavigation({
+  hasPrevious,
+  hasNext,
+  onPrevious,
+  onNext,
+}: {
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" disabled={!hasPrevious} onClick={onPrevious} title="Previous video">
+        <ChevronLeft /> Prev
+      </Button>
+      <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" disabled={!hasNext} onClick={onNext} title="Next video">
+        Next <ChevronRight />
+      </Button>
     </div>
   );
 }

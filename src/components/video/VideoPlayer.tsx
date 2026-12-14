@@ -453,8 +453,16 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [youtubeVideoId]);
 
-  function handleReady(e: { target: YouTubePlayer }) {
+  async function handleReady(e: { target: YouTubePlayer }) {
     playerRef.current = e.target;
+    const iframe = await e.target.getIframe();
+    iframe.className = "absolute inset-0 h-full w-full";
+    Object.assign(iframe.style, {
+      position: "absolute",
+      inset: "0",
+      width: "100%",
+      height: "100%",
+    });
     if (autoPlay) {
       try { e.target.playVideo(); } catch { /* Browser autoplay policy may block this. */ }
     }

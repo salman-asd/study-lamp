@@ -232,6 +232,13 @@ body {
 ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 9999px; }
 [data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--border) / var(--sb-a, 0)); }
 
+.watch-tabs-scroll {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.watch-tabs-scroll::-webkit-scrollbar { display: none; }
+
 @supports (-moz-appearance: none) {
   * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
   [data-sb-hover] { scrollbar-color: hsl(var(--border) / var(--sb-a, 0)) transparent; }
