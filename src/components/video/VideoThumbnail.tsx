@@ -155,7 +155,7 @@ function ProgressBar({ percent, completed }: { percent: number; completed: boole
       aria-label={completed ? "Watched" : "Watch progress"}
     >
       <div
-        className={cn("h-full transition-[width] duration-500 ease-out", completed ? "bg-success" : "bg-accent")}
+        className={cn("h-full transition-[width] duration-500 ease-out", completed ? "bg-success" : "bg-[hsl(var(--accent))]")}
         style={{ width: `${percent}%` }}
       />
     </div>

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { PriorityLevel } from "@/types";
 
 // Icon-only and equal-width on phones; icon + text once the bar itself is 36rem (576px) or wider.
-const ITEM = "h-11 min-w-0 px-0 @xl:h-9 @xl:px-3";
+const ITEM = "h-8 min-w-0 px-0 @xl:h-9 @xl:px-3";
 const TEXT = "sr-only @xl:not-sr-only";
 
 export function VideoActionsBar({
@@ -27,7 +27,7 @@ export function VideoActionsBar({
     <div className="@container">
       <div className="grid grid-cols-7 gap-1 rounded-xl border border-border bg-card p-1 @xl:flex @xl:flex-wrap @xl:items-center @xl:gap-2 @xl:p-2">
         <Button variant="ghost" size="sm" className={ITEM} disabled={!hasPrevious} onClick={onPrevious} title="Previous video">
-          <ChevronLeft /> <span className={TEXT}>Previous</span>
+          <ChevronLeft /> <span className={TEXT}>Prev</span>
         </Button>
 
         <Button variant={isWatchLater ? "accent" : "ghost"} size="sm" className={ITEM} onClick={onToggleWatchLater}

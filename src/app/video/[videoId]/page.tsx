@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { getPlaylist, listVideos } from "@/lib/firestore/playlists";
-import { getUserVideoState, saveProgress, setPriority, setWatchedStatus, toggleFavorite, toggleWatchLater } from "@/lib/firestore/userVideoState";
+import { getAllUserVideoStates, getUserVideoState, saveProgress, setPriority, setWatchedStatus, toggleFavorite, toggleWatchLater } from "@/lib/firestore/userVideoState";
 import { deleteNote, getNote, getSummary, saveNote, saveSummary } from "@/lib/firestore/notes";
 import { getTranscript, saveTranscript } from "@/lib/firestore/transcripts";
 import { addBookmark, listBookmarks, removeBookmark } from "@/lib/firestore/bookmarks";
@@ -57,6 +57,7 @@ function VideoPageContent() {
   const [playlistTitle, setPlaylistTitle] = React.useState<string>("Current playlist");
   const [video, setVideo] = React.useState<Video | null>(null);
   const [state, setState] = React.useState<UserVideoState | null>(null);
+  const [playlistStates, setPlaylistStates] = React.useState<Record<string, UserVideoState>>({});
   const [note, setNote] = React.useState("");
   const [noteSaving, setNoteSaving] = React.useState(false);
   const [noteDeleting, setNoteDeleting] = React.useState(false);
@@ -107,6 +108,7 @@ function VideoPageContent() {
       getPlaylist(playlistId),
       listVideos(playlistId),
       getUserVideoState(user.uid, videoId),
+      getAllUserVideoStates(user.uid),
       getNote(user.uid, videoId),
       getSummary(user.uid, videoId),
       listBookmarks(user.uid, videoId),
@@ -117,11 +119,12 @@ function VideoPageContent() {
       setLoading(false);
       return;
     }
-    const [p, vids, s, n, sm, bm, tr] = results;
+    const [p, vids, s, states, n, sm, bm, tr] = results;
     setPlaylistVideos(vids);
     setPlaylistTitle(p?.title || "Current playlist");
     setVideo(vids.find((v) => v.id === videoId) || null);
     setState(s);
+    setPlaylistStates(states);
     setNote(n?.content || "");
     setSummary(sm?.content || "");
     setBookmarks(bm);
@@ -370,6 +373,7 @@ function VideoPageContent() {
       currentVideoId={video.id}
       playlistId={playlistId}
       title={playlistTitle}
+      watchStates={{ ...playlistStates, ...(state ? { [video.id]: state } : {}) }}
     />
   ) : null;
 
@@ -433,7 +437,7 @@ function VideoPageContent() {
                     loadingText="Generating…"
                   >
                     <Sparkles className="h-4 w-4" />
-                    Generate starter summary
+                    AI Summary
                   </Button>
                 </div>
                 <SummaryPane

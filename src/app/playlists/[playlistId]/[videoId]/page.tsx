@@ -470,7 +470,7 @@ function PersonalVideoContent() {
                       loadingText="Generating…"
                     >
                       <Sparkles className="h-4 w-4" />
-                      Generate starter summary
+                      AI Summary
                     </Button>
                   </div>
                 )}

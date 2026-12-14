@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, PlayCircle } from "lucide-react";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { cn, formatDuration } from "@/lib/utils";
-import type { PersonalVideo, Video } from "@/types";
+import type { PersonalVideo, UserVideoState, Video } from "@/types";
 
 interface PlaylistSidebarProps {
   videos: Array<Video | PersonalVideo>;
@@ -13,12 +13,24 @@ interface PlaylistSidebarProps {
   playlistId: string;
   ownerId?: string | null;
   title?: string | null;
+  watchStates?: Record<string, Pick<UserVideoState, "status" | "watchedPercentage" | "currentPositionSeconds">>;
   className?: string;
 }
 
-export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, title, className }: PlaylistSidebarProps) {
+export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, title, watchStates, className }: PlaylistSidebarProps) {
   const listRef = React.useRef<HTMLOListElement>(null);
   const currentIndex = videos.findIndex((video) => video.id === currentVideoId);
+  const totalDurationSeconds = videos.reduce((total, video) => total + positiveSeconds(video.durationSeconds), 0);
+  const totalWatchedSeconds = videos.reduce((total, video) => {
+    const state = "status" in video ? video : watchStates?.[video.id];
+    if (!state) return total;
+    const duration = positiveSeconds(video.durationSeconds);
+    const currentPosition = positiveSeconds(state.currentPositionSeconds);
+    const watched = state.status === "completed"
+      ? duration || currentPosition
+      : currentPosition || duration * clampPercent(state.watchedPercentage) / 100;
+    return total + Math.min(duration || watched, watched);
+  }, 0);
 
   // Bring the playing row into view by scrolling the list only, never the page.
   React.useEffect(() => {
@@ -32,14 +44,19 @@ export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, t
     <aside className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>
       <div className="border-b border-border px-3 py-2.5">
         <p className="line-clamp-1 text-sm font-semibold">{title || "Current playlist"}</p>
-        <p className="text-xs text-muted-foreground">{currentIndex + 1} of {videos.length} videos</p>
+        <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+          <span>{currentIndex + 1} of {videos.length} videos</span>
+          <span>· {formatPlaylistDuration(totalDurationSeconds)} total</span>
+          <span>· {formatPlaylistDuration(totalWatchedSeconds)} watched</span>
+        </p>
       </div>
 
       <ol ref={listRef} className="relative max-h-[55dvh] overflow-y-auto p-1.5 xl:max-h-[calc(100dvh-13rem)]">
         {videos.map((video, index) => {
           const isActive = video.id === currentVideoId;
-          const isComplete = "status" in video && video.status === "completed";
-          const percent = "watchedPercentage" in video ? Number(video.watchedPercentage ?? 0) : 0;
+          const state = "status" in video ? video : watchStates?.[video.id];
+          const isComplete = state?.status === "completed";
+          const percent = state?.watchedPercentage ?? 0;
           return (
             <li key={video.id}>
               <Link
@@ -51,7 +68,7 @@ export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, t
                 )}
               >
                 <span className="w-5 shrink-0 text-center font-mono text-[11px] text-muted-foreground">
-                  {isActive ? <PlayCircle className="mx-auto h-4 w-4 text-primary" aria-label="Playing" /> : index + 1}
+                  {isActive ? <PlayCircle className="mx-auto h-4 w-4 text-[hsl(var(--accent))]" aria-label="Playing" /> : index + 1}
                 </span>
                 <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md bg-secondary">
                   <VideoThumbnail
@@ -78,6 +95,18 @@ export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, t
       </ol>
     </aside>
   );
+}
+
+function positiveSeconds(value?: number | null): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function clampPercent(value?: number | null): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+}
+
+function formatPlaylistDuration(seconds: number): string {
+  return seconds > 0 ? formatDuration(seconds) : "0:00";
 }
 
 function getVideoHref(videoId: string, playlistId: string, ownerId?: string | null) {

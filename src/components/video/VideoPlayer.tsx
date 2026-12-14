@@ -580,8 +580,9 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
         opts={opts}
         onReady={handleReady}
         onStateChange={handleStateChange}
-        className="h-full w-full"
-        iframeClassName="h-full w-full"
+        className="absolute inset-0 h-full w-full"
+        iframeClassName="absolute inset-0 h-full w-full"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
       />
       <PlayerFlash text={flashText} />
     </div>

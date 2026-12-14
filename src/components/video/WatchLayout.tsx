@@ -42,9 +42,8 @@ export function WatchLayout({
   const isWide = useMediaQuery("(min-width: 1280px)");
   const showSidebar = isWide && playlistVisible && !!playlist;
   const current = isWide && activeTab === PLAYLIST_TAB ? tabs[0].value : activeTab;
-  const [summaryTab, ...otherTabs] = tabs;
   const allTabs = !isWide && playlist
-    ? [summaryTab, { value: PLAYLIST_TAB, label: `Playlist ${playlistLabel}`, content: playlist, className: undefined }, ...otherTabs]
+    ? [{ value: PLAYLIST_TAB, label: `Playlist ${playlistLabel}`, content: playlist, className: undefined }, ...tabs]
     : tabs;
 
   return (
@@ -89,9 +88,9 @@ export function WatchLayout({
           </div>
 
           <Tabs value={current} onValueChange={onTabChange} className="mt-5">
-            <TabsList data-tour="w-tabs" className="flex w-full justify-start">
+            <TabsList data-tour="w-tabs" className="flex h-10 w-full items-center justify-start">
               {allTabs.map((tab) => (
-                <TabsTrigger key={tab.value} value={tab.value} className="shrink-0">{tab.label}</TabsTrigger>
+                <TabsTrigger key={tab.value} value={tab.value} className="h-full shrink-0 items-center justify-center py-0">{tab.label}</TabsTrigger>
               ))}
             </TabsList>
             {allTabs.map((tab) => (
