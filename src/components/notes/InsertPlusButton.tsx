@@ -133,7 +133,7 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
           autoFocus
           className="mb-1.5 h-8 w-full rounded border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/40"
         />
-        <div className="max-h-72 overflow-y-auto" role="listbox" aria-label="Insert block">
+        <div className="max-h-[min(18rem,calc(var(--radix-popover-content-available-height,100vh)-4.5rem))] overflow-y-auto overscroll-contain" role="listbox" aria-label="Insert block">
           {items.length === 0 ? (
             <p className="px-2 py-3 text-center text-xs text-muted-foreground">No matching blocks</p>
           ) : (

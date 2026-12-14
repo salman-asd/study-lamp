@@ -5,6 +5,7 @@ import { Check, Palette, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { NOTE_BG_DEFAULT, NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
 
@@ -43,7 +44,8 @@ export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function NoteAppearanceMenu() {
+/** Background, column width and font controls (shared by the popover and the dialog). */
+export function AppearanceControls() {
   const { prefs, setPref, setPrefs } = useGeneralPrefs();
   const isDefault =
     prefs.noteBg === NOTE_BG_DEFAULT && prefs.noteFont === "sans" && prefs.noteWidth === "normal";
@@ -57,19 +59,7 @@ export function NoteAppearanceMenu() {
     });
   };
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Note appearance"
-          title="Appearance"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        >
-          <Palette className="h-4 w-4" />
-          <span className="hidden lg:inline">Appearance</span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 space-y-4">
+    <div className="space-y-4">
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Background</p>
           <NotePaletteDots />
@@ -131,6 +121,47 @@ export function NoteAppearanceMenu() {
             Reset
           </button>
         </div>
+      </div>
+  );
+}
+
+/** Appearance as a dialog, opened from the page "…" menu. */
+export function NoteAppearanceDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Appearance</DialogTitle>
+          <DialogDescription>How notes look on your screen.</DialogDescription>
+        </DialogHeader>
+        <AppearanceControls />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function NoteAppearanceMenu() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Note appearance"
+          title="Appearance"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <Palette className="h-4 w-4" />
+          <span className="hidden lg:inline">Appearance</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72">
+        <AppearanceControls />
       </PopoverContent>
     </Popover>
   );

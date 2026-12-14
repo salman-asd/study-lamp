@@ -3,13 +3,19 @@
 import * as React from "react";
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
+  pointerWithin,
+  rectIntersection,
   TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragMoveEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import { useNotesStore } from "./notesStore";
 import {
@@ -22,7 +28,7 @@ import {
   outdentTarget,
   type PageNode,
 } from "@/lib/notes/tree";
-import { dropPositionFor, type DropPosition } from "@/lib/notes/treeDrop";
+import { computeDropMove, dropFailureMessage, dropPositionFor, type DropPosition } from "@/lib/notes/treeDrop";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -44,6 +50,16 @@ import {
   Star,
 } from "lucide-react";
 import type { NotePageMeta } from "@/types";
+
+/** Extra drop zones: the very start and the very end of the top level. */
+const ROOT_START = "__root_start__";
+const ROOT_END = "__root_end__";
+
+/** Follow the pointer (what the user actually sees), not the dragged row's box. */
+const collisionByPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length > 0 ? hits : rectIntersection(args);
+};
 
 interface Row {
   page: NotePageMeta;
@@ -80,23 +96,78 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
   );
 
-  const handleDragEnd = (event: DragEndEvent) => {
+  /** What the user is doing right now, so the tree can say what a drop will do. */
+  const [drag, setDrag] = React.useState<DragState | null>(null);
+  const dragging = drag !== null;
+  // One clear "grabbing" cursor everywhere (and no text selection) while a page is being dragged.
+  React.useEffect(() => {
+    if (!dragging) return;
+    document.documentElement.classList.add("note-dragging");
+    return () => document.documentElement.classList.remove("note-dragging");
+  }, [dragging]);
+
+  /** Where a drop would land. Uses the pointer, so the top/middle/bottom third matches what is hovered. */
+  const resolveDrop = (event: DragMoveEvent | DragEndEvent): { targetId: string; position: DropPosition } | null => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const overRect = over.rect;
-    // Use the pointer, not the dragged row's centre, so the top/middle/bottom
-    // third matches what the user is actually hovering.
-    const startY =
-      "clientY" in event.activatorEvent && typeof event.activatorEvent.clientY === "number"
-        ? event.activatorEvent.clientY
-        : null;
-    const activeRect = active.rect.current.translated;
-    const pointerY = startY !== null ? startY + event.delta.y : activeRect ? activeRect.top + activeRect.height / 2 : null;
-    let position: DropPosition = "inside";
-    if (pointerY !== null && overRect.height > 0) {
-      position = dropPositionFor((pointerY - overRect.top) / overRect.height);
+    if (!over || active.id === over.id) return null;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    // Start / end of the top level: "before the first" / "after the last" other top-level page.
+    if (overId === ROOT_START || overId === ROOT_END) {
+      const others = (children.get("root") ?? []).filter((page) => page.id !== activeId);
+      const target = overId === ROOT_START ? others[0] : others[others.length - 1];
+      if (!target) return null;
+      return { targetId: target.id, position: overId === ROOT_START ? "before" : "after" };
     }
-    void movePageWithRebalance(uid, String(active.id), String(over.id), position);
+    const overRect = over.rect;
+    const pointerY = pointerYOf(event.activatorEvent);
+    const activeRect = active.rect.current.translated;
+    const y = pointerY !== null ? pointerY + event.delta.y : activeRect ? activeRect.top + activeRect.height / 2 : null;
+    let position: DropPosition = "inside";
+    if (y !== null && overRect.height > 0) position = dropPositionFor((y - overRect.top) / overRect.height);
+    return { targetId: overId, position };
+  };
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setDrag({ activeId: String(event.active.id), targetId: null, position: null, problem: null, edge: null });
+  };
+
+  const handleDragMove = (event: DragMoveEvent) => {
+    const activeId = String(event.active.id);
+    const drop = resolveDrop(event);
+    let next: DragState;
+    if (!drop) {
+      next = { activeId, targetId: null, position: null, problem: null, edge: null };
+    } else {
+      const plan = computeDropMove(pages, activeId, drop.targetId, drop.position);
+      next = {
+        activeId,
+        targetId: drop.targetId,
+        position: drop.position,
+        problem: plan.ok || plan.reason === "noop" ? null : dropFailureMessage(plan.reason),
+        edge: event.over?.id === ROOT_START ? "start" : event.over?.id === ROOT_END ? "end" : null,
+      };
+    }
+    setDrag((current) =>
+      current &&
+      current.targetId === next.targetId &&
+      current.position === next.position &&
+      current.problem === next.problem &&
+      current.edge === next.edge
+        ? current
+        : next
+    );
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setDrag(null);
+    const drop = resolveDrop(event);
+    if (!drop) return;
+    const activeId = String(event.active.id);
+    void movePageWithRebalance(uid, activeId, drop.targetId, drop.position).then((ok) => {
+      // Show the result: a page dropped "inside" a collapsed page would otherwise seem to vanish.
+      if (ok && drop.position === "inside" && !isPageExpanded(drop.targetId)) togglePageExpanded(drop.targetId);
+    });
   };
 
   const parents = React.useMemo(() => effectiveParents(pages), [pages]);
@@ -233,7 +304,13 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
 
     return (
       <div key={page.id}>
-        <TreeRow id={page.id} title={row.title} enabled={mode === "active"}>
+        <TreeRow
+          id={page.id}
+          title={row.title}
+          enabled={mode === "active"}
+          depth={depth}
+          indicator={drag && !drag.edge && drag.targetId === page.id && drag.activeId !== page.id ? { position: drag.position, problem: drag.problem } : null}
+        >
           {(handle) => (
         <div className="group relative">
           <div
@@ -358,8 +435,15 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
   const roots = children.get("root") ?? [];
 
   return (
-    <DndContext sensors={sensors} onDragEnd={mode === "active" ? handleDragEnd : undefined}>
-    <div ref={containerRef} className="flex-1 overflow-y-auto p-2" role="tree" aria-label={mode === "archive" ? "Archived pages" : "Note pages"}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionByPointer}
+      onDragStart={mode === "active" ? handleDragStart : undefined}
+      onDragMove={mode === "active" ? handleDragMove : undefined}
+      onDragEnd={mode === "active" ? handleDragEnd : undefined}
+      onDragCancel={() => setDrag(null)}
+    >
+    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2" role="tree" aria-label={mode === "archive" ? "Archived pages" : "Note pages"}>
       {roots.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground/50">
           <FolderOpen className="mb-2 h-12 w-12 opacity-30" />
@@ -367,7 +451,38 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
           {mode === "active" && <p className="mt-1 text-xs">Click “New Page” to get started</p>}
         </div>
       ) : (
-        roots.map((page) => renderRow(page, 0))
+        <>
+          {mode === "active" && (
+            <RootDropZone
+              id={ROOT_START}
+              className="h-3 shrink-0"
+              lineAt="bottom"
+              showLine={drag !== null && drag.edge === "start"}
+            />
+          )}
+          {roots.map((page) => renderRow(page, 0))}
+          {mode === "active" && (
+            <RootDropZone
+              id={ROOT_END}
+              className="min-h-16 flex-1 pt-3"
+              lineAt="top"
+              showLine={drag !== null && drag.edge === "end"}
+            >
+              <p className="px-2 text-[10px] leading-relaxed text-muted-foreground/70">
+                {drag ? (
+                  "Drop here to move the page to the end of the list."
+                ) : (
+                  <>
+                    Reorder or nest pages with the{" "}
+                    <GripVertical className="inline h-3 w-3 align-[-2px]" aria-hidden /> handle (press and hold on
+                    touch screens). Top or bottom edge of a page = place above or below it, middle = make it a
+                    subpage.
+                  </>
+                )}
+              </p>
+            </RootDropZone>
+          )}
+        </>
       )}
 
       {movingId && (
@@ -378,7 +493,66 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
         />
       )}
     </div>
+    <DragOverlay dropAnimation={null}>
+      {drag ? (
+        <DragGuide
+          title={meta.get(drag.activeId)?.title ?? "Untitled"}
+          targetTitle={drag.targetId ? (meta.get(drag.targetId)?.title ?? "Untitled") : null}
+          position={drag.position}
+          problem={drag.problem}
+        />
+      ) : null}
+    </DragOverlay>
     </DndContext>
+  );
+}
+
+interface DragState {
+  activeId: string;
+  targetId: string | null;
+  position: DropPosition | null;
+  /** Why the current drop is not allowed, or null when it is fine. */
+  problem: string | null;
+  /** Set when the pointer is over the start/end zone of the top level instead of a row. */
+  edge: "start" | "end" | null;
+}
+
+/** Pointer Y at the start of a drag, for both mouse/pen and touch activators. */
+function pointerYOf(activator: Event | null): number | null {
+  if (!activator) return null;
+  if ("clientY" in activator && typeof activator.clientY === "number") return activator.clientY;
+  const touches = "touches" in activator ? (activator as TouchEvent).touches : null;
+  return touches && touches.length > 0 ? touches[0].clientY : null;
+}
+
+/** Floating label that follows the dragged page and says exactly what dropping here will do. */
+function DragGuide({
+  title,
+  targetTitle,
+  position,
+  problem,
+}: {
+  title: string;
+  targetTitle: string | null;
+  position: DropPosition | null;
+  problem: string | null;
+}) {
+  let action = "Drag onto a page, then drop";
+  if (problem) action = `Not allowed: ${problem}`;
+  else if (targetTitle && position === "inside") action = `Drop to make a subpage of “${targetTitle}”`;
+  else if (targetTitle && position === "before") action = `Drop to place above “${targetTitle}”`;
+  else if (targetTitle && position === "after") action = `Drop to place below “${targetTitle}”`;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "pointer-events-none max-w-[16rem] rounded-md border bg-popover px-2.5 py-1.5 text-xs shadow-lg",
+        problem ? "border-destructive/50" : "border-primary/50"
+      )}
+    >
+      <p className="truncate font-medium">{title}</p>
+      <p className={cn("mt-0.5 line-clamp-2 text-[11px]", problem ? "text-destructive" : "text-primary")}>{action}</p>
+    </div>
   );
 }
 
@@ -386,25 +560,29 @@ function TreeRow({
   id,
   title,
   enabled,
+  depth,
+  indicator,
   children,
 }: {
   id: string;
   title: string;
   enabled: boolean;
+  depth: number;
+  indicator: { position: DropPosition | null; problem: string | null } | null;
   children: (handle: React.ReactNode) => React.ReactNode;
 }) {
   const { setNodeRef: setDragRef, setActivatorNodeRef, listeners, isDragging } = useDraggable({
     id,
     disabled: !enabled,
   });
-  const { setNodeRef: setDropRef, isOver } = useDroppable({ id, disabled: !enabled });
+  const { setNodeRef: setDropRef } = useDroppable({ id, disabled: !enabled });
   const handle = enabled ? (
     <button
       ref={setActivatorNodeRef}
       type="button"
       onClick={(event) => event.stopPropagation()}
       aria-label={`Drag to move ${title}`}
-      title="Drag to move"
+      title="Drag to reorder or nest (press and hold on touch)"
       className="flex h-5 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground active:cursor-grabbing md:text-muted-foreground/0 md:group-hover:text-muted-foreground"
       {...listeners}
     >
@@ -413,6 +591,9 @@ function TreeRow({
   ) : (
     <span className="h-5 w-4 shrink-0" aria-hidden />
   );
+  const position = indicator?.position ?? null;
+  const problem = indicator?.problem ?? null;
+  const lineStyle = { left: `${8 + depth * 16}px` };
   return (
     <div
       ref={(node) => {
@@ -420,12 +601,66 @@ function TreeRow({
         setDropRef(node);
       }}
       className={cn(
-        "rounded-md",
+        "relative rounded-md",
         isDragging && "opacity-40",
-        isOver && !isDragging && "ring-2 ring-inset ring-primary/60"
+        indicator && position === "inside" && !problem && "bg-primary/10 ring-2 ring-inset ring-primary/70",
+        indicator && problem && "ring-2 ring-inset ring-destructive/60"
       )}
     >
       {children(handle)}
+      {indicator && !problem && position === "before" && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-1 top-0 z-10 h-0.5 -translate-y-1/2 rounded bg-primary before:absolute before:-left-1 before:-top-[3px] before:h-2 before:w-2 before:rounded-full before:bg-primary"
+          style={lineStyle}
+        />
+      )}
+      {indicator && !problem && position === "after" && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-0 right-1 z-10 h-0.5 translate-y-1/2 rounded bg-primary before:absolute before:-left-1 before:-top-[3px] before:h-2 before:w-2 before:rounded-full before:bg-primary"
+          style={lineStyle}
+        />
+      )}
+      {indicator && !problem && position === "inside" && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-10 top-1/2 z-10 -translate-y-1/2 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground"
+        >
+          Subpage
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Drop target for "first" / "last" place of the top level, so those moves are easy to hit. */
+function RootDropZone({
+  id,
+  className,
+  lineAt,
+  showLine,
+  children,
+}: {
+  id: string;
+  className?: string;
+  lineAt: "top" | "bottom";
+  showLine: boolean;
+  children?: React.ReactNode;
+}) {
+  const { setNodeRef } = useDroppable({ id });
+  return (
+    <div ref={setNodeRef} className={cn("relative", className)}>
+      {showLine && (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-x-1 h-0.5 rounded bg-primary",
+            lineAt === "top" ? "top-0" : "bottom-0"
+          )}
+        />
+      )}
+      {children}
     </div>
   );
 }

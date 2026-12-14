@@ -86,30 +86,18 @@ export function NotesWorkspace({ uid }: { uid: string }) {
           sidebarCollapsed && "md:w-12"
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b border-border px-3">
-          {!sidebarCollapsed && <h2 className="truncate text-sm font-semibold">Note</h2>}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="cursor-pointer rounded p-1.5 hover:bg-secondary md:hidden"
-              aria-label="Close page list"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="cursor-pointer rounded p-1.5 hover:bg-secondary"
-              aria-label={sidebarCollapsed ? "Expand page list" : "Collapse page list"}
-            >
-              {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        {sidebarCollapsed ? (
+        {/* Desktop only: the slim rail shown when the page list is collapsed. */}
+        {sidebarCollapsed && (
           <div className="hidden flex-1 flex-col items-center gap-2 p-2 md:flex">
+            <button
+              type="button"
+              onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
+              className="cursor-pointer rounded p-2 hover:bg-secondary"
+              aria-label="Expand page list"
+              title="Expand page list"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
@@ -120,10 +108,11 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <BookOpen className="h-4 w-4" />
             </button>
           </div>
-        ) : (
-          <>
-            <form onSubmit={handleSearch} className="border-b border-border p-3">
-              <div className="relative">
+        )}
+        {/* The list itself. No title bar: the app sidebar already says you are in Notes. */}
+        <div className={cn("flex min-h-0 flex-1 flex-col", sidebarCollapsed && "md:hidden")}>
+            <form onSubmit={handleSearch} className="flex items-center gap-1.5 border-b border-border p-2">
+              <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="search"
@@ -131,9 +120,26 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Search notes…"
                   aria-label="Search notes"
-                  className="w-full rounded-md border border-input bg-background py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="w-full rounded-md border border-input bg-background py-1.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="cursor-pointer rounded p-1.5 hover:bg-secondary md:hidden"
+                aria-label="Close page list"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                className="hidden cursor-pointer rounded p-1.5 hover:bg-secondary md:inline-flex"
+                aria-label="Collapse page list"
+                title="Collapse page list"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
             </form>
 
             <nav className="flex gap-1 border-b border-border px-2 py-1" role="tablist" aria-label="Note views">
@@ -260,8 +266,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 </button>
               </div>
             )}
-          </>
-        )}
+        </div>
       </aside>
       )}
 
@@ -276,16 +281,16 @@ export function NotesWorkspace({ uid }: { uid: string }) {
 
       <main className="flex min-w-0 flex-1 flex-col">
         {!focusMode && (
-          <div className="flex h-14 items-center gap-2 border-b border-border px-3 md:hidden">
+          <div className="flex h-10 items-center border-b border-border px-2 md:hidden">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="cursor-pointer rounded p-2 hover:bg-secondary"
+              className="inline-flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm font-medium hover:bg-secondary"
               aria-label="Open page list"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
+              Pages
             </button>
-            <span className="text-sm font-semibold">Note</span>
           </div>
         )}
 

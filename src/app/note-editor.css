@@ -102,12 +102,39 @@
 .note-surface[data-note-width="wide"] .note-column,
 .note-surface[data-note-width="wide"] .note-column-header { max-width: 68rem; }
 
-/* The editing toolbar is one line on every screen; phones scroll it sideways. */
-.note-toolbar {
+/* The editing toolbar: tools scroll sideways on narrow screens while the actions on the right
+   (appearance, read, more) stay pinned. Soft edge fades show that there is more to scroll to. */
+.note-toolbar-scroll {
   scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
-.note-toolbar::-webkit-scrollbar {
+.note-toolbar-scroll::-webkit-scrollbar {
   display: none;
+}
+.note-toolbar-scroll[data-fade-start="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px);
+}
+.note-toolbar-scroll[data-fade-end="true"] {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 28px);
+  mask-image: linear-gradient(to left, transparent 0, #000 28px);
+}
+.note-toolbar-scroll[data-fade-start="true"][data-fade-end="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+}
+/* Finger-sized targets on touch screens (mouse layouts stay compact). */
+@media (pointer: coarse) {
+  .note-toolbar-scroll button,
+  .note-toolbar-actions button {
+    min-height: 2.25rem;
+  }
+  .note-toolbar-scroll button:not(.note-tool-mini),
+  .note-toolbar-actions button:not(.note-tool-mini) {
+    min-width: 2.25rem;
+    justify-content: center;
+  }
 }
 
 /* ── Content typography ───────────────────────────────────────────────────── */
@@ -553,3 +580,11 @@
 .note-surface[data-reading="true"] .note-content h2 { font-size: calc(1.7rem * var(--note-reading-scale, 1)); }
 .note-surface[data-reading="true"] .note-content h3 { font-size: calc(1.35rem * var(--note-reading-scale, 1)); }
 .note-surface[data-reading="true"] .note-content h4 { font-size: calc(1.1rem * var(--note-reading-scale, 1)); }
+
+/* While a page is being dragged in the page list: one clear cursor everywhere, no text selection. */
+html.note-dragging,
+html.note-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}

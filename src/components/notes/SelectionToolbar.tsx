@@ -26,6 +26,25 @@ import {
 export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   const [visible, setVisible] = React.useState(false);
   const [position, setPosition] = React.useState({ x: 0, y: 0 });
+  const barRef = React.useRef<HTMLDivElement>(null);
+
+  // Keep the bar fully on screen: clamp to the visible width, and drop below the line when there
+  // is no room above (small screens, or the sticky editor toolbar is in the way).
+  React.useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!visible || !el) return;
+    const margin = 8;
+    const viewport = window.visualViewport;
+    const viewWidth = viewport?.width ?? window.innerWidth;
+    const { width, height } = el.getBoundingClientRect();
+    const stickyBottom =
+      document.querySelector("[data-note-toolbar]")?.getBoundingClientRect().bottom ?? 0;
+    const left = Math.min(Math.max(margin, position.x), Math.max(margin, viewWidth - width - margin));
+    const above = position.y - height - 8;
+    const top = above >= Math.max(margin, stickyBottom + 4) ? above : position.y + 28;
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [visible, position.x, position.y]);
 
   React.useEffect(() => {
     if (!editor) return;
@@ -80,7 +99,8 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
 
   return (
     <div
-      className="fixed z-50 flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-md border border-border bg-popover p-1 shadow-lg"
+      ref={barRef}
+      className="fixed z-50 flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-md border border-border bg-popover p-1 shadow-lg"
       style={{ left: Math.max(8, position.x), top: Math.max(8, position.y - 48) }}
       role="toolbar"
       aria-label="Text formatting"

@@ -55,18 +55,35 @@ export const SlashCommand = Extension.create({
             state.menu = document.createElement("div");
             state.menu.id = "note-slash-menu";
             state.menu.className =
-              "fixed z-50 max-h-80 min-w-[260px] overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg";
+              "fixed z-50 max-h-80 min-w-[260px] max-w-[calc(100vw-8px)] overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 shadow-lg";
             state.menu.setAttribute("role", "listbox");
             state.menu.setAttribute("aria-label", "Insert block");
             state.menu.setAttribute("aria-activedescendant", "note-slash-option-0");
             state.position = (rect) => {
               if (!state.menu || !rect) return;
+              // Use the *visible* viewport so the menu is not hidden behind a phone keyboard.
+              const viewport = window.visualViewport;
+              const viewTop = viewport?.offsetTop ?? 0;
+              const viewLeft = viewport?.offsetLeft ?? 0;
+              const viewHeight = viewport?.height ?? window.innerHeight;
+              const viewWidth = viewport?.width ?? window.innerWidth;
+              const gap = 4;
+              const margin = 8;
               const estimatedHeight = Math.min(320, state.items.length * 46 + 8);
-              const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-              const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
-              const flipUp = rect.bottom + estimatedHeight > viewportHeight && rect.top > estimatedHeight;
-              state.menu.style.left = `${Math.max(4, Math.min(rect.left, viewportWidth - 280))}px`;
-              state.menu.style.top = flipUp ? `${Math.max(4, rect.top - estimatedHeight - 4)}px` : `${rect.bottom + 4}px`;
+              const roomBelow = viewTop + viewHeight - rect.bottom - gap - margin;
+              const roomAbove = rect.top - viewTop - gap - margin;
+              const flipUp = roomBelow < Math.min(estimatedHeight, 200) && roomAbove > roomBelow;
+              state.menu.style.maxHeight = `${Math.min(320, Math.max(120, flipUp ? roomAbove : roomBelow))}px`;
+              const width = state.menu.offsetWidth || Math.min(280, viewWidth - 2 * gap);
+              const maxLeft = viewLeft + viewWidth - width - gap;
+              state.menu.style.left = `${Math.max(viewLeft + gap, Math.min(rect.left, maxLeft))}px`;
+              if (flipUp) {
+                state.menu.style.top = "auto";
+                state.menu.style.bottom = `${window.innerHeight - rect.top + gap}px`;
+              } else {
+                state.menu.style.bottom = "auto";
+                state.menu.style.top = `${rect.bottom + gap}px`;
+              }
             };
             state.position(props.clientRect?.() ?? null);
             document.body.appendChild(state.menu);

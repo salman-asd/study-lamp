@@ -100,10 +100,13 @@ export function computeDropMove(
   };
 }
 
-/** Which third of the target row the pointer is over. */
+/**
+ * Which part of the target row the pointer is over: top quarter = before, bottom quarter = after,
+ * the generous middle half = inside (make a subpage), so nesting is easy to hit.
+ */
 export function dropPositionFor(ratio: number): DropPosition {
-  if (ratio < 0.3) return "before";
-  if (ratio > 0.7) return "after";
+  if (ratio < 0.25) return "before";
+  if (ratio > 0.75) return "after";
   return "inside";
 }
 

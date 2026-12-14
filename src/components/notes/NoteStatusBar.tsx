@@ -14,6 +14,25 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   "local-only": "Not saved to the cloud",
 };
 
+/** Live word count for the page header. */
+export function WordCount({ editor }: { editor: Editor }) {
+  const [, force] = React.useReducer((value: number) => value + 1, 0);
+  React.useEffect(() => {
+    const update = () => force();
+    editor.on("transaction", update);
+    return () => {
+      editor.off("transaction", update);
+    };
+  }, [editor]);
+  const trimmed = editor.getText().trim();
+  const words = trimmed === "" ? 0 : trimmed.split(/\s+/).length;
+  return (
+    <span className="inline-flex items-center gap-1">
+      {words} {words === 1 ? "word" : "words"}
+    </span>
+  );
+}
+
 /** Quiet footer with live counts (v11.3 N8). */
 export function NoteStatusBar({ editor, status }: { editor: Editor; status: SaveStatus }) {
   const [, force] = React.useReducer((value: number) => value + 1, 0);

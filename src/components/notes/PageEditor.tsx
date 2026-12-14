@@ -6,6 +6,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { toast } from "sonner";
 import {
   Archive,
+  BookOpen,
   Heart,
   Loader2,
   MoreHorizontal,
@@ -16,6 +17,8 @@ import {
   HardDrive,
   Lock,
   Paintbrush,
+  Palette,
+  Save,
 } from "lucide-react";
 import { useNotesStore } from "./notesStore";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
@@ -27,7 +30,8 @@ import { InsertPlusButton } from "./InsertPlusButton";
 import { TableAddHandles } from "./TableAddHandles";
 import { ReadingBar } from "./ReadingBar";
 import { OutlineRail } from "./OutlineRail";
-import { NoteStatusBar } from "./NoteStatusBar";
+import { NoteStatusBar, WordCount } from "./NoteStatusBar";
+import { NoteAppearanceDialog } from "./NoteAppearanceMenu";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
 import { describeStyle, getPainterStorage } from "@/lib/notes/formatPainter";
@@ -131,6 +135,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     "unknown" | "connected" | "needs_reconnect" | "not_connected"
   >("unknown");
   const [templateOpen, setTemplateOpen] = React.useState(false);
+  const [appearanceOpen, setAppearanceOpen] = React.useState(false);
   const [templateName, setTemplateName] = React.useState("");
   const [templateSaving, setTemplateSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
@@ -725,6 +730,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   /* eslint-enable react-hooks/refs */
   const canMoveBack =
     storedInDrive && ((page?.bodyRef?.bytes ?? 0) === 0 || (page?.bodyRef?.bytes ?? 0) <= LIMITS.firebaseStored);
+  const canSave = status === "dirty" || status === "offline" || status === "error";
   const breadcrumb = breadcrumbOf(page, pages, meta);
   const lastEdited = page?.updatedAt
     ? new Date(page.updatedAt.toMillis()).toLocaleString(undefined, {
@@ -783,27 +789,25 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           </div>
           <button
             type="button"
-            onClick={() => void toggleFavorite(uid, pageId)}
-            className={cn(
-              "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
-              page?.isFavorite && "text-yellow-500"
-            )}
-            aria-label={page?.isFavorite ? "Remove from favorites" : "Add to favorites"}
-            title="Favorite"
+            onClick={() => applyReading(true)}
+            disabled={loadState.kind !== "ready"}
+            aria-label="Reading mode (Alt+R)"
+            title="Reading mode (Alt+R)"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Heart className={cn("h-4 w-4", page?.isFavorite && "fill-current")} />
+            <BookOpen className="h-4 w-4" />
+            <span className="hidden lg:inline">Read</span>
           </button>
           <button
             type="button"
-            onClick={() => void toggleArchive(uid, pageId)}
-            className={cn(
-              "cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary",
-              page?.status === "archived" && "text-primary"
-            )}
-            aria-label={page?.status === "archived" ? "Unarchive" : "Archive"}
-            title={page?.status === "archived" ? "Unarchive" : "Archive"}
+            onClick={saveNow}
+            disabled={!canSave}
+            aria-label="Save now (Ctrl+S)"
+            title="Save now (Ctrl+S)"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Archive className="h-4 w-4" />
+            <Save className="h-4 w-4" />
+            <span className="hidden lg:inline">Save</span>
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -817,6 +821,18 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onSelect={() => void toggleFavorite(uid, pageId)}>
+                <Heart className={cn("h-4 w-4", page?.isFavorite && "fill-current text-yellow-500")} />
+                {page?.isFavorite ? "Remove from favorites" : "Add to favorites"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void toggleArchive(uid, pageId)}>
+                <Archive className="h-4 w-4" />
+                {page?.status === "archived" ? "Unarchive" : "Archive"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAppearanceOpen(true)}>
+                <Palette className="h-4 w-4" /> Appearance…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
                   setTemplateName(title);
@@ -893,6 +909,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             )}
             {storedInDrive ? "Stored encrypted · Drive" : "Stored encrypted"}
           </span>
+          <WordCount editor={editor} />
           <span className={cn("inline-flex items-center gap-1", status === "conflict" && "text-destructive")}>
             {status === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {status === "saved" && <Check className="h-3.5 w-3.5 text-green-600" />}
@@ -953,14 +970,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
 
-      <EditorToolbar
-        editor={editor}
-        status={status}
-        canSave={status === "dirty" || status === "offline" || status === "error"}
-        onSaveNow={saveNow}
-        onToggleReading={() => applyReading(true)}
-        readingDisabled={loadState.kind !== "ready"}
-      />
+      <EditorToolbar editor={editor} />
 
       {!reading && painterInfo.armed && (
         <div
@@ -1017,6 +1027,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         remember={remember}
         onRememberChange={setRemember}
       />
+
+      <NoteAppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
 
       <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
         <DialogContent className="max-w-sm">
