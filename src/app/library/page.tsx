@@ -16,6 +16,7 @@ import { getAllUserVideoStates } from "@/lib/firestore/userVideoState";
 import { personalVideoToVideoWithState } from "@/lib/personalVideoAdapter";
 import { applySort } from "@/lib/filterSort";
 import { useThumbnailHealing } from "@/hooks/useThumbnailHealing";
+import { useIncrementalList } from "@/hooks/useIncrementalList";
 import type { ShareRecord, SortOption, VideoPlatform, VideoWithState } from "@/types";
 import { VIDEO_PLATFORMS } from "@/types";
 
@@ -74,23 +75,30 @@ function LibraryContent() {
 
   // Facebook thumbnail URLs are signed and expire. Refresh the ones that have
   // (or are about to) so tiles don't go blank — see lib/thumbnailHealing.ts.
-  useThumbnailHealing(user, videos, (videoUrl, thumbnailUrl) => {
-    setVideos((current) => current.map((v) => (v.videoUrl === videoUrl ? { ...v, thumbnailUrl } : v)));
-  });
-
   const categories = Array.from(new Set(videos.map((video) => video.categoryId).filter(Boolean))) as string[];
   const tags = Array.from(new Set(videos.flatMap((video) => video.tagIds || [])));
+  const deferredQuery = React.useDeferredValue(query);
   const filtered = React.useMemo(() => applySort(videos.filter((video) => {
     if (!sources[video.source || "shared"]) return false;
     if (platform !== "all" && (video.platform || "generic") !== platform) return false;
     if (categoryId !== "all" && video.categoryId !== categoryId) return false;
     if (tagId !== "all" && !(video.tagIds || []).includes(tagId)) return false;
-    if (query.trim()) {
-      const needle = query.trim().toLowerCase();
+    if (deferredQuery.trim()) {
+      const needle = deferredQuery.trim().toLowerCase();
       if (!`${video.title} ${video.creatorName || ""} ${video.playlistTitle || ""}`.toLowerCase().includes(needle)) return false;
     }
     return true;
-  }), sort), [videos, sources, platform, categoryId, tagId, query, sort]);
+  }), sort), [videos, sources, platform, categoryId, tagId, deferredQuery, sort]);
+
+  const { visible, hasMore, loadMore, sentinelRef } = useIncrementalList(filtered, {
+    resetKey: JSON.stringify([deferredQuery, sort, platform, categoryId, tagId, sources]),
+  });
+
+  // Facebook thumbnail URLs are signed and expire. Refresh only the ones on screen
+  // (see lib/thumbnailHealing.ts).
+  useThumbnailHealing(user, visible, (videoUrl, thumbnailUrl) => {
+    setVideos((current) => current.map((v) => (v.videoUrl === videoUrl ? { ...v, thumbnailUrl } : v)));
+  });
 
   return (
     <AppShell>
@@ -109,7 +117,12 @@ function LibraryContent() {
             <Button variant="ghost" size="sm" onClick={() => { setQuery(""); setPlatform("all"); setCategoryId("all"); setTagId("all"); setSources({ personal: true, shared: true }); }}>Clear</Button>
           </div>
         </div>
-        <VideoGrid videos={filtered} loading={loading} emptyTitle="Nothing matches your library" emptyHint="Try changing your search or filters." />
+        <VideoGrid videos={visible} loading={loading} emptyTitle="Nothing matches your library" emptyHint="Try changing your search or filters." />
+        {!loading && hasMore && (
+          <div ref={sentinelRef} className="flex justify-center py-4">
+            <Button variant="outline" size="sm" onClick={loadMore}>Show more ({filtered.length - visible.length} left)</Button>
+          </div>
+        )}
       </div>
     </AppShell>
   );

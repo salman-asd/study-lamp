@@ -27,8 +27,10 @@ export function SummaryPane({
   onBlur,
   placeholder,
   className,
-  emptyHint = "No summary yet. Write one above, or generate a starter draft.",
+  emptyHint = "No summary yet. Write one, or generate a starter draft.",
   noun = "summary",
+  defaultMode = "write",
+  readOnly = false,
 }: {
   value: string;
   onChange: (html: string) => void;
@@ -38,16 +40,20 @@ export function SummaryPane({
   emptyHint?: string;
   /** What this pane edits ("summary", "note"); used in labels only. */
   noun?: string;
+  /** Which view opens first. */
+  defaultMode?: "write" | "preview";
+  /** Preview only, with no Write button (someone else's content). */
+  readOnly?: boolean;
 }) {
-  const [mode, setMode] = React.useState<"write" | "preview">("write");
+  const [mode, setMode] = React.useState<"write" | "preview">(defaultMode);
 
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">
-          {mode === "write" ? `Editing ${noun}` : "Preview — how this looks when read"}
+          {mode === "write" && !readOnly ? `Editing ${noun}` : "Preview"}
         </p>
-        <div className="flex gap-1" role="group" aria-label={`${noun} mode`}>
+        {!readOnly && <div className="flex gap-1" role="group" aria-label={`${noun} mode`}>
           <ModeButton
             active={mode === "write"}
             onClick={() => setMode("write")}
@@ -60,10 +66,10 @@ export function SummaryPane({
             icon={Eye}
             label="Preview"
           />
-        </div>
+        </div>}
       </div>
 
-      {mode === "write" ? (
+      {mode === "write" && !readOnly ? (
         <RichTextEditor
           value={value}
           onChange={onChange}
@@ -71,10 +77,17 @@ export function SummaryPane({
           placeholder={placeholder}
         />
       ) : (
-        <div className="min-h-[160px] rounded-md border-input bg-background px-3 py-2">
+        <div className="min-h-[160px] py-2">
           <RichTextContent
             value={value}
-            emptyFallback={<p className="text-sm text-muted-foreground">{emptyHint}</p>}
+            emptyFallback={
+              <div className="space-y-2 rounded-lg border border-dashed border-border p-6 text-center">
+                <p className="text-sm text-muted-foreground">{emptyHint}</p>
+                {!readOnly && (
+                  <ModeButton active onClick={() => setMode("write")} icon={PencilLine} label={`Write ${noun}`} />
+                )}
+              </div>
+            }
           />
         </div>
       )}

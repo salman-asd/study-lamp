@@ -10,7 +10,9 @@ import { useShortcutHandler } from "@/components/shortcuts/ShortcutsProvider";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
 import { VideoActionsBar } from "@/components/video/VideoActionsBar";
 import { PlaylistSidebar } from "@/components/video/PlaylistSidebar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WatchLayout } from "@/components/video/WatchLayout";
+import { CollapsibleTitle } from "@/components/video/CollapsibleTitle";
+import { useWatchLink } from "@/hooks/useWatchLink";
 import { SummaryPane } from "@/components/video/SummaryPane";
 import { AiLanguagePicker } from "@/components/ai/AiLanguagePicker";
 import { useAiLanguage } from "@/hooks/useAiLanguage";
@@ -19,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, CheckCircle2, Lock, PanelRightClose, PanelRightOpen, Sparkles, Trash2 } from "lucide-react";
+import { Lock, Sparkles, Trash2 } from "lucide-react";
 import {
   getPersonalPlaylist, getPersonalVideo, listPersonalVideos, savePersonalVideoProgress, setPersonalVideoPriority,
   setPersonalVideoWatched, togglePersonalVideoFavorite, togglePersonalVideoWatchLater,
@@ -34,10 +36,9 @@ import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { formatDuration } from "@/lib/utils";
 import { toSummaryHtml } from "@/lib/summaryHtml";
 import { calculateProgress, shouldPersistProgress } from "@/lib/watchProgress";
-import { getExternalWatchAction } from "@/lib/video-platforms";
 import type { PersonalVideo, PriorityLevel, QuizQuestion } from "@/types";
 import { toast } from "sonner";
-import { getBackToPlaylistHref, shouldShowPlaylistSidebarOnRight, shouldUsePlaylistSidebar } from "@/lib/watchPage";
+import { getBackToPlaylistHref } from "@/lib/watchPage";
 import { trackLearningEvent } from "@/lib/analytics";
 
 // Personal videos reuse the notes/summaries collections but namespace the
@@ -87,17 +88,9 @@ function PersonalVideoContent() {
   const [bookmarkTime, setBookmarkTime] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [playlistVisible, setPlaylistVisible] = React.useState(true);
-  const [viewportWidth, setViewportWidth] = React.useState<number>(0);
   const lastProgressSaveRef = React.useRef(0);
   const previousProgressRef = React.useRef(0);
   const transcriptInputRef = React.useRef<HTMLTextAreaElement>(null);
-
-  React.useEffect(() => {
-    const updateWidth = () => setViewportWidth(window.innerWidth);
-    updateWidth();
-    window.addEventListener("resize", updateWidth);
-    return () => window.removeEventListener("resize", updateWidth);
-  }, []);
 
   React.useEffect(() => {
     const saved = window.localStorage.getItem("videoPlaylistVisible");
@@ -111,7 +104,8 @@ function PersonalVideoContent() {
   React.useEffect(() => {
     previousProgressRef.current = 0;
     lastProgressSaveRef.current = Date.now();
-    setActiveTab("summary");
+    // Stay on the Playlist tab when the next video was picked from it.
+    setActiveTab((tab) => (tab === "playlist" ? tab : "summary"));
     setTranscriptPrompt(null);
   }, [videoId]);
 
@@ -158,14 +152,14 @@ function PersonalVideoContent() {
     }
   }
 
-  const debouncedSaveSummary = useDebouncedCallback((val: string) => {
-    if (ownerId) saveSummary(ownerId, noteKey(videoId), val);
+  const debouncedSaveSummary = useDebouncedCallback((id: string, val: string) => {
+    if (ownerId) saveSummary(ownerId, noteKey(id), val);
   }, 900);
 
   const handleSummaryChange = React.useCallback((nextHtml: string) => {
     setSummary(nextHtml);
-    debouncedSaveSummary(nextHtml);
-  }, [debouncedSaveSummary]);
+    debouncedSaveSummary(videoId, nextHtml);
+  }, [debouncedSaveSummary, videoId]);
 
   async function handleSaveNote() {
     if (!ownerId) return;
@@ -307,9 +301,7 @@ function PersonalVideoContent() {
   useShortcutHandler("video.next", next ? () => router.push(`/playlists/${playlistId}/${next.id}${suffix}`) : null);
   useShortcutHandler("video.prev", prev ? () => router.push(`/playlists/${playlistId}/${prev.id}${suffix}`) : null);
   const backToPlaylistHref = getBackToPlaylistHref(playlistId, ownerId || null);
-  const showPlaylistSidebar = playlistVisible;
-  const sidebarOnRight = shouldShowPlaylistSidebarOnRight(viewportWidth || 1440);
-  const externalWatchAction = React.useMemo(() => getExternalWatchAction(video?.videoUrl || ""), [video?.videoUrl]);
+  const watch = useWatchLink(video?.videoUrl || "", video?.youtubeVideoId, video?.status === "completed" ? 0 : video?.currentPositionSeconds || 0);
 
   async function handleProgress(cur: number, dur: number, force = false) {
     if (!ownerId || !video) return;
@@ -398,106 +390,73 @@ function PersonalVideoContent() {
     );
   }
 
+  // The list was loaded once; show the current video's live progress in it.
+  const playlistItems = playlistVideos.map((item) => (item.id === video.id ? video : item));
+
+  const playlist = playlistVideos.length > 0 ? (
+    <PlaylistSidebar
+      videos={playlistItems}
+      currentVideoId={video.id}
+      playlistId={playlistId}
+      ownerId={ownerId}
+      title={playlistTitle}
+    />
+  ) : null;
+
   return (
     <AppShell>
-      <div className="mx-auto max-w-7xl space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button asChild variant="outline" size="sm" className="gap-2">
-            <Link href={backToPlaylistHref} className="inline-flex items-center gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Playlist
-            </Link>
-          </Button>
-
-          {playlistVideos.length > 0 && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={() => setPlaylistVisible((v) => !v)}>
-              {playlistVisible ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-              {playlistVisible ? "Hide playlist" : "Show playlist"}
-            </Button>
-          )}
-        </div>
-
-        <div className={showPlaylistSidebar && sidebarOnRight ? "grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" : "space-y-5"}>
-          <div className="space-y-5">
-            <div className="mx-auto w-full max-w-5xl" data-tour="w-player">
-              <VideoPlayer
-                youtubeVideoId={video.youtubeVideoId}
-                videoUrl={video.videoUrl}
-                platform={video.platform}
-                driveFileId={video.driveFileId}
-                driveConnectionId={video.driveConnectionId}
-                startSeconds={video.status === "completed" ? 0 : video.currentPositionSeconds || 0}
-                autoPlay={autoPlayRequested}
-                className={sidebarOnRight ? "max-h-[72vh]" : undefined}
-                onProgress={handleProgress}
-                onPause={handleProgress}
-                onEnded={handleEnded}
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-accent" />
-                <h1 className="font-display text-xl font-semibold">{video.title}</h1>
-              </div>
-              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <span>{formatDuration(video.durationSeconds)}</span>
-                {video.status === "completed" && (
-                  <span className="inline-flex items-center gap-1 text-emerald-600">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Watched
-                  </span>
-                )}
-                {video.status !== "completed" && video.watchedPercentage > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-amber-500">
-                    <span className="h-1.5 w-10 overflow-hidden rounded-full bg-yellow-200">
-                      <span className="block h-full rounded-full bg-yellow-500" style={{ width: `${Math.min(100, video.watchedPercentage)}%` }} />
-                    </span>
-                    {video.watchedPercentage}%
-                  </span>
-                )}
-                <span>· Personal video{isViewingOther ? " (viewing as admin)" : ""}</span>
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={externalWatchAction.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-              >
-                {externalWatchAction.label}
-              </a>
-              <div data-tour="w-actions">
-              <VideoActionsBar
-                isFavorite={video.isFavorite}
-                isWatchLater={video.isWatchLater}
-                priority={video.priority}
-                isCompleted={video.status === "completed"}
-                hasPrevious={!!prev}
-                hasNext={!!next}
-                onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}${suffix}`)}
-                onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}${suffix}`)}
-                onToggleFavorite={handleToggleFavorite}
-                onToggleWatchLater={handleToggleWatchLater}
-                onSetPriority={handleSetPriority}
-                onToggleWatched={handleToggleWatched}
-              />
-              </div>
-            </div>
-
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList data-tour="w-tabs">
-                <TabsTrigger value="summary">Summary</TabsTrigger>
-                {!isViewingOther && (!video?.youtubeVideoId || transcriptPrompt !== null) && (
-                  <TabsTrigger value="transcript">Transcript</TabsTrigger>
-                )}
-                <TabsTrigger value="notes">Notes</TabsTrigger>
-                <TabsTrigger value="quiz">Quiz</TabsTrigger>
-                <TabsTrigger value="bookmarks">Bookmarks</TabsTrigger>
-              </TabsList>
-              <TabsContent value="summary">
+      <WatchLayout
+        backHref={backToPlaylistHref}
+        stickyPlayer={!!video.youtubeVideoId || video.platform === "google_drive"}
+        player={
+          <VideoPlayer
+            youtubeVideoId={video.youtubeVideoId}
+            videoUrl={video.videoUrl}
+            platform={video.platform}
+            driveFileId={video.driveFileId}
+            driveConnectionId={video.driveConnectionId}
+            startSeconds={video.status === "completed" ? 0 : video.currentPositionSeconds || 0}
+            autoPlay={autoPlayRequested}
+            className="max-md:rounded-none xl:max-h-[72vh]"
+            onProgress={handleProgress}
+            onPause={handleProgress}
+            onEnded={handleEnded}
+          />
+        }
+        title={<CollapsibleTitle key={video.id} title={video.title} icon={<Lock className="mt-1.5 h-4 w-4 shrink-0 text-accent" />} />}
+        durationSeconds={video.durationSeconds}
+        percent={video.watchedPercentage || 0}
+        completed={video.status === "completed"}
+        metaNote={isViewingOther ? "Personal video (viewing as admin)" : "Personal video"}
+        actions={
+          <VideoActionsBar
+            isFavorite={video.isFavorite}
+            isWatchLater={video.isWatchLater}
+            priority={video.priority}
+            isCompleted={video.status === "completed"}
+            hasPrevious={!!prev}
+            hasNext={!!next}
+            watch={watch}
+            onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}${suffix}`)}
+            onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}${suffix}`)}
+            onToggleFavorite={handleToggleFavorite}
+            onToggleWatchLater={handleToggleWatchLater}
+            onSetPriority={handleSetPriority}
+            onToggleWatched={handleToggleWatched}
+          />
+        }
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        playlist={playlist}
+        playlistLabel={`${index + 1}/${playlistVideos.length}`}
+        playlistVisible={playlistVisible}
+        onTogglePlaylist={() => setPlaylistVisible((value) => !value)}
+        tabs={[
+          {
+            value: "summary",
+            label: "Summary",
+            content: (
+              <>
                 {!isViewingOther && (
                   <div className="mb-2 flex items-center justify-between gap-3">
                     <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || generatingSummary} />
@@ -516,6 +475,8 @@ function PersonalVideoContent() {
                   </div>
                 )}
                 <SummaryPane
+                  key={videoId}
+                  defaultMode="preview" readOnly={isViewingOther}
                   value={summary}
                   onChange={handleSummaryChange}
                   placeholder="Write your own summary…"
@@ -526,10 +487,16 @@ function PersonalVideoContent() {
                     key points, and topics.
                   </p>
                 )}
-              </TabsContent>
-
-              {!isViewingOther && (!video?.youtubeVideoId || transcriptPrompt !== null) && (
-                <TabsContent value="transcript" className="space-y-3">
+              </>
+            ),
+          },
+          ...(!isViewingOther && (!video?.youtubeVideoId || transcriptPrompt !== null)
+            ? [{
+                value: "transcript",
+                label: "Transcript",
+                className: "space-y-3",
+                content: (
+                  <>
                   {transcriptPrompt !== null && (
                     <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
                       {transcriptPrompt}
@@ -542,12 +509,19 @@ function PersonalVideoContent() {
                     saving={transcriptSaving}
                     textareaRef={transcriptInputRef}
                   />
-                </TabsContent>
-              )}
-
-              <TabsContent value="notes">
+                  </>
+                ),
+              }]
+            : []),
+          {
+            value: "notes",
+            label: "Notes",
+            content: (
+              <>
                 <div className="space-y-3">
                   <SummaryPane
+                      key={videoId}
+                      defaultMode="preview"
                     noun="note"
                     value={note}
                     onChange={setNote}
@@ -564,9 +538,15 @@ function PersonalVideoContent() {
                   </div>
                   <p className="text-xs text-muted-foreground">Private to this user. Hidden from any shared or public playlist/video views.</p>
                 </div>
-              </TabsContent>
-
-              <TabsContent value="quiz" className="space-y-4">
+              </>
+            ),
+          },
+          {
+            value: "quiz",
+            label: "Quiz",
+            className: "space-y-4",
+            content: (
+              <>
                 <div className="flex items-center justify-between gap-3">
                   {!isViewingOther && <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || quizLoading} />}
                   <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady || isViewingOther} loading={quizLoading} loadingText="Generating…">
@@ -632,9 +612,15 @@ function PersonalVideoContent() {
                     ) : null}
                   </div>
                 )}
-              </TabsContent>
-
-              <TabsContent value="bookmarks" className="space-y-3">
+              </>
+            ),
+          },
+          {
+            value: "bookmarks",
+            label: "Bookmarks",
+            className: "space-y-3",
+            content: (
+              <>
                 <div className="flex gap-2">
                   <Input value={bookmarkTime} onChange={(e) => setBookmarkTime(e.target.value)} placeholder="mm:ss (optional)" className="w-32" />
                   <Input value={bookmarkLabel} onChange={(e) => setBookmarkLabel(e.target.value)} placeholder="What's here?" className="flex-1" />
@@ -658,22 +644,11 @@ function PersonalVideoContent() {
                     </div>
                   ))}
                 </div>
-              </TabsContent>
-            </Tabs>
-          </div>
-
-          {showPlaylistSidebar && (
-            <PlaylistSidebar
-              videos={playlistVideos}
-              currentVideoId={video.id}
-              playlistId={playlistId}
-              ownerId={ownerId}
-              title={playlistTitle}
-              className={sidebarOnRight ? "xl:sticky xl:top-4" : "w-full"}
-            />
-          )}
-        </div>
-      </div>
+              </>
+            ),
+          },
+        ]}
+      />
     </AppShell>
   );
 }

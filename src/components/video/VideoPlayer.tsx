@@ -554,7 +554,7 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
              intrinsic height instead of forcing a landscape 16:9 box. */}
           <iframe
             src={embedUrl}
-            className="block w-full border-0"
+            className="block aspect-video w-full border-0"
             allow="autoplay; encrypted-media; picture-in-picture; web-share"
             allowFullScreen
             title={videoUrl}

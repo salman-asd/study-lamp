@@ -32,6 +32,12 @@ export function useThumbnailHealing(
   const inFlight = React.useRef<Set<string>>(new Set());
   const onHealedRef = React.useRef(onHealed);
   onHealedRef.current = onHealed;
+  // Not a per-effect flag: the list grows while scrolling, and that must not drop results in flight.
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   React.useEffect(() => {
     if (!user || videos.length === 0) return;
@@ -42,12 +48,11 @@ export function useThumbnailHealing(
     if (targets.length === 0) return;
     targets.forEach((url) => inFlight.current.add(url));
 
-    let cancelled = false;
     void (async () => {
       const idToken = await user.getIdToken();
       const results = await requestFreshThumbnails(idToken, targets);
       targets.forEach((url) => markAttempted(url));
-      if (cancelled) return;
+      if (!mounted.current) return;
 
       for (const [videoUrl, fresh] of Object.entries(results)) {
         if (!fresh) continue;
@@ -58,9 +63,5 @@ export function useThumbnailHealing(
         );
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [user, videos]);
 }
