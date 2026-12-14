@@ -6,6 +6,7 @@
 import { Extension } from "@tiptap/core";
 import { Table, TableRow } from "@tiptap/extension-table";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { columnResizing, columnResizingPluginKey } from "@tiptap/pm/tables";
 import { sanitizeNoteColor } from "./noteColors";
 import { clampBorderWidth, clampRowHeight } from "./tableSize";
@@ -102,6 +103,32 @@ export const NoteTableRow = TableRow.extend({
   },
 });
 
+/**
+ * Store `height` (px) as the `rowHeight` attribute of the table row that
+ * contains the DOM element `row`. One transaction = one undo step.
+ */
+export function commitRowHeight(view: EditorView, row: HTMLTableRowElement, height: number): boolean {
+  try {
+    const innerPos = view.posAtDOM(row, 0);
+    const $pos = view.state.doc.resolve(innerPos);
+    for (let d = $pos.depth; d > 0; d -= 1) {
+      const node = $pos.node(d);
+      if (node.type.name === "tableRow") {
+        view.dispatch(
+          view.state.tr.setNodeMarkup($pos.before(d), undefined, {
+            ...node.attrs,
+            rowHeight: clampRowHeight(height),
+          })
+        );
+        return true;
+      }
+    }
+  } catch {
+    // The row may have been detached while dragging.
+  }
+  return false;
+}
+
 const ROW_RESIZE_KEY = new PluginKey("noteRowResize");
 const ROW_HIT_MARGIN = 4;
 const COL_PRIORITY_MARGIN = 6;
@@ -165,7 +192,7 @@ export const RowResize = Extension.create({
               const tableRect = tableEl?.getBoundingClientRect();
               const startY = event.clientY;
               const startHeight = row.getBoundingClientRect().height;
-              const initialInlineHeight = row.style.height;
+              const startBottom = row.getBoundingClientRect().bottom;
               let currentHeight = clampRowHeight(startHeight);
 
               const guide = document.createElement("div");
@@ -190,13 +217,13 @@ export const RowResize = Extension.create({
               };
 
               const onMove = (moveEvent: PointerEvent) => {
+                // Preview with the guide line only. Writing to the row's DOM here would
+                // make ProseMirror redraw the table and replace the row element.
                 currentHeight = clampRowHeight(startHeight + (moveEvent.clientY - startY));
-                row.style.height = `${currentHeight}px`;
-                guide.style.top = `${row.getBoundingClientRect().bottom}px`;
+                guide.style.top = `${startBottom + (currentHeight - startHeight)}px`;
               };
 
               const onCancel = () => {
-                row.style.height = initialInlineHeight;
                 cleanup();
               };
 
@@ -209,25 +236,7 @@ export const RowResize = Extension.create({
 
               const onUp = () => {
                 cleanup();
-                try {
-                  const innerPos = view.posAtDOM(row, 0);
-                  const $pos = view.state.doc.resolve(innerPos);
-                  for (let d = $pos.depth; d > 0; d -= 1) {
-                    const node = $pos.node(d);
-                    if (node.type.name === "tableRow") {
-                      const rowPos = $pos.before(d);
-                      view.dispatch(
-                        view.state.tr.setNodeMarkup(rowPos, undefined, {
-                          ...node.attrs,
-                          rowHeight: currentHeight,
-                        })
-                      );
-                      break;
-                    }
-                  }
-                } catch {
-                  row.style.height = initialInlineHeight;
-                }
+                if (Math.abs(currentHeight - startHeight) >= 1) commitRowHeight(view, row, currentHeight);
               };
 
               window.addEventListener("pointermove", onMove);

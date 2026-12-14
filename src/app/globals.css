@@ -222,9 +222,20 @@ body {
 .font-display { font-family: var(--font-study-display); }
 .font-mono { font-family: var(--font-study-mono); }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
+/* Thin scrollbars that fade in while the pointer is anywhere over the scroll area
+   and fade out when it leaves. ScrollbarHover sets data-sb-hover and animates
+   --sb-a (0..1) in JS, because browsers do not run CSS transitions on scrollbar
+   parts. Chromium / Safari: custom 6px bar. Firefox: native thin bar. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { @apply bg-border rounded-full; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 9999px; }
+[data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--border) / var(--sb-a, 0)); }
+
+@supports (-moz-appearance: none) {
+  * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  [data-sb-hover] { scrollbar-color: hsl(var(--border) / var(--sb-a, 0)) transparent; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -28,6 +28,7 @@ import { EditorToolbar } from "./EditorToolbar";
 import { BlockToolbar } from "./BlockToolbar";
 import { InsertPlusButton } from "./InsertPlusButton";
 import { TableAddHandles } from "./TableAddHandles";
+import { TableRowResizeHandle } from "./TableRowResizeHandle";
 import { ReadingBar } from "./ReadingBar";
 import { OutlineRail } from "./OutlineRail";
 import { NoteStatusBar, WordCount } from "./NoteStatusBar";
@@ -1007,6 +1008,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       {!reading && <BlockToolbar editor={editor} />}
       {!reading && <InsertPlusButton editor={editor} />}
       {!reading && <TableAddHandles editor={editor} />}
+      {!reading && <TableRowResizeHandle editor={editor} />}
       {!reading && <NoteStatusBar editor={editor} status={status} />}
       {!reading && <SelectionToolbar editor={editor} />}
 

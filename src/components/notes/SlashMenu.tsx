@@ -8,15 +8,28 @@ import {
   type SlashCommandDef,
 } from "@/lib/notes/slashCommands";
 
+type Anchor = { left: number; top: number; bottom: number };
+
 interface MenuState {
   menu: HTMLDivElement | null;
   items: SlashCommandDef[];
   selected: number;
   command: (item: SlashCommandDef) => void;
-  position: (rect: DOMRect | null) => void;
+  getAnchor: () => Anchor | null;
+  /** Set by Escape: keep the menu closed until the suggestion really exits. */
+  dismissed: boolean;
 }
 
-/** Slash menu as a real Tiptap extension (Suggestion returns a ProseMirror plugin). */
+type EditorLike = Parameters<SlashCommandDef["run"]>[0];
+
+/**
+ * Slash menu as a real Tiptap extension (Suggestion returns a ProseMirror plugin).
+ *
+ * Newer @tiptap/suggestion versions call `onStart` BEFORE the items are loaded
+ * (items = []) and deliver the real list through `onUpdate`. The menu element is
+ * therefore created lazily whenever there is something to show, never in onStart
+ * alone, and an empty list only hides it (it never throws the state away).
+ */
 export const SlashCommand = Extension.create({
   name: "slashCommand",
   addProseMirrorPlugins() {
@@ -26,7 +39,26 @@ export const SlashCommand = Extension.create({
       items: [],
       selected: 0,
       command: () => {},
-      position: () => {},
+      getAnchor: () => null,
+      dismissed: false,
+    };
+
+    const sync = (props: SuggestionProps<SlashCommandDef>) => {
+      state.items = props.items;
+      state.selected = 0;
+      state.command = (item) => props.command(item);
+      state.getAnchor = () => {
+        const rect = props.clientRect?.();
+        if (rect) return { left: rect.left, top: rect.top, bottom: rect.bottom };
+        // The decoration node may not exist yet: fall back to the caret position.
+        try {
+          const coords = editor.view.coordsAtPos(props.range.to);
+          return { left: coords.left, top: coords.top, bottom: coords.bottom };
+        } catch {
+          return null;
+        }
+      };
+      refresh(state, editor);
     };
 
     return [
@@ -49,59 +81,19 @@ export const SlashCommand = Extension.create({
         },
         render: () => ({
           onStart: (props: SuggestionProps<SlashCommandDef>) => {
-            state.items = props.items;
-            state.selected = 0;
-            state.command = (item) => props.command(item);
-            state.menu = document.createElement("div");
-            state.menu.id = "note-slash-menu";
-            state.menu.className =
-              "fixed z-50 max-h-80 min-w-[260px] max-w-[calc(100vw-8px)] overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 shadow-lg";
-            state.menu.setAttribute("role", "listbox");
-            state.menu.setAttribute("aria-label", "Insert block");
-            state.menu.setAttribute("aria-activedescendant", "note-slash-option-0");
-            state.position = (rect) => {
-              if (!state.menu || !rect) return;
-              // Use the *visible* viewport so the menu is not hidden behind a phone keyboard.
-              const viewport = window.visualViewport;
-              const viewTop = viewport?.offsetTop ?? 0;
-              const viewLeft = viewport?.offsetLeft ?? 0;
-              const viewHeight = viewport?.height ?? window.innerHeight;
-              const viewWidth = viewport?.width ?? window.innerWidth;
-              const gap = 4;
-              const margin = 8;
-              const estimatedHeight = Math.min(320, state.items.length * 46 + 8);
-              const roomBelow = viewTop + viewHeight - rect.bottom - gap - margin;
-              const roomAbove = rect.top - viewTop - gap - margin;
-              const flipUp = roomBelow < Math.min(estimatedHeight, 200) && roomAbove > roomBelow;
-              state.menu.style.maxHeight = `${Math.min(320, Math.max(120, flipUp ? roomAbove : roomBelow))}px`;
-              const width = state.menu.offsetWidth || Math.min(280, viewWidth - 2 * gap);
-              const maxLeft = viewLeft + viewWidth - width - gap;
-              state.menu.style.left = `${Math.max(viewLeft + gap, Math.min(rect.left, maxLeft))}px`;
-              if (flipUp) {
-                state.menu.style.top = "auto";
-                state.menu.style.bottom = `${window.innerHeight - rect.top + gap}px`;
-              } else {
-                state.menu.style.bottom = "auto";
-                state.menu.style.top = `${rect.bottom + gap}px`;
-              }
-            };
-            state.position(props.clientRect?.() ?? null);
-            document.body.appendChild(state.menu);
-            paintMenu(state, editor);
+            state.dismissed = false;
+            sync(props);
           },
           onUpdate: (props: SuggestionProps<SlashCommandDef>) => {
-            state.items = props.items;
-            state.selected = 0;
-            state.command = (item) => props.command(item);
-            state.position(props.clientRect?.() ?? null);
-            paintMenu(state, editor);
+            sync(props);
           },
           onKeyDown: ({ event }) => {
             if (event.key === "Escape") {
-              state.menu?.remove();
-              state.menu = null;
+              state.dismissed = true;
+              removeMenu(state);
               return true;
             }
+            if (!state.menu) return false;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               if (state.items.length === 0) return false;
               state.selected =
@@ -110,21 +102,21 @@ export const SlashCommand = Extension.create({
               paintMenu(state, editor);
               return true;
             }
-            if (event.key === "Enter") {
+            if (event.key === "Enter" || event.key === "Tab") {
               const item = state.items[state.selected];
               if (item) {
                 if (item.canRun && !item.canRun(editor)) return true;
                 state.command(item);
-                state.menu?.remove();
-                state.menu = null;
+                removeMenu(state);
                 return true;
               }
             }
             return false;
           },
           onExit: () => {
-            state.menu?.remove();
-            state.menu = null;
+            state.dismissed = false;
+            state.items = [];
+            removeMenu(state);
           },
         }),
       }),
@@ -132,15 +124,65 @@ export const SlashCommand = Extension.create({
   },
 });
 
-function paintMenu(state: MenuState, editor: Parameters<SlashCommandDef["run"]>[0]) {
-  if (!state.menu) return;
-  state.menu.innerHTML = "";
-  if (state.items.length === 0) {
-    state.menu.remove();
-    state.menu = null;
+function removeMenu(state: MenuState) {
+  state.menu?.remove();
+  state.menu = null;
+}
+
+/** Create / update / hide the menu to match the current items. */
+function refresh(state: MenuState, editor: EditorLike) {
+  if (state.dismissed || state.items.length === 0) {
+    removeMenu(state);
     return;
   }
-  state.menu.setAttribute("aria-activedescendant", `note-slash-option-${state.selected}`);
+  if (!state.menu) {
+    const menu = document.createElement("div");
+    menu.id = "note-slash-menu";
+    menu.className =
+      "note-slash-menu fixed z-50 max-h-80 min-w-[260px] max-w-[calc(100vw-8px)] overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 shadow-lg";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Insert block");
+    document.body.appendChild(menu);
+    state.menu = menu;
+  }
+  paintMenu(state, editor);
+  positionMenu(state);
+}
+
+function positionMenu(state: MenuState) {
+  const menu = state.menu;
+  const anchor = state.getAnchor();
+  if (!menu || !anchor) return;
+  // Use the *visible* viewport so the menu is not hidden behind a phone keyboard.
+  const viewport = window.visualViewport;
+  const viewTop = viewport?.offsetTop ?? 0;
+  const viewLeft = viewport?.offsetLeft ?? 0;
+  const viewHeight = viewport?.height ?? window.innerHeight;
+  const viewWidth = viewport?.width ?? window.innerWidth;
+  const gap = 4;
+  const margin = 8;
+  const estimatedHeight = Math.min(320, state.items.length * 46 + 8);
+  const roomBelow = viewTop + viewHeight - anchor.bottom - gap - margin;
+  const roomAbove = anchor.top - viewTop - gap - margin;
+  const flipUp = roomBelow < Math.min(estimatedHeight, 200) && roomAbove > roomBelow;
+  menu.style.maxHeight = `${Math.min(320, Math.max(120, flipUp ? roomAbove : roomBelow))}px`;
+  const width = menu.offsetWidth || Math.min(280, viewWidth - 2 * gap);
+  const maxLeft = viewLeft + viewWidth - width - gap;
+  menu.style.left = `${Math.max(viewLeft + gap, Math.min(anchor.left, maxLeft))}px`;
+  if (flipUp) {
+    menu.style.top = "auto";
+    menu.style.bottom = `${window.innerHeight - anchor.top + gap}px`;
+  } else {
+    menu.style.bottom = "auto";
+    menu.style.top = `${anchor.bottom + gap}px`;
+  }
+}
+
+function paintMenu(state: MenuState, editor: EditorLike) {
+  const menu = state.menu;
+  if (!menu) return;
+  menu.innerHTML = "";
+  menu.setAttribute("aria-activedescendant", `note-slash-option-${state.selected}`);
 
   let flatIndex = 0;
   for (const group of SLASH_GROUPS) {
@@ -149,7 +191,7 @@ function paintMenu(state: MenuState, editor: Parameters<SlashCommandDef["run"]>[
     const heading = document.createElement("div");
     heading.className = "px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground";
     heading.textContent = group;
-    state.menu.appendChild(heading);
+    menu.appendChild(heading);
 
     for (const item of items) {
       const index = flatIndex++;
@@ -163,9 +205,7 @@ function paintMenu(state: MenuState, editor: Parameters<SlashCommandDef["run"]>[
       button.setAttribute("aria-selected", String(index === state.selected));
       button.className =
         "flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors " +
-        (disabled
-          ? "cursor-not-allowed opacity-50 "
-          : "cursor-pointer ") +
+        (disabled ? "cursor-not-allowed opacity-50 " : "cursor-pointer ") +
         (index === state.selected ? "bg-secondary" : "hover:bg-secondary/60");
 
       const icon = document.createElement("span");
@@ -187,10 +227,10 @@ function paintMenu(state: MenuState, editor: Parameters<SlashCommandDef["run"]>[
         event.preventDefault();
         if (disabled) return;
         state.command(item);
-        state.menu?.remove();
-        state.menu = null;
+        removeMenu(state);
       });
-      state.menu.appendChild(button);
+      menu.appendChild(button);
+      if (index === state.selected) button.scrollIntoView?.({ block: "nearest" });
     }
   }
 }

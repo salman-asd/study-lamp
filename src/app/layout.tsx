@@ -10,6 +10,7 @@ import { TourProvider } from "@/components/tour/TourProvider";
 import { ShortcutsProvider } from "@/components/shortcuts/ShortcutsProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "sonner";
+import { ScrollbarHover } from "@/components/layout/ScrollbarHover";
 
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-study-display", display: "swap" });
 const inter = Inter({ subsets: ["latin"], variable: "--font-study-sans", display: "swap" });
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className={`${fraunces.variable} ${inter.variable} ${notoSansBengali.variable} ${plexMono.variable} font-sans`}
         suppressHydrationWarning
       >
+        <ScrollbarHover />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <TooltipProvider delayDuration={200}>
             <AuthProvider>
