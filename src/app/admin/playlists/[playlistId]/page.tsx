@@ -8,6 +8,7 @@ import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { RequireAdmin } from "@/components/auth/RequireAuth";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -37,6 +38,7 @@ export default function AdminPlaylistEditorPage() {
 }
 
 function AdminPlaylistEditorContent() {
+  const confirm = useConfirm();
   const { playlistId } = useParams<{ playlistId: string }>();
   const searchParams = useSearchParams();
   const studentId = searchParams.get("student");
@@ -109,7 +111,12 @@ function AdminPlaylistEditorContent() {
   }
 
   async function handleRemove(video: Video) {
-    if (!confirm(`Remove "${video.title}" from this playlist?`)) return;
+    if (!(await confirm({
+      title: "Remove video?",
+      description: `Remove "${video.title}" from this playlist?`,
+      confirmLabel: "Remove",
+      tone: "danger",
+    }))) return;
     await removeVideo(playlistId, video.id);
     toast.success("Video removed");
     load();

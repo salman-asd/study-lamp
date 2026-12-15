@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import {
-  GripVertical, CheckCircle2, Circle, Star, Clock, Flag, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown,
+  GripVertical, CheckCircle2, Circle, Star, Clock, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown,
 } from "lucide-react";
+import { PriorityMenuItems } from "@/components/video/PriorityMenu";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -178,10 +179,7 @@ export function PlaylistVideoRow({
             {isWatched ? "Mark unwatched" : "Mark watched"}
           </DropdownMenuItem>
           <DropdownMenuSeparator className="sm:hidden" />
-          <DropdownMenuItem onClick={() => onSetPriority("high")}><Flag className="h-3.5 w-3.5 text-priorityHigh" /> High priority</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onSetPriority("medium")}><Flag className="h-3.5 w-3.5 text-priorityMedium" /> Medium priority</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onSetPriority("low")}><Flag className="h-3.5 w-3.5 text-priorityLow" /> Low priority</DropdownMenuItem>
-          {video.priority && <DropdownMenuItem onClick={() => onSetPriority(null)}>Clear priority</DropdownMenuItem>}
+          <PriorityMenuItems priority={video.priority} onSetPriority={onSetPriority} />
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onMoveUp} disabled={!canMoveUp || isSorting}><ChevronUp className="h-3.5 w-3.5" /> Move up</DropdownMenuItem>
           <DropdownMenuItem onClick={onMoveDown} disabled={!canMoveDown || isSorting}><ChevronDown className="h-3.5 w-3.5" /> Move down</DropdownMenuItem>

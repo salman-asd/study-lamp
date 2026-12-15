@@ -1,12 +1,14 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Star, Clock, Flag, CheckCircle2, SquarePlay } from "lucide-react";
+import { ChevronLeft, ChevronRight, Star, Clock, Flag, CheckCircle2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PriorityMenuItems } from "@/components/video/PriorityMenu";
+import { PlatformIcon } from "@/components/video/PlatformBadge";
 import { cn } from "@/lib/utils";
-import type { PriorityLevel } from "@/types";
+import type { PriorityLevel, VideoPlatform } from "@/types";
 
 // Icon-only and equal-width on phones; icon + text once the bar itself is 36rem (576px) or wider.
 const ITEM = "h-full min-w-0 px-0 @xl:px-2";
@@ -17,7 +19,7 @@ export function VideoActionsBar({
   onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
 }: {
   isFavorite: boolean; isWatchLater: boolean; priority: PriorityLevel; isCompleted: boolean;
-  watch: { href: string; label: string; newTab: boolean };
+  watch: { href: string; label: string; newTab: boolean; platform: VideoPlatform | null };
   onToggleFavorite: () => void; onToggleWatchLater: () => void;
   onSetPriority: (p: PriorityLevel) => void; onToggleWatched: () => void;
 }) {
@@ -43,10 +45,7 @@ export function VideoActionsBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center">
-            <DropdownMenuItem onClick={() => onSetPriority("high")}><Flag className="h-3.5 w-3.5 text-priorityHigh" /> High</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onSetPriority("medium")}><Flag className="h-3.5 w-3.5 text-priorityMedium" /> Medium</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onSetPriority("low")}><Flag className="h-3.5 w-3.5 text-priorityLow" /> Low</DropdownMenuItem>
-            {priority && <DropdownMenuItem onClick={() => onSetPriority(null)}>Clear priority</DropdownMenuItem>}
+            <PriorityMenuItems priority={priority} onSetPriority={onSetPriority} />
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -61,7 +60,7 @@ export function VideoActionsBar({
           title={watch.label}
           className={cn(buttonVariants({ size: "sm" }), ITEM, "@xl:ml-auto")}
         >
-          <SquarePlay /> <span className={TEXT}>{watch.label}</span>
+          <PlatformIcon platform={watch.platform} /> <span className={TEXT}>{watch.label}</span>
         </a>
       </div>
     </div>

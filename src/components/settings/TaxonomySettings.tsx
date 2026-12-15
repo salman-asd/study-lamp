@@ -5,6 +5,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -19,6 +20,7 @@ import { toast } from "sonner";
 
 export function TaxonomySettings({ mode }: { mode: "categories" | "tags" }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [items, setItems] = React.useState<Array<Category | Tag>>([]);
   const [loaded, setLoaded] = React.useState(false);
   const [name, setName] = React.useState("");
@@ -62,7 +64,12 @@ export function TaxonomySettings({ mode }: { mode: "categories" | "tags" }) {
   }
 
   async function removeItem(id: string) {
-    if (!user || !confirm(`Delete this ${noun}? Existing videos may lose this assignment.`)) return;
+    if (!user || !(await confirm({
+      title: `Delete ${noun}?`,
+      description: `Delete this ${noun}? Existing videos may lose this assignment.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     try {
       if (isCategories) await deleteCategory(user.uid, id);
       else await deleteTag(id);

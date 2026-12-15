@@ -7,6 +7,7 @@ import { RequireAdmin } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,7 @@ export default function AdminPlaylistsPage() {
 
 function AdminPlaylistsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [playlists, setPlaylists] = React.useState<Playlist[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -104,7 +106,17 @@ function AdminPlaylistsContent() {
                       <DropdownMenuItem onClick={async () => { await archivePlaylist(p.id, p.visibility !== "archived"); load(); }}>
                         {p.visibility === "archived" ? <><ArchiveRestore className="h-4 w-4" /> Restore</> : <><Archive className="h-4 w-4" /> Archive</>}
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={async () => { if (confirm(`Delete "${p.title}" and all its videos? This can't be undone.`)) { await deletePlaylist(p.id); toast.success("Playlist deleted"); load(); } }}>
+                      <DropdownMenuItem onClick={async () => {
+                        if (!(await confirm({
+                          title: "Delete playlist?",
+                          description: `Delete "${p.title}" and all its videos? This can't be undone.`,
+                          confirmLabel: "Delete",
+                          tone: "danger",
+                        }))) return;
+                        await deletePlaylist(p.id);
+                        toast.success("Playlist deleted");
+                        load();
+                      }}>
                         <Trash2 className="h-4 w-4" /> Delete
                       </DropdownMenuItem>
                     </DropdownMenuContent>

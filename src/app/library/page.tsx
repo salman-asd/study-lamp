@@ -19,6 +19,7 @@ import { useThumbnailHealing } from "@/hooks/useThumbnailHealing";
 import { useIncrementalList } from "@/hooks/useIncrementalList";
 import type { ShareRecord, SortOption, VideoPlatform, VideoWithState } from "@/types";
 import { VIDEO_PLATFORMS } from "@/types";
+import { FilterX } from "lucide-react";
 
 type DiscoverySource = "personal" | "shared";
 const SOURCE_LABELS: Record<DiscoverySource, string> = { personal: "Your Playlists", shared: "Shared to me" };
@@ -114,7 +115,7 @@ function LibraryContent() {
             <Select value={categoryId} onValueChange={setCategoryId}><SelectTrigger className="w-36"><SelectValue placeholder="Category" /></SelectTrigger><SelectContent><SelectItem value="all">All categories</SelectItem>{categories.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
             <Select value={tagId} onValueChange={setTagId}><SelectTrigger className="w-32"><SelectValue placeholder="Tag" /></SelectTrigger><SelectContent><SelectItem value="all">All tags</SelectItem>{tags.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
             {(Object.keys(SOURCE_LABELS) as DiscoverySource[]).map((source) => <label key={source} className="flex items-center gap-1.5 text-sm"><Checkbox checked={sources[source]} onCheckedChange={(checked) => setSources((current) => ({ ...current, [source]: checked === true }))} />{SOURCE_LABELS[source]}</label>)}
-            <Button variant="ghost" size="sm" onClick={() => { setQuery(""); setPlatform("all"); setCategoryId("all"); setTagId("all"); setSources({ personal: true, shared: true }); }}>Clear</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setQuery(""); setPlatform("all"); setCategoryId("all"); setTagId("all"); setSources({ personal: true, shared: true }); }}><FilterX className="h-4 w-4" /> Clear</Button>
           </div>
         </div>
         <VideoGrid videos={visible} loading={loading} emptyTitle="Nothing matches your library" emptyHint="Try changing your search or filters." />

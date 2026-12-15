@@ -8,6 +8,7 @@ import { RequireAdmin } from "@/components/auth/RequireAuth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -42,6 +43,7 @@ export default function AdminUserDetailPage() {
 function AdminUserDetailContent() {
   const { userId } = useParams<{ userId: string }>();
   const { user } = useAuth();
+  const confirm = useConfirm();
   const router = useRouter();
   const [profile, setProfile] = React.useState<UserProfile | null>(null);
   const [quota, setQuota] = React.useState<AiQuota | null>(null);
@@ -136,7 +138,12 @@ function AdminUserDetailContent() {
     if (next === "admin") {
       // Promotion is a real privilege escalation — worth a confirm step,
       // unlike disable/enable which is reversible with no security impact.
-      const confirmed = window.confirm(`Make ${profile.displayName || profile.email} an admin? They'll gain full access to every admin tool.`);
+      const confirmed = await confirm({
+        title: "Make admin?",
+        description: `Make ${profile.displayName || profile.email} an admin? They'll gain full access to every admin tool.`,
+        confirmLabel: "Make admin",
+        tone: "warning",
+      });
       if (!confirmed) return;
     }
     await setUserRole(profile.uid, next);

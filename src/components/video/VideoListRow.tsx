@@ -6,9 +6,10 @@ import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { PriorityMenuItems } from "@/components/video/PriorityMenu";
 import { formatDuration } from "@/lib/utils";
 import { getVideoWatchHref } from "@/lib/videoRoutes";
 import type { VideoWithState } from "@/types";
@@ -50,7 +51,7 @@ export function VideoListRow({
 
       {video.state?.priority && (
         <Badge variant={video.state.priority === "high" ? "priorityHigh" : video.state.priority === "medium" ? "priorityMedium" : "priorityLow"} className="hidden sm:flex">
-          {video.state.priority === "high" ? "🔴" : video.state.priority === "medium" ? "🟡" : "🟢"} {video.state.priority}
+          <Flag className="h-3 w-3 mr-1 fill-current" aria-hidden="true" /> {video.state.priority}
         </Badge>
       )}
 
@@ -82,6 +83,9 @@ export function VideoListRow({
                 </DropdownMenuTrigger>
               </TooltipTrigger>
               <TooltipContent side="top">Set priority</TooltipContent>
+              <DropdownMenuContent align="end">
+                <PriorityMenuItems priority={video.state?.priority} onSetPriority={onSetPriority} />
+              </DropdownMenuContent>
             </DropdownMenu>
           </Tooltip>
         )}

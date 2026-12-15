@@ -530,7 +530,7 @@ function DashboardContent() {
               <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
                 <PlayCircle className="h-4 w-4 text-accent" /> Continue watching
               </h2>
-              <Link href="/continue-learning" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
+              <Link href="/learning?tab=continue" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {continueWatching.map((video) => (

@@ -21,7 +21,7 @@ changing a key there changes it everywhere. Add a test line in `src/lib/shortcut
 | | `C` | Create a playlist |
 | | `/` | Search |
 | | `?` | Show the shortcut list |
-| Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `S` | Home, Playlists, Library, Study Materials, Continue Learning, Watch Later, Favorites, Goals, Roadmap, Settings |
+| Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `S` | Home, Playlists, Library, Study Materials, My Learning (Continue / Watch Later / Favorites tabs), Goals, Roadmap, Settings |
 | Layout | `Ctrl+\` / `⌘+\` | Collapse / expand the sidebar (remembered on this device) |
 
 ## Note (page tree and editor)
@@ -42,7 +42,7 @@ These keys work only while the Note page tree or editor has focus. They are loca
 | Editor | `/` (after a space or at the start of a block) | Open the insert-block menu (headings, lists, quote, toggle, callout, and more) |
 | | `↑` / `↓` | Move through the `/` menu |
 | | `Enter` | Insert the selected `/` menu item |
-| | `Esc` | Close the `/` menu, the selection toolbar, cancel the format painter, leave reading mode, or leave a text field |
+| | `Esc` | Close the `/` menu, the selection toolbar, cancel the format painter, leave reading mode or focus mode, or leave a text field |
 | | `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+U` | Bold, italic, underline |
 | | `Ctrl/Cmd+Shift+0` | Clear text formatting (keeps links) |
 | | `Ctrl/Cmd+Alt+C`, `Ctrl/Cmd+Alt+V` | Copy style / apply style (format painter) |

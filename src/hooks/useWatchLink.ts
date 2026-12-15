@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { getExternalWatchAction } from "@/lib/video-platforms";
+import { detectVideoPlatform, getExternalWatchAction } from "@/lib/video-platforms";
 import { buildWatchLink, detectMobileOS, type MobileOS } from "@/lib/youtubeLink";
 
 const subscribe = () => () => {};
@@ -10,5 +10,6 @@ const serverOS = (): MobileOS => "other";
 export function useWatchLink(videoUrl: string, youtubeVideoId?: string | null, startSeconds = 0) {
   const os = React.useSyncExternalStore(subscribe, readOS, serverOS);
   const action = getExternalWatchAction(videoUrl);
-  return { label: action.label, ...buildWatchLink({ fallbackHref: action.href, youtubeVideoId, startSeconds, os }) };
+  const platform = detectVideoPlatform(videoUrl);
+  return { label: action.label, platform, ...buildWatchLink({ fallbackHref: action.href, youtubeVideoId, startSeconds, os }) };
 }

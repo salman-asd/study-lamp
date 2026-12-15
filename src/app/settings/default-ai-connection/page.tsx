@@ -4,6 +4,7 @@ import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RequireAdmin } from "@/components/auth/RequireAuth";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,6 +99,7 @@ export default function AdminAiSettingsPage() {
 
 function AdminAiSettingsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [connections, setConnections] = React.useState<AiConnectionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [testingId, setTestingId] = React.useState<string | null>(null);
@@ -135,7 +137,12 @@ function AdminAiSettingsContent() {
 
   async function handleDelete(connection: AiConnectionSummary) {
     if (!user) return;
-    if (!confirm(`Delete "${connection.label}"? This can't be undone.`)) return;
+    if (!(await confirm({
+      title: "Delete AI connection?",
+      description: `Delete "${connection.label}"? This can't be undone.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     try {
       const idToken = await user.getIdToken();
       await deleteSystemConnection(idToken, connection.id);

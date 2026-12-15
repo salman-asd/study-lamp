@@ -10,6 +10,7 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -77,6 +78,7 @@ export default function StudyMaterialsPage() {
 
 function StudyMaterialsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -153,7 +155,12 @@ function StudyMaterialsContent() {
 
   async function handleDelete(documentId: string, title: string) {
     if (!user) return;
-    if (!confirm(`Remove "${title}" from Study Lamp? The file stays in your Google Drive.`)) return;
+    if (!(await confirm({
+      title: "Remove from Study Lamp?",
+      description: `Remove "${title}" from Study Lamp? The file stays in your Google Drive.`,
+      confirmLabel: "Remove",
+      tone: "warning",
+    }))) return;
     try {
       await deletePersonalDocument(await user.getIdToken(), documentId);
       setDocuments((previous) => previous.filter((document) => document.id !== documentId));

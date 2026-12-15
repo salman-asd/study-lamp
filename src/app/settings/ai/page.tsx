@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useAiLanguageContext } from "@/components/ai/AiLanguageProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -38,6 +39,7 @@ export default function AiConnectionsSettingsPage() {
 
 function AiConnectionsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [connections, setConnections] = React.useState<AiConnectionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [testingId, setTestingId] = React.useState<string | null>(null);
@@ -164,7 +166,12 @@ function AiConnectionsContent() {
 
   async function handleDelete(connection: AiConnectionSummary) {
     if (!user) return;
-    if (!confirm(`Delete "${connection.label}"? This can't be undone.`)) return;
+    if (!(await confirm({
+      title: "Delete AI connection?",
+      description: `Delete "${connection.label}"? This can't be undone.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     setDeletingId(connection.id);
     try {
       const idToken = await user.getIdToken();
