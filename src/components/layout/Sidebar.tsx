@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, ListVideo, Clock, Star, Flag, PlayCircle, BookOpenCheck, Share2,
+  LayoutDashboard, ListVideo, Library, GraduationCap, BookOpenCheck, Share2,
   ShieldCheck, Users, FolderKanban, Tags, Target, Compass, X, Settings, ChevronDown, Sparkles,
   FileText, DatabaseBackup, CalendarRange, Database, SlidersHorizontal, NotebookPen,
   PanelLeftClose, PanelLeftOpen, type LucideIcon,
@@ -16,14 +16,11 @@ import { useAuth } from "@/components/auth/AuthProvider";
 const studentNav = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard, tour: "nav-home" },
   { href: "/playlists", label: "Playlists", icon: ListVideo, tour: "nav-playlists" },
-  { href: "/library", label: "Library", icon: ListVideo, tour: "nav-library" },
+  { href: "/library", label: "Library", icon: Library, tour: "nav-library" },
   { href: "/study-materials", label: "Study Materials", icon: FileText },
   { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
   { href: "/shared", label: "Shared", icon: Share2 },
-  { href: "/continue-learning", label: "Continue Learning", icon: PlayCircle, tour: "nav-continue" },
-  { href: "/watch-later", label: "Watch Later", icon: Clock },
-  { href: "/priority", label: "Priority", icon: Flag },
-  { href: "/favorites", label: "Favorites", icon: Star },
+  { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
 ];
@@ -122,7 +119,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
             key={item.href}
             {...item}
             rail={rail}
-            active={pathname === item.href || ((item.href === "/study-materials" || item.href === "/notes") && pathname.startsWith(item.href + "/"))}
+            active={pathname === item.href || ((item.href === "/study-materials" || item.href === "/notes" || item.href === "/learning") && pathname.startsWith(item.href + "/"))}
             onClick={onClose}
           />
         ))}

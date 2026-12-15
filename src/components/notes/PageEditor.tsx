@@ -9,13 +9,12 @@ import {
   BookOpen,
   Heart,
   Loader2,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
+  Tag,
   X,
-  CloudOff,
   AlertTriangle,
-  Check,
-  HardDrive,
-  Lock,
   Paintbrush,
   Palette,
   Save,
@@ -31,7 +30,7 @@ import { TableAddHandles } from "./TableAddHandles";
 import { TableRowResizeHandle } from "./TableRowResizeHandle";
 import { ReadingBar } from "./ReadingBar";
 import { OutlineRail } from "./OutlineRail";
-import { NoteStatusBar, WordCount } from "./NoteStatusBar";
+import { NoteStatusBar } from "./NoteStatusBar";
 import { NoteAppearanceDialog } from "./NoteAppearanceMenu";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
@@ -74,6 +73,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { nextCompactState } from "@/lib/notes/headerCollapse";
 import type { NotePageMeta } from "@/types";
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -87,16 +88,6 @@ type LoadState =
   | { kind: "error"; message: string };
 
 type AskInfo = { storedBytes: number; chars: number; fits: boolean };
-
-const STATUS_COPY: Record<SaveStatus, string> = {
-  saved: "Saved",
-  dirty: "Unsaved",
-  saving: "Saving…",
-  offline: "Offline — will retry",
-  conflict: "Conflict",
-  error: "Couldn't save (will retry)",
-  "local-only": "Not saved to the cloud",
-};
 
 const toDriveStatus = (readiness: "unknown" | "connected" | "needs_reconnect" | "not_connected"): DriveStatus =>
   readiness === "connected" ? "connected" : readiness === "needs_reconnect" ? "needs_reconnect" : "none";
@@ -118,7 +109,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     createPageWithContent,
   } = useNotesStore();
   const { prefs, setPref } = useGeneralPrefs();
-  const { setFocusMode } = useAppChrome();
+  const { focusMode, setFocusMode } = useAppChrome();
   const page = pages.find((item) => item.id === pageId);
   const info = meta.get(pageId);
 
@@ -144,6 +135,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   // device is remembered in localStorage, never in Firestore. It is restored
   // after mount so the server HTML and the first client render always match.
   const [reading, setReading] = React.useState(false);
+  const [titleFocused, setTitleFocused] = React.useState(false);
+  const [compactHeader, setCompactHeader] = React.useState(false);
   const [fontScale, setFontScale] = React.useState(110);
   const [progress, setProgress] = React.useState(0);
   const [outline, setOutline] = React.useState<OutlineHeading[]>([]);
@@ -152,6 +145,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     label: "",
   });
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const lastScrollTopRef = React.useRef(0);
   const progressFrameRef = React.useRef<number | null>(null);
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
@@ -454,11 +448,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       } else if (event.key === "Escape" && reading) {
         event.preventDefault();
         applyReading(false);
+      } else if (event.key === "Escape" && focusMode) {
+        event.preventDefault();
+        setFocusMode(false);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [reading, applyReading]);
+  }, [reading, applyReading, focusMode, setFocusMode]);
 
   // Ctrl/Cmd+S flushes the controller (the manual save now lives here).
   React.useEffect(() => {
@@ -490,6 +487,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     };
   }, [editor, reading]);
 
+  const headerPinned =
+    titleFocused || draftOffer !== null || status === "conflict" || status === "local-only";
+
   const handleScroll = React.useCallback(() => {
     if (progressFrameRef.current !== null) return;
     progressFrameRef.current = window.requestAnimationFrame(() => {
@@ -498,8 +498,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       if (!element) return;
       const max = element.scrollHeight - element.clientHeight;
       setProgress(max <= 0 ? 100 : Math.min(100, Math.max(0, (element.scrollTop / max) * 100)));
+      const scrollTop = element.scrollTop;
+      const delta = scrollTop - lastScrollTopRef.current;
+      lastScrollTopRef.current = scrollTop;
+      setCompactHeader((prev) =>
+        nextCompactState({ prev, scrollTop, delta, pinned: headerPinned })
+      );
     });
-  }, [setProgress]);
+  }, [setProgress, setCompactHeader, headerPinned]);
 
   const scrollToHeading = React.useCallback(
     (index: number) => {
@@ -733,12 +739,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     storedInDrive && ((page?.bodyRef?.bytes ?? 0) === 0 || (page?.bodyRef?.bytes ?? 0) <= LIMITS.firebaseStored);
   const canSave = status === "dirty" || status === "offline" || status === "error";
   const breadcrumb = breadcrumbOf(page, pages, meta);
-  const lastEdited = page?.updatedAt
-    ? new Date(page.updatedAt.toMillis()).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : null;
 
   return (
     <div
@@ -761,33 +761,126 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       )}
 
       {!reading && (
-      <div className="border-b border-border py-3">
-        <div className="note-column-header">
-        <div className="flex items-start gap-2">
+      <div
+        className={cn(
+          "grid border-b border-border transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
+          compactHeader && !headerPinned ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
+        )}
+      >
+        <div className="overflow-hidden">
+        <div className="note-column-header py-2">
+        <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             {breadcrumb && (
               <p className="truncate text-[11px] text-muted-foreground" title={breadcrumb}>
                 {breadcrumb}
               </p>
             )}
-            <input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              onBlur={(event) => void commitTitle(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  (event.target as HTMLInputElement).blur();
-                }
-              }}
-              placeholder="Untitled"
-              aria-label="Page title"
-              className="w-full bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/50"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              {lastEdited ? `Last edited ${lastEdited}` : "Not edited yet"}
-            </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                onFocus={() => setTitleFocused(true)}
+                onBlur={(event) => {
+                  setTitleFocused(false);
+                  void commitTitle(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    (event.target as HTMLInputElement).blur();
+                  }
+                }}
+                placeholder="Untitled"
+                aria-label="Page title"
+                className="min-w-0 flex-1 bg-transparent text-lg font-semibold outline-none placeholder:text-muted-foreground/50"
+              />
+              {tags.length > 0 && (
+                <div className="hidden min-w-0 shrink items-center gap-1 overflow-hidden md:flex">
+                  {tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"
+                    >
+                      #{tag}
+                      <button
+                        type="button"
+                        onClick={() => void removeTag(tag)}
+                        className="cursor-pointer rounded hover:text-foreground"
+                        aria-label={`Remove tag ${tag}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={tags.length ? `Tags (${tags.length})` : "Tags"}
+                title="Tags"
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <Tag className="h-4 w-4" aria-hidden />
+                {tags.length > 0 && <span className="text-xs tabular-nums">{tags.length}</span>}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 space-y-2 p-3">
+              <p className="text-xs font-medium text-muted-foreground">Tags</p>
+              <div className="flex flex-wrap gap-1.5">
+                {tags.length === 0 && <span className="text-xs text-muted-foreground">No tags yet.</span>}
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                  >
+                    #{tag}
+                    <button
+                      type="button"
+                      onClick={() => void removeTag(tag)}
+                      className="cursor-pointer rounded hover:text-foreground"
+                      aria-label={`Remove tag ${tag}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={tagInput}
+                  onChange={(event) => setTagInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === ",") {
+                      event.preventDefault();
+                      void addTag();
+                    }
+                  }}
+                  placeholder="Add tag"
+                  aria-label="Add tag"
+                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs outline-none placeholder:text-muted-foreground/60"
+                />
+                <Button type="button" size="sm" variant="outline" disabled={!tagInput.trim()} onClick={() => void addTag()}>
+                  Add
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <button
+            type="button"
+            onClick={() => setFocusMode(!focusMode)}
+            aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
+            title={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
+            aria-pressed={focusMode}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            <span className="hidden lg:inline">{focusMode ? "Exit focus" : "Focus"}</span>
+          </button>
           <button
             type="button"
             onClick={() => applyReading(true)}
@@ -814,7 +907,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md p-1.5 transition-colors hover:bg-secondary"
                 aria-label="Page actions"
                 title="Page actions"
               >
@@ -856,70 +949,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {tags.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-            >
-              #{tag}
-              <button
-                type="button"
-                onClick={() => void removeTag(tag)}
-                className="cursor-pointer rounded hover:text-foreground"
-                aria-label={`Remove tag ${tag}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          <input
-            value={tagInput}
-            onChange={(event) => setTagInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === ",") {
-                event.preventDefault();
-                void addTag();
-              }
-            }}
-            placeholder="Add tag"
-            aria-label="Add tag"
-            className="w-28 bg-transparent text-xs outline-none placeholder:text-muted-foreground/60"
-          />
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span
-            className="inline-flex items-center gap-1"
-            title={
-              storedInDrive
-                ? "Encrypted before it is saved. Stored in your Google Drive."
-                : "Encrypted before it is saved. Stored in Study Lamp storage."
-            }
-            aria-label={
-              storedInDrive
-                ? "Encrypted before it is saved. Stored in your Google Drive."
-                : "Encrypted before it is saved. Stored in Study Lamp storage."
-            }
-          >
-            {storedInDrive ? (
-              <HardDrive className="h-3.5 w-3.5" aria-hidden />
-            ) : (
-              <Lock className="h-3.5 w-3.5" aria-hidden />
-            )}
-            {storedInDrive ? "Stored encrypted · Drive" : "Stored encrypted"}
-          </span>
-          <WordCount editor={editor} />
-          <span className={cn("inline-flex items-center gap-1", status === "conflict" && "text-destructive")}>
-            {status === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {status === "saved" && <Check className="h-3.5 w-3.5 text-green-600" />}
-            {status === "local-only" && <CloudOff className="h-3.5 w-3.5 text-amber-600" />}
-            {(status === "error" || status === "conflict") && (
-              <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-            )}
-            {STATUS_COPY[status]}
-          </span>
         </div>
         </div>
       </div>
@@ -1009,7 +1038,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       {!reading && <InsertPlusButton editor={editor} />}
       {!reading && <TableAddHandles editor={editor} />}
       {!reading && <TableRowResizeHandle editor={editor} />}
-      {!reading && <NoteStatusBar editor={editor} status={status} />}
+      {!reading && (
+        <NoteStatusBar
+          editor={editor}
+          status={status}
+          storageInDrive={storedInDrive}
+          lastEditedAt={page?.updatedAt?.toMillis?.() ?? null}
+        />
+      )}
       {!reading && <SelectionToolbar editor={editor} />}
 
       <LargePageDialog

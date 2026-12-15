@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { Editor } from "@tiptap/react";
+import { HardDrive, Lock } from "lucide-react";
 import type { SaveStatus } from "@/lib/notes/saveController";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
@@ -33,9 +34,44 @@ export function WordCount({ editor }: { editor: Editor }) {
   );
 }
 
+function formatEditedRelative(timestamp: number, now: number): string {
+  const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
+  if (seconds < 60) return "Edited just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `Edited ${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Edited ${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `Edited ${days} d ago`;
+  return `Edited ${new Date(timestamp).toLocaleDateString(undefined, { dateStyle: "medium" })}`;
+}
+
+/** Minute-resolution clock that stays stable during SSR/hydration. */
+function useMinuteNow(): number | null {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      const timer = window.setInterval(onChange, 30_000);
+      return () => window.clearInterval(timer);
+    },
+    () => Math.floor(Date.now() / 60_000) * 60_000,
+    () => null
+  );
+}
+
 /** Quiet footer with live counts (v11.3 N8). */
-export function NoteStatusBar({ editor, status }: { editor: Editor; status: SaveStatus }) {
+export function NoteStatusBar({
+  editor,
+  status,
+  storageInDrive = false,
+  lastEditedAt = null,
+}: {
+  editor: Editor;
+  status: SaveStatus;
+  storageInDrive?: boolean;
+  lastEditedAt?: number | null;
+}) {
   const [, force] = React.useReducer((value: number) => value + 1, 0);
+  const now = useMinuteNow();
   React.useEffect(() => {
     const update = () => force();
     editor.on("transaction", update);
@@ -49,8 +85,22 @@ export function NoteStatusBar({ editor, status }: { editor: Editor; status: Save
   const words = trimmed === "" ? 0 : trimmed.split(/\s+/).length;
   const characters = text.length;
 
+  const storageLabel = storageInDrive
+    ? "Encrypted before it is saved. Stored in your Google Drive."
+    : "Encrypted before it is saved. Stored in Study Lamp storage.";
+  const editedTitle = lastEditedAt
+    ? new Date(lastEditedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    : undefined;
+
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 text-[11px] text-muted-foreground">
+      <span className="inline-flex items-center" title={storageLabel} aria-label={storageLabel}>
+        {storageInDrive ? (
+          <HardDrive className="h-3.5 w-3.5" aria-hidden />
+        ) : (
+          <Lock className="h-3.5 w-3.5" aria-hidden />
+        )}
+      </span>
       <span>
         {words} {words === 1 ? "word" : "words"}
       </span>
@@ -60,6 +110,11 @@ export function NoteStatusBar({ editor, status }: { editor: Editor; status: Save
       <span className="ml-auto" role="status">
         {STATUS_TEXT[status]}
       </span>
+      {lastEditedAt !== null && (
+        <span title={editedTitle}>
+          {now === null ? "Edited" : formatEditedRelative(lastEditedAt, now)}
+        </span>
+      )}
     </div>
   );
 }

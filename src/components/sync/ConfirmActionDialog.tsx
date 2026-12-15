@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, HelpCircle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { getConfirmTone } from "@/lib/confirmOptions";
+import { cn } from "@/lib/utils";
 
 export interface ConfirmActionDialogProps {
   open: boolean;
@@ -17,6 +20,12 @@ export interface ConfirmActionDialogProps {
   children?: ReactNode;
 }
 
+const TONE_ICONS = {
+  trash: Trash2,
+  warning: AlertTriangle,
+  help: HelpCircle,
+} as const;
+
 /**
  * Small accessible replacement for window.confirm: focus starts on Cancel, Esc closes with nothing done,
  * and a failure stays visible instead of closing as if it had worked.
@@ -25,6 +34,8 @@ export function ConfirmActionDialog({ open, onOpenChange, title, description, co
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const tone = getConfirmTone(destructive ? "danger" : "neutral");
+  const ToneIcon = TONE_ICONS[tone.icon];
 
   useEffect(() => {
     if (open) {
@@ -49,30 +60,40 @@ export function ConfirmActionDialog({ open, onOpenChange, title, description, co
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent
-        className="max-w-md"
+        hideClose
+        className="max-w-sm p-6"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           cancelRef.current?.focus();
         }}
       >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
+        <div className="flex flex-col items-center gap-2 text-center">
+          <div className={cn("flex h-10 w-10 items-center justify-center rounded-full", tone.iconWrapClass)}>
+            <ToneIcon className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <DialogTitle className="text-center font-display text-base font-semibold">{title}</DialogTitle>
+          <DialogDescription className="line-clamp-3 text-center text-sm text-muted-foreground">{description}</DialogDescription>
+        </div>
         {children}
         {error && (
-          <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-left text-sm text-destructive">
             {error}
           </div>
         )}
-        <DialogFooter className="gap-2">
-          <Button ref={cancelRef} variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+        <div className="mt-1 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+          <Button ref={cancelRef} type="button" variant="outline" className="h-11 w-full" onClick={() => onOpenChange(false)} disabled={busy}>
             Cancel
           </Button>
-          <Button variant={destructive ? "destructive" : "default"} onClick={handleConfirm} loading={busy}>
+          <Button
+            type="button"
+            variant={tone.buttonVariant}
+            className="h-11 w-full"
+            onClick={handleConfirm}
+            loading={busy}
+          >
             {confirmLabel}
           </Button>
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

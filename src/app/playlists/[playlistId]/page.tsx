@@ -13,6 +13,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +51,7 @@ import { formatDuration, formatWatchTime } from "@/lib/utils";
 import { compareLessonPartPage } from "@/lib/lessonPartPageSort";
 import { compareByKeywords, parseKeywordInput } from "@/lib/keywordSort";
 import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalPlaylistVisibility, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
-import { ArrowLeft, CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 const PERSONAL_PLAYLIST_VISIBILITY_LABELS: Record<PersonalPlaylistVisibility, string> = {
@@ -92,6 +93,7 @@ function PersonalPlaylistEditorContent() {
   const { playlistId } = useParams<{ playlistId: string }>();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const confirm = useConfirm();
   const ownerId = searchParams.get("owner") || user?.uid || "";
   const isViewingOther = ownerId !== user?.uid;
 
@@ -682,7 +684,12 @@ function PersonalPlaylistEditorContent() {
   }
 
   async function handleRemove(v: PersonalVideo) {
-    if (!confirm(`Remove "${v.title}" from this playlist?`)) return;
+    if (!(await confirm({
+      title: "Remove video?",
+      description: `Remove "${v.title}" from this playlist?`,
+      confirmLabel: "Remove",
+      tone: "danger",
+    }))) return;
     await removePersonalVideo(ownerId, playlistId, v.id);
     toast.success("Video removed");
     load();
@@ -706,7 +713,12 @@ function PersonalPlaylistEditorContent() {
   }
 
   async function handleDeletePlaylist() {
-    if (!confirm(`Delete "${playlist?.title}" and all its videos? This can't be undone.`)) return;
+    if (!(await confirm({
+      title: "Delete playlist?",
+      description: `Delete "${playlist?.title}" and all its videos? This can't be undone.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     setDeletingPlaylist(true);
     try {
       await deletePersonalPlaylist(ownerId, playlistId);
@@ -836,7 +848,12 @@ function PersonalPlaylistEditorContent() {
 
   const handleBulkDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
-    if (!confirm(`Remove ${selectedIds.length} selected video${selectedIds.length > 1 ? "s" : ""} from this playlist?`)) return;
+    if (!(await confirm({
+      title: "Remove selected videos?",
+      description: `Remove ${selectedIds.length} selected video${selectedIds.length > 1 ? "s" : ""} from this playlist?`,
+      confirmLabel: "Remove",
+      tone: "danger",
+    }))) return;
     setBulkActionKey("delete");
     try {
       await bulkRemovePersonalVideos(ownerId, playlistId, selectedIds);
@@ -931,7 +948,7 @@ function PersonalPlaylistEditorContent() {
                         <Clock className="h-4 w-4" /> {`Fix ${missingDurationCount} missing durations`}
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…">Share</Button>
+                    <Button variant="outline" size="sm" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…"><Share2 className="h-4 w-4" /> Share</Button>
                     <Button variant="outline" size="sm" onClick={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit</Button>
                     <Button variant="destructive" size="sm" onClick={handleDeletePlaylist} loading={deletingPlaylist} loadingText="Deleting…"><Trash2 className="h-4 w-4" /> Delete</Button>
                   </div>

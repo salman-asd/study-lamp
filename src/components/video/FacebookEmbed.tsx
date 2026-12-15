@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getFacebookAppId, loadFacebookSdk, parseFacebookXfbml } from "@/lib/facebookSdk";
+import { clampFacebookWidth, computeFacebookScale } from "@/lib/facebookFit";
 
 interface Props {
   /** The Reel- or Watch-shaped canonical Facebook URL to embed (see
@@ -40,12 +41,33 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
   const frameRef = React.useRef<HTMLDivElement | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = React.useState(false);
+  const [width, setWidth] = React.useState<number | null>(null);
+  // Bump only when screen orientation flips, so Facebook redraws at the new
+  // natural width without remounting (and restarting playback) on every resize.
+  const [renderKey, setRenderKey] = React.useState(0);
   const appId = getFacebookAppId();
 
-  React.useEffect(() => {
-    let cancelled = false;
+  React.useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const measureWidth = () => setWidth(clampFacebookWidth(frame.clientWidth));
+    measureWidth();
 
-    console.log(`[facebook-video] FacebookEmbed mounting for href="${href}" appId=${appId ?? "(none)"}`);
+    const orientation = window.matchMedia("(orientation: portrait)");
+    let wasPortrait = orientation.matches;
+    const onOrientationChange = () => {
+      if (orientation.matches === wasPortrait) return;
+      wasPortrait = orientation.matches;
+      measureWidth();
+      setRenderKey((key) => key + 1);
+    };
+    orientation.addEventListener("change", onOrientationChange);
+    return () => orientation.removeEventListener("change", onOrientationChange);
+  }, []);
+
+  React.useEffect(() => {
+    if (width === null || failed) return;
+    let cancelled = false;
 
     loadFacebookSdk()
       .then(() => {
@@ -69,10 +91,6 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       const rendered = Boolean(containerRef.current?.querySelector("iframe"));
-      console.log(
-        `[facebook-video] 6s check for href="${href}": iframe rendered=${rendered}. Container HTML:`,
-        containerRef.current?.innerHTML
-      );
       if (!rendered) {
         if (!appId) {
           console.warn(
@@ -90,7 +108,7 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [href, appId]);
+  }, [href, appId, width, renderKey, failed]);
 
   // Facebook draws its player once, at a fixed pixel size. Scale that drawing to the space
   // available (rotation, sidebar, tall Reels) instead of stretching the iframe or reloading it.
@@ -104,10 +122,16 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
       const width = iframe?.offsetWidth ?? 0;
       const height = iframe?.offsetHeight ?? 0;
       const available = frame.clientWidth;
-      if (!width || !height || !available) return;
       // Also obey a max-height from the page (`xl:max-h-[72vh]`), or the bottom gets cut off.
       const maxHeight = parseFloat(getComputedStyle(frame).maxHeight) || Infinity;
-      const scale = Math.min(available / width, Math.max(200, window.innerHeight - 64) / height, maxHeight / height);
+      const scale = computeFacebookScale({
+        available,
+        width,
+        height,
+        maxHeight,
+        viewportHeight: window.innerHeight,
+      });
+      if (scale === null) return;
       stage.style.width = `${width}px`;
       stage.style.transformOrigin = "top left";
       stage.style.transform = `scale(${scale})`;
@@ -130,7 +154,7 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
       changes.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [href, failed]);
+  }, [href, failed, width, renderKey]);
 
   if (failed) {
     return (
@@ -146,15 +170,17 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
   return (
     <div ref={frameRef} className={['relative z-0 w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
       {/* Portrait or landscape is unknown until Facebook draws the player; see the effect above. */}
-      <div ref={containerRef} className="w-full">
-        <div
-          className="fb-video"
-          data-href={href}
-          data-width="auto"
-          data-show-text="false"
-          data-allowfullscreen="true"
-          {...(appId ? { "data-app-id": appId } : {})}
-        />
+      <div key={renderKey} ref={containerRef} className="w-full">
+        {width !== null && (
+          <div
+            className="fb-video"
+            data-href={href}
+            data-width={width}
+            data-show-text="false"
+            data-allowfullscreen="true"
+            {...(appId ? { "data-app-id": appId } : {})}
+          />
+        )}
       </div>
     </div>
   );

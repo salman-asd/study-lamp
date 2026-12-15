@@ -4,6 +4,7 @@ import * as React from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getDriveMigrationStatus, getLegacyDriveCleanupStatus, runDriveMigration, runLegacyDriveCleanup } from "@/lib/googleClient";
@@ -28,6 +29,7 @@ const STATUS_LABEL = { connected: "Connected", needs_reconnect: "Needs reconnect
 /** Google Drive card on Settings → Google (moved unchanged from the old /settings/drive page). */
 export function DriveCard({ highlight = false }: { highlight?: boolean }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [connections, setConnections] = React.useState<DriveConnectionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [connecting, setConnecting] = React.useState(false);
@@ -78,7 +80,12 @@ export function DriveCard({ highlight = false }: { highlight?: boolean }) {
 
   async function handleDisconnect(connection: DriveConnectionSummary) {
     if (!user) return;
-    if (!confirm(`Disconnect ${connection.googleEmail}? Videos and documents already imported from it will stop playing until you reconnect.`)) return;
+    if (!(await confirm({
+      title: "Disconnect Google Drive?",
+      description: `Disconnect ${connection.googleEmail}? Videos and documents already imported from it will stop playing until you reconnect.`,
+      confirmLabel: "Disconnect",
+      tone: "warning",
+    }))) return;
     setDisconnectingId(connection.id);
     try {
       const idToken = await user.getIdToken();
@@ -94,7 +101,12 @@ export function DriveCard({ highlight = false }: { highlight?: boolean }) {
 
   async function handleMigrate() {
     if (!user || migrating) return;
-    if (!confirm(`Move ${pendingMigration} Google Drive connection${pendingMigration === 1 ? "" : "s"} onto your single Google connection? Nothing is deleted, and imported files keep working.`)) return;
+    if (!(await confirm({
+      title: "Move Drive connections?",
+      description: `Move ${pendingMigration} Google Drive connection${pendingMigration === 1 ? "" : "s"} onto your single Google connection? Nothing is deleted, and imported files keep working.`,
+      confirmLabel: "Move",
+      tone: "neutral",
+    }))) return;
     setMigrating(true);
     try {
       const idToken = await user.getIdToken();
@@ -112,7 +124,12 @@ export function DriveCard({ highlight = false }: { highlight?: boolean }) {
 
   async function handleCleanup() {
     if (!user || cleaning) return;
-    if (!confirm(`Delete ${cleanable} old Google Drive record${cleanable === 1 ? "" : "s"}? They were already moved onto your Google connection. Your files, imported documents and Google access are not affected.`)) return;
+    if (!(await confirm({
+      title: "Delete old Drive records?",
+      description: `Delete ${cleanable} old Google Drive record${cleanable === 1 ? "" : "s"}? They were already moved onto your Google connection. Your files, imported documents and Google access are not affected.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     setCleaning(true);
     try {
       const idToken = await user.getIdToken();
@@ -200,7 +217,12 @@ export function DriveCard({ highlight = false }: { highlight?: boolean }) {
         toast.info("No unused thumbnails to clean up.");
         return;
       }
-      if (!confirm(`Delete ${preview.remaining} unused thumbnail${preview.remaining === 1 ? "" : "s"}? They belong to videos or documents you already removed. Your Drive files and everything in Study Lamp stay as they are.`)) return;
+      if (!(await confirm({
+        title: "Delete unused thumbnails?",
+        description: `Delete ${preview.remaining} unused thumbnail${preview.remaining === 1 ? "" : "s"}? They belong to videos or documents you already removed. Your Drive files and everything in Study Lamp stay as they are.`,
+        confirmLabel: "Delete",
+        tone: "danger",
+      }))) return;
       let deleted = 0;
       let round = await pruneDriveThumbnails(idToken);
       deleted += round.pruned;

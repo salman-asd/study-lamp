@@ -7,6 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,7 @@ export default function MyPlaylistsPage() {
 
 function MyPlaylistsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -158,7 +160,12 @@ function MyPlaylistsContent() {
       router.push(`/playlists/${playlist.id}?${action === "share" ? "share=1" : "edit=1"}${ownerQuery ? `&owner=${ownerId}` : ""}`);
       return;
     }
-    if (!confirm(`Delete "${playlist.title}" and all its videos? This can't be undone.`)) return;
+    if (!(await confirm({
+      title: "Delete playlist?",
+      description: `Delete "${playlist.title}" and all its videos? This can't be undone.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     try {
       await deletePersonalPlaylist(ownerId, playlist.id);
       setPlaylists((current) => current.filter((p) => p.id !== playlist.id));

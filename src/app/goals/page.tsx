@@ -8,6 +8,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -79,6 +80,7 @@ export default function GoalsPage() {
 
 function GoalsContent() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const searchParams = useSearchParams();
   // A goal-pace notification links to /goals?goal=<id>. Highlighting the
   // arrived-at goal keeps that link meaningful instead of dropping the user
@@ -298,7 +300,12 @@ function GoalsContent() {
 
   async function handleDelete(goal: Goal) {
     if (!user) return;
-    if (!confirm(`Delete the goal "${goal.title}"?`)) return;
+    if (!(await confirm({
+      title: "Delete goal?",
+      description: `Delete the goal "${goal.title}"?`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     setDeletingGoalId(goal.id);
     try {
       await removeGoal(user.uid, goal.id);

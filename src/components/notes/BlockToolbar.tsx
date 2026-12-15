@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { CALLOUT_EMOJIS, CALLOUT_TONES, type CalloutTone } from "@/lib/notes/callout";
 import {
   TABLE_BORDER_STYLES,
@@ -134,12 +135,20 @@ function TableTools({
   editor: Editor;
   tableAttrs: Record<string, unknown>;
 }) {
+  const confirm = useConfirm();
   const canMerge = editor.can().mergeCells();
   const canSplit = editor.can().splitCell();
   const inHeader = editor.isActive("tableHeader");
 
-  const resetStyle = () => {
-    if (!window.confirm("Reset borders, cell colours, widths and row heights on this table?")) return;
+  const resetStyle = async () => {
+    const ok = await confirm({
+      title: "Reset table style?",
+      description: "Reset borders, cell colours, widths and row heights on this table?",
+      confirmLabel: "Reset",
+      tone: "warning",
+    });
+    editor.chain().focus().run();
+    if (!ok) return;
     const tr = buildResetTableStyleTr(editor.state);
     if (!tr) return;
     editor.view.dispatch(tr);
@@ -239,8 +248,15 @@ function TableTools({
         onMouseDown={(e) => e.preventDefault()}
         aria-label="Delete table"
         title="Delete table"
-        onClick={() => {
-          if (window.confirm("Delete this table?")) editor.chain().focus().deleteTable().run();
+        onClick={async () => {
+          const ok = await confirm({
+            title: "Delete table?",
+            description: "Delete this table?",
+            confirmLabel: "Delete",
+            tone: "danger",
+          });
+          editor.chain().focus().run();
+          if (ok) editor.chain().focus().deleteTable().run();
         }}
         className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-xs text-destructive hover:bg-destructive/10"
       >

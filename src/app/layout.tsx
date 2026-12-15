@@ -9,6 +9,7 @@ import { AllVideosProvider } from "@/components/video/AllVideosProvider";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { ShortcutsProvider } from "@/components/shortcuts/ShortcutsProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { Toaster } from "sonner";
 import { ScrollbarHover } from "@/components/layout/ScrollbarHover";
 
@@ -38,20 +39,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ScrollbarHover />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <TooltipProvider delayDuration={200}>
-            <AuthProvider>
-              <AiLanguageProvider>
-                <GeneralPrefsProvider>
-                  <AllVideosProvider>
-                    <TourProvider>
-                      <ShortcutsProvider>
-                        {children}
-                      </ShortcutsProvider>
-                      <Toaster richColors position="top-right" />
-                    </TourProvider>
-                  </AllVideosProvider>
-                </GeneralPrefsProvider>
-              </AiLanguageProvider>
-            </AuthProvider>
+            <ConfirmProvider>
+              <AuthProvider>
+                <AiLanguageProvider>
+                  <GeneralPrefsProvider>
+                    <AllVideosProvider>
+                      <TourProvider>
+                        <ShortcutsProvider>
+                          {children}
+                        </ShortcutsProvider>
+                        <Toaster richColors position="top-right" />
+                      </TourProvider>
+                    </AllVideosProvider>
+                  </GeneralPrefsProvider>
+                </AiLanguageProvider>
+              </AuthProvider>
+            </ConfirmProvider>
           </TooltipProvider>
         </ThemeProvider>
       </body>

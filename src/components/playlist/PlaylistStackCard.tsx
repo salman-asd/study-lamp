@@ -61,6 +61,7 @@ export function PlaylistStackCard({
 
   const overlay = (
     <>
+      <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-[1]" />
       {!playlist.isUnsorted && (
         <Tooltip>
           <TooltipTrigger asChild>

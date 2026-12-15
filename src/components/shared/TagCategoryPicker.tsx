@@ -5,6 +5,8 @@ import { listCategories, listTags, createCategoryIfMissing, createTagIfMissing, 
 import type { Category, Tag } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm, usePromptText } from "@/components/ui/confirm-provider";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Check, ChevronDown, Pencil, Trash2, X } from "lucide-react";
@@ -19,6 +21,8 @@ export function TagCategoryPicker({
   onCategoryChange: (value: string | null) => void;
   onTagsChange: (value: string[]) => void;
 }) {
+  const confirm = useConfirm();
+  const promptText = usePromptText();
   const pickerRef = React.useRef<HTMLDivElement>(null);
   const [categories, setCategories] = React.useState<Category[]>([]);
   const [tags, setTags] = React.useState<Tag[]>([]);
@@ -65,18 +69,28 @@ export function TagCategoryPicker({
   }
 
   async function editCategory(category: Category) {
-    const nextName = window.prompt("Rename category", category.name)?.trim();
+    const nextName = (await promptText({
+      title: "Rename category",
+      defaultValue: category.name,
+      confirmLabel: "Rename",
+      tone: "neutral",
+    }))?.trim();
     if (!nextName || nextName === category.name) return;
     try {
       await updateCategory(userId, category.id, nextName);
       setCategories(await listCategories(userId));
-    } catch (error: any) {
-      window.alert(error?.message || "Unable to rename category.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Unable to rename category.");
     }
   }
 
   async function removeCategory(category: Category) {
-    if (!window.confirm(`Delete category "${category.name}"? Existing videos and playlists will keep their category ID.`)) return;
+    if (!(await confirm({
+      title: "Delete category?",
+      description: `Delete category "${category.name}"? Existing videos and playlists will keep their category ID.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    }))) return;
     await deleteCategory(userId, category.id);
     if (category.id === categoryId) onCategoryChange(null);
     setCategories((current) => current.filter((item) => item.id !== category.id));

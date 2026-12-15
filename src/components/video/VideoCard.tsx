@@ -1,22 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { Star, Clock, CheckCircle2, GripVertical, Play, Flag, Plus, Trash2, Share2 } from "lucide-react";
+import { Star, Clock, CheckCircle2, GripVertical, Play, Flag, Plus, Trash2, Share2, Users } from "lucide-react";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { detectVideoPlatform, getExternalWatchAction } from "@/lib/video-platforms";
+import { PriorityMenuItems } from "@/components/video/PriorityMenu";
+import { PlatformBadge } from "@/components/video/PlatformBadge";
+import { useWatchLink } from "@/hooks/useWatchLink";
+import { detectVideoPlatform, extractExternalVideoId } from "@/lib/video-platforms";
 import { getVideoWatchHref } from "@/lib/videoRoutes";
 import { cn, formatDuration } from "@/lib/utils";
 import type { PriorityLevel, VideoWithState } from "@/types";
 
-const priorityDot: Record<string, string> = {
-  high: "bg-priorityHigh",
-  medium: "bg-priorityMedium",
-  low: "bg-priorityLow",
+const priorityTone: Record<"high" | "medium" | "low", string> = {
+  high: "text-priorityHigh",
+  medium: "text-priorityMedium",
+  low: "text-priorityLow",
 };
+
+function SharedMark({ className }: { className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label="Shared with you"
+      title="Shared with you"
+      className={cn("pointer-events-none flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white", className)}
+    >
+      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+    </span>
+  );
+}
 
 export function VideoCard({
   video, dragHandleProps, className, showActions = false, showSelection = false, selected = false, priority = false,
@@ -29,13 +45,13 @@ export function VideoCard({
   onDelete?: () => void; onAddToPlaylist?: () => void; onShare?: () => void;
 }) {
   const watchHref = getVideoWatchHref(video);
-  const pct = video.state?.watchedPercentage || 0;
   const completed = video.state?.status === "completed";
   const platform = detectVideoPlatform(video.videoUrl) || video.platform || "generic";
-  const watchAction = getExternalWatchAction(video.videoUrl);
-  const creator = (video as any).creatorName || "Unknown creator";
-  const addedAt = video.createdAt && typeof (video.createdAt as any).toDate === "function"
-    ? new Date((video.createdAt as any).toDate()).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+  const youtubeVideoId = video.youtubeVideoId || extractExternalVideoId(video.videoUrl);
+  const watch = useWatchLink(video.videoUrl, youtubeVideoId, completed ? 0 : video.state?.currentPositionSeconds || 0);
+  const creator = video.creatorName || "Unknown creator";
+  const addedAt = video.createdAt && typeof video.createdAt.toDate === "function"
+    ? new Date(video.createdAt.toDate()).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     : "Recently";
 
   return (
@@ -56,83 +72,68 @@ export function VideoCard({
           />
         </div>
       )}
-      <Link href={watchHref} className="block">
-        <VideoThumbnail
-          src={video.thumbnailUrl}
-          alt={video.title}
-          title={video.title}
-          videoUrl={video.videoUrl}
-          className="aspect-video"
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-          priority={priority}
-          completed={completed}
-          // The card renders its own completed overlay below, so the bar is
-          // the only thing the thumbnail needs to contribute for that state.
-          progressPercent={pct}
-          overlayStart={dragHandleProps && (
-            <div
-              {...dragHandleProps}
-              className="absolute left-2 top-2 cursor-grab rounded bg-black/50 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
-            >
-              <GripVertical className="h-4 w-4" />
+      <div className="relative">
+        <Link href={watchHref} className="block">
+          <VideoThumbnail
+            src={video.thumbnailUrl}
+            alt={video.title}
+            title={video.title}
+            videoUrl={video.videoUrl}
+            className="aspect-video"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+            priority={priority}
+            completed={completed}
+            // The card renders its own completed overlay below, so the bar is
+            // the only thing the thumbnail needs to contribute for that state.
+            progressPercent={video.state?.watchedPercentage || 0}
+            overlayStart={dragHandleProps && (
+              <div
+                {...dragHandleProps}
+                className="absolute left-2 top-2 cursor-grab rounded bg-black/50 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <GripVertical className="h-4 w-4" />
+              </div>
+            )}
+          >
+            <div className="absolute right-2 top-2 flex gap-1">
+              {video.state?.isFavorite && (
+                <span className="rounded-full bg-black/60 p-1"><Star className="h-3.5 w-3.5 fill-accent text-accent" /></span>
+              )}
+              {video.state?.isWatchLater && (
+                <span className="rounded-full bg-black/60 p-1"><Clock className="h-3.5 w-3.5 text-white" /></span>
+              )}
+              {video.state?.priority && (
+                <span className="rounded-full bg-black/60 p-1" title={`${video.state.priority} priority`}>
+                  <Flag className={cn("h-3.5 w-3.5 fill-current", priorityTone[video.state.priority])} aria-hidden="true" />
+                </span>
+              )}
             </div>
-          )}
-        >
-          <div className="absolute right-2 top-2 flex gap-1">
-            {video.state?.isFavorite && (
-              <span className="rounded-full bg-black/60 p-1"><Star className="h-3.5 w-3.5 fill-accent text-accent" /></span>
-            )}
-            {video.state?.isWatchLater && (
-              <span className="rounded-full bg-black/60 p-1"><Clock className="h-3.5 w-3.5 text-white" /></span>
-            )}
-          </div>
-          {/* Raised above the progress bar's lane so the two don't overlap. */}
-          {video.state?.priority && (
-            <span className={cn("absolute left-2 bottom-4 h-2.5 w-2.5 rounded-full ring-2 ring-white/80", priorityDot[video.state.priority])} />
-          )}
-          <span className="absolute inset-x-2 bottom-4 flex justify-between items-end gap-2">
-            <Badge variant="secondary" className="bg-black/60 text-white ring-0 hover:bg-black/60">{platform}</Badge>
             {video.durationSeconds ? (
-              <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(video.durationSeconds)}</span>
+              <span className="absolute bottom-3 right-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(video.durationSeconds)}</span>
             ) : null}
-          </span>
-          {completed && (
-            <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
-              <CheckCircle2 className="h-8 w-8 text-white" />
-            </span>
-          )}
-        </VideoThumbnail>
-      </Link>
+            {completed && (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
+                <CheckCircle2 className="h-8 w-8 text-white" />
+              </span>
+            )}
+          </VideoThumbnail>
+        </Link>
+        {video.source === "shared" && <SharedMark className="absolute left-2 top-2" />}
+        <PlatformBadge platform={platform} href={watch.href} newTab={watch.newTab} className="absolute bottom-3 left-2 z-10" />
+      </div>
 
       <div className="flex flex-1 flex-col gap-2 p-3">
         <div className="space-y-1">
           <h3 className="line-clamp-2 text-sm font-medium leading-snug">{video.title}</h3>
           <p className="truncate text-xs text-muted-foreground">{creator}</p>
           <p className="truncate text-[11px] text-muted-foreground">{video.playlistTitle || "User library"} · Added {addedAt}</p>
-          {video.source && <Badge variant="outline" className="w-fit text-[10px]">{video.source === "personal" ? "Your playlist" : "Shared"}</Badge>}
         </div>
 
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-          {completed && <Badge variant="success">Completed</Badge>}
-          {!completed && pct > 0 && <Badge variant="secondary">{pct}% watched</Badge>}
-          {video.state?.priority && (
-            <Badge variant={video.state.priority === "high" ? "priorityHigh" : video.state.priority === "medium" ? "priorityMedium" : "priorityLow"}>
-              {video.state.priority}
-            </Badge>
-          )}
-        </div>
-
-        <div className="mt-2">
-          <a
-            href={watchAction.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-full items-center justify-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {watchAction.label}
-          </a>
-        </div>
+        {completed && (
+          <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+            <Badge variant="success">Completed</Badge>
+          </div>
+        )}
 
         {showActions && (
           <div className="mt-2 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
@@ -168,18 +169,23 @@ export function VideoCard({
               </TooltipTrigger>
               <TooltipContent side="top">{video.state?.isWatchLater ? "Remove from watch later" : "Add to watch later"}</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <DropdownMenu>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant={video.state?.priority ? "accent" : "outline"} size="sm" className="h-8 w-full px-2.5 sm:w-auto">
-                      <Flag className="h-3.5 w-3.5" /> Priority
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent side="top">Set priority</TooltipContent>
-              </DropdownMenu>
-            </Tooltip>
+            {onSetPriority && (
+              <Tooltip>
+                <DropdownMenu>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant={video.state?.priority ? "accent" : "outline"} size="sm" className="h-8 w-full px-2.5 sm:w-auto">
+                        <Flag className="h-3.5 w-3.5" /> Priority
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Set priority</TooltipContent>
+                  <DropdownMenuContent align="end">
+                    <PriorityMenuItems priority={video.state?.priority} onSetPriority={onSetPriority} />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </Tooltip>
+            )}
             {onAddToPlaylist && (
               <Tooltip>
                 <TooltipTrigger asChild>

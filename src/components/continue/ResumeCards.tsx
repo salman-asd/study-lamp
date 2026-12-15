@@ -106,6 +106,7 @@ export function ResumeGroupCard({
         priority={priority}
         chip={<><Layers className="h-3 w-3" aria-hidden />{count} in progress</>}
       >
+        <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-[1]" />
         {list && (
           <Tooltip>
             <TooltipTrigger asChild>

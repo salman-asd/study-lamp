@@ -18,6 +18,7 @@ import { AiLanguagePicker } from "@/components/ai/AiLanguagePicker";
 import { useAiLanguage } from "@/hooks/useAiLanguage";
 import { TranscriptInput } from "@/components/video/TranscriptInput";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +60,7 @@ function PersonalVideoContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
+  const confirm = useConfirm();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
   const ownerId = searchParams.get("owner") || user?.uid || "";
   const isViewingOther = ownerId !== user?.uid;
@@ -269,7 +271,12 @@ function PersonalVideoContent() {
   // is meant to cover.
   async function handleGenerateSummary() {
     if (!user || isViewingOther || !video || generatingSummary || !languageReady) return;
-    if (summary.trim() && !confirm("Replace your current summary with an AI-generated starter draft? This can't be undone.")) {
+    if (summary.trim() && !(await confirm({
+      title: "Replace summary?",
+      description: "Replace your current summary with an AI-generated starter draft? This can't be undone.",
+      confirmLabel: "Replace",
+      tone: "warning",
+    }))) {
       return;
     }
     setGeneratingSummary(true);
