@@ -37,13 +37,12 @@ import { isResumeEligible } from "@/lib/watchProgress";
 import { formatWatchTime } from "@/lib/utils";
 import { getVideoWatchHref } from "@/lib/videoRoutes";
 import { VideoCard } from "@/components/video/VideoCard";
-import { QuickAddVideoDialog } from "@/components/video/QuickAddVideoDialog";
 import { toggleFavoriteAny, toggleWatchLaterAny, setPriorityAny, setWatchedAny, updateVideoStateOptimistically } from "@/lib/videoActions";
 import type { Goal, LearningRoadmap, PersonalPlaylist, PriorityLevel, QuizAttempt, VideoWithState } from "@/types";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import {
-  Clock3, ListVideo, Plus, Star, Flag, BookOpen, PlayCircle, CheckCircle2, Sparkles, Flame, TrendingUp,
+  Clock3, ListVideo, Star, Flag, BookOpen, PlayCircle, CheckCircle2, Sparkles, Flame, TrendingUp,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -62,7 +61,6 @@ function DashboardContent() {
   const [roadmaps, setRoadmaps] = React.useState<LearningRoadmap[]>([]);
   const [categoryNames, setCategoryNames] = React.useState<Map<string, string>>(new Map());
   const [quizAttempts, setQuizAttempts] = React.useState<QuizAttempt[]>([]);
-  const [saveVideoOpen, setSaveVideoOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!user?.uid) return;
@@ -376,7 +374,6 @@ function DashboardContent() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <TourChip tourId="welcome" />
-              <Button size="sm" onClick={() => setSaveVideoOpen(true)}><Plus className="h-4 w-4" /> Save Video</Button>
             </div>
           </div>
 
@@ -570,13 +567,6 @@ function DashboardContent() {
         )}
 
       </div>
-      {user?.uid && <QuickAddVideoDialog
-        ownerId={user.uid}
-        playlists={playlists}
-        open={saveVideoOpen}
-        onOpenChange={setSaveVideoOpen}
-        onSaved={() => listPersonalPlaylists(user.uid).then(setPlaylists).catch(() => {})}
-      />}
     </AppShell>
   );
 }

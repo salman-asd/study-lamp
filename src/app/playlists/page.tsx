@@ -186,7 +186,7 @@ function MyPlaylistsContent() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-semibold flex items-center gap-2">
-              <Lock className="h-5 w-5 text-accent" /> My Playlists
+              <Lock className="h-5 w-5 text-accent" /> Playlists
             </h1>
             <p className="text-sm text-muted-foreground">
               {isViewingOther ? "Managing this student's personal playlists as admin." : "Private to you — no other student can see these."}

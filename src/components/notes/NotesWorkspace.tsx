@@ -14,11 +14,12 @@ import { cn } from "@/lib/utils";
 import {
   Archive,
   BookOpen,
-  ChevronLeft,
   ChevronRight,
   Clock,
   LayoutTemplate,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Star,
@@ -96,7 +97,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               aria-label="Expand page list"
               title="Expand page list"
             >
-              <ChevronRight className="h-4 w-4" />
+              <PanelLeftOpen className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -138,7 +139,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 aria-label="Collapse page list"
                 title="Collapse page list"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <PanelLeftClose className="h-4 w-4" />
               </button>
             </form>
 

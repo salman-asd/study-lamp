@@ -327,7 +327,7 @@ function RoadmapContent() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-5xl space-y-6 py-8">
+      <div className="mx-auto max-w-5xl space-y-6 pb-8">
         <div className="space-y-2" data-tour="r-header">
           <p className="text-sm font-medium uppercase tracking-[0.2em] text-accent">Roadmap</p>
           <h1 className="font-display text-3xl font-semibold">Your learning path</h1>
