@@ -5,6 +5,14 @@ import { AlertTriangle, HelpCircle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverArrow,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+} from "@/components/ui/popover";
 import { getConfirmTone, resolveConfirmLabels, type ConfirmTone } from "@/lib/confirmOptions";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +61,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const timerRef = React.useRef<number | null>(null);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const anchorRef = React.useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
+  const confirmTitleId = React.useId();
+  const confirmDescriptionId = React.useId();
 
   const clearTimer = React.useCallback(() => {
     if (timerRef.current !== null) {
@@ -97,6 +108,14 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const confirm = React.useCallback<ConfirmFn>((options) => {
     return new Promise<boolean>((resolve) => {
       cancelActive();
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement && activeElement !== document.body) {
+        const rect = activeElement.getBoundingClientRect();
+        anchorRef.current = { getBoundingClientRect: () => rect };
+      } else {
+        const rect = new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0);
+        anchorRef.current = { getBoundingClientRect: () => rect };
+      }
       open({ kind: "confirm", options, resolve });
     });
   }, [cancelActive, open]);
@@ -124,7 +143,31 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const labels = resolveConfirmLabels(pending?.options ?? {});
   const ToneIcon = TONE_ICONS[tone.icon];
 
-  const body = pending && (
+  const confirmBody = pending?.kind === "confirm" && (
+    <>
+      <div className="flex items-start gap-3">
+        <div className={cn("mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full", tone.iconWrapClass)}>
+          <ToneIcon className="h-4 w-4" aria-hidden="true" />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <PopoverTitle id={confirmTitleId} className="font-display text-sm font-semibold">{pending.options.title}</PopoverTitle>
+          <PopoverDescription id={confirmDescriptionId} className="text-sm text-muted-foreground">
+            {pending.options.description ?? <span className="sr-only">{pending.options.title}</span>}
+          </PopoverDescription>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" ref={cancelRef} variant="outline" size="sm" onClick={cancelActive}>
+          {labels.cancelLabel}
+        </Button>
+        <Button type="button" variant={tone.buttonVariant} size="sm" onClick={settlePending}>
+          {labels.confirmLabel}
+        </Button>
+      </div>
+    </>
+  );
+
+  const promptBody = pending?.kind === "prompt" && (
     <>
       <div className={cn("mx-auto flex h-10 w-10 items-center justify-center rounded-full", tone.iconWrapClass)}>
         <ToneIcon className="h-5 w-5" aria-hidden="true" />
@@ -133,16 +176,14 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       <DialogDescription className="line-clamp-3 text-center text-sm text-muted-foreground">
         {pending.options.description ?? <span className="sr-only">{pending.options.title}</span>}
       </DialogDescription>
-      {pending.kind === "prompt" && (
-        <Input
-          ref={inputRef}
-          value={inputValue}
-          onChange={(event) => setInputValue(event.target.value)}
-          placeholder={pending.options.placeholder}
-          aria-label={pending.options.title}
-          className="text-left"
-        />
-      )}
+      <Input
+        ref={inputRef}
+        value={inputValue}
+        onChange={(event) => setInputValue(event.target.value)}
+        placeholder={pending.options.placeholder}
+        aria-label={pending.options.title}
+        className="text-left"
+      />
       <div className="mt-1 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
         <Button type="button" ref={cancelRef} variant="outline" className="h-11 w-full" onClick={cancelActive}>
           {labels.cancelLabel}
@@ -151,7 +192,6 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           type="submit"
           variant={tone.buttonVariant}
           className="h-11 w-full"
-          onClick={pending.kind === "confirm" ? (event) => { event.preventDefault(); settlePending(); } : undefined}
         >
           {labels.confirmLabel}
         </Button>
@@ -162,7 +202,32 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfirmContext.Provider value={value}>
       {children}
-      <Dialog open={pending !== null} onOpenChange={(next) => { if (!next) cancelActive(); }}>
+      <Popover open={pending?.kind === "confirm"} onOpenChange={(next) => {
+        if (!next && pendingRef.current?.kind === "confirm") cancelActive();
+      }}>
+        <PopoverAnchor virtualRef={anchorRef} />
+        <PopoverContent
+          align="center"
+          className="w-80 space-y-4 rounded-xl border-border/80 bg-popover p-4 pb-2 shadow-xl animate-in fade-in-0 zoom-in-95"
+          aria-labelledby={confirmTitleId}
+          aria-describedby={confirmDescriptionId}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelRef.current?.focus();
+          }}
+        >
+          {confirmBody}
+          <PopoverArrow asChild width={12} height={6} className="fill-popover stroke-border overflow-visible">
+            <svg viewBox="0 0 30 10" preserveAspectRatio="none">
+              <path d="M0 0L15 10L30 0L30 -2L0 -2Z" stroke="none" />
+              <path d="M0 0L15 10L30 0" fill="none" />
+            </svg>
+          </PopoverArrow>
+        </PopoverContent>
+      </Popover>
+      <Dialog open={pending?.kind === "prompt"} onOpenChange={(next) => {
+        if (!next && pendingRef.current?.kind === "prompt") cancelActive();
+      }}>
         <DialogContent
           hideClose
           className="max-w-sm p-6"
@@ -177,11 +242,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               className="flex flex-col gap-4"
               onSubmit={(event) => { event.preventDefault(); settlePending(); }}
             >
-              {body}
+              {promptBody}
             </form>
-          ) : (
-            <div className="flex flex-col gap-4">{body}</div>
-          )}
+          ) : null}
         </DialogContent>
       </Dialog>
     </ConfirmContext.Provider>
