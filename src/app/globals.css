@@ -232,6 +232,17 @@ body {
 ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 9999px; }
 [data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--border) / var(--sb-a, 0)); }
 
+/* YouTube player: the iframe always fills its 16:9 box, from the moment the API creates it. */
+.yt-frame > .yt-host,
+.yt-frame .yt-host > * {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+}
+.yt-frame .yt-host > iframe[data-relayout] { height: calc(100% - 1px) !important; }
+
 .watch-tabs-scroll {
   scrollbar-width: none;
   overscroll-behavior-x: contain;

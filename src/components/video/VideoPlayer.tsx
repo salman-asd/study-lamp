@@ -9,6 +9,9 @@ import { getSignedDriveUrls } from "@/lib/driveClient";
 import { registerPlayer } from "@/lib/playerControl";
 import { clampSeek, clampVolume, formatSeekFlash, formatSpeedFlash, seekToFraction, stepSpeed } from "@/lib/shortcuts";
 
+/** A phone or small tablet held sideways: never make the video taller than the screen. */
+const LANDSCAPE_FIT = "max-lg:landscape:max-h-[calc(100dvh-4rem)]";
+
 /** Short on-screen hint ("+10s", "1.5x", "Muted") shown for a moment after a keyboard shortcut. */
 function useFlash() {
   const [text, setText] = React.useState<string | null>(null);
@@ -295,7 +298,7 @@ function DriveVideoPlayer({
   }
 
   return (
-    <div className={['relative z-0 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
+    <div className={['relative z-0 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-sm', LANDSCAPE_FIT, className].filter(Boolean).join(' ')}>
       <video
         ref={videoRef}
         src={authedSrc}
@@ -456,13 +459,10 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
   async function handleReady(e: { target: YouTubePlayer }) {
     playerRef.current = e.target;
     const iframe = await e.target.getIframe();
-    iframe.className = "absolute inset-0 h-full w-full";
-    Object.assign(iframe.style, {
-      position: "absolute",
-      inset: "0",
-      width: "100%",
-      height: "100%",
-    });
+    // Size comes from `.yt-frame` in globals.css. Some mobile browsers leave YouTube's own
+    // picture drawn small in the corner, so resize the iframe by 1px once to make it redraw.
+    iframe.setAttribute("data-relayout", "");
+    setTimeout(() => iframe.removeAttribute("data-relayout"), 150);
     if (autoPlay) {
       try { e.target.playVideo(); } catch { /* Browser autoplay policy may block this. */ }
     }
@@ -555,14 +555,10 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
 
     if (embedUrl) {
       return (
-        <div className={['relative z-0 w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
-          {/* We do not know whether a generic iframe embed is portrait or
-             landscape until the actual provider tells us. The safe default is
-             to constrain width only and let the embedded player keep its own
-             intrinsic height instead of forcing a landscape 16:9 box. */}
+        <div className={['relative z-0 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-sm', LANDSCAPE_FIT, className].filter(Boolean).join(' ')}>
           <iframe
             src={embedUrl}
-            className="block aspect-video w-full border-0"
+            className="absolute inset-0 h-full w-full border-0"
             allow="autoplay; encrypted-media; picture-in-picture; web-share"
             allowFullScreen
             title={videoUrl}
@@ -582,13 +578,13 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
   }
 
   return (
-    <div className={['relative z-0 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
+    <div className={['yt-frame relative z-0 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-sm', LANDSCAPE_FIT, className].filter(Boolean).join(' ')}>
       <YouTube
         videoId={youtubeVideoId}
         opts={opts}
         onReady={handleReady}
         onStateChange={handleStateChange}
-        className="absolute inset-0 h-full w-full"
+        className="yt-host absolute inset-0 h-full w-full"
         iframeClassName="absolute inset-0 h-full w-full"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
       />

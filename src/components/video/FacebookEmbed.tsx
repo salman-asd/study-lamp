@@ -37,45 +37,13 @@ interface Props {
  * video is current (e.g. across Prev/Next in a playlist).
  */
 export function FacebookEmbed({ href, videoUrl, className }: Props) {
+  const frameRef = React.useRef<HTMLDivElement | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = React.useState(false);
   const appId = getFacebookAppId();
 
   React.useEffect(() => {
     let cancelled = false;
-    const normalizeEmbedSize = () => {
-      const iframe = containerRef.current?.querySelector("iframe");
-      if (!iframe) return;
-
-      iframe.style.width = "100%";
-      iframe.style.height = "auto";
-      iframe.style.maxHeight = "none";
-      iframe.style.display = "block";
-
-      const parent = iframe.parentElement;
-      if (parent) {
-        parent.style.height = "auto";
-        parent.style.maxHeight = "none";
-        parent.style.overflow = "visible";
-      }
-
-      const root = containerRef.current;
-      if (root) {
-        root.style.height = "auto";
-        root.style.maxHeight = "none";
-        root.style.overflow = "visible";
-      }
-    };
-
-    const runNormalization = () => {
-      const frame = containerRef.current?.querySelector("iframe");
-      if (frame) {
-        normalizeEmbedSize();
-        return;
-      }
-      const timer = window.setTimeout(normalizeEmbedSize, 200);
-      return () => window.clearTimeout(timer);
-    };
 
     console.log(`[facebook-video] FacebookEmbed mounting for href="${href}" appId=${appId ?? "(none)"}`);
 
@@ -83,14 +51,6 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
       .then(() => {
         if (!cancelled) {
           parseFacebookXfbml(containerRef.current);
-          const cleanup = runNormalization();
-          if (cleanup) {
-            const cleanupTimer = window.setTimeout(cleanup, 1500);
-            return () => {
-              window.clearTimeout(cleanupTimer);
-              cleanup();
-            };
-          }
         }
       })
       .catch((err) => {
@@ -132,6 +92,46 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
     };
   }, [href, appId]);
 
+  // Facebook draws its player once, at a fixed pixel size. Scale that drawing to the space
+  // available (rotation, sidebar, tall Reels) instead of stretching the iframe or reloading it.
+  React.useEffect(() => {
+    const frame = frameRef.current;
+    const stage = containerRef.current;
+    if (!frame || !stage) return;
+    const fit = () => {
+      const iframe = stage.querySelector("iframe");
+      // offsetWidth/Height are layout sizes, so an earlier scale does not affect them.
+      const width = iframe?.offsetWidth ?? 0;
+      const height = iframe?.offsetHeight ?? 0;
+      const available = frame.clientWidth;
+      if (!width || !height || !available) return;
+      // Also obey a max-height from the page (`xl:max-h-[72vh]`), or the bottom gets cut off.
+      const maxHeight = parseFloat(getComputedStyle(frame).maxHeight) || Infinity;
+      const scale = Math.min(available / width, Math.max(200, window.innerHeight - 64) / height, maxHeight / height);
+      stage.style.width = `${width}px`;
+      stage.style.transformOrigin = "top left";
+      stage.style.transform = `scale(${scale})`;
+      stage.style.marginLeft = `${(available - width * scale) / 2}px`;
+      frame.style.height = `${height * scale}px`;
+    };
+    const resizes = new ResizeObserver(fit);
+    resizes.observe(frame);
+    // The SDK adds the iframe and sets its size later.
+    const changes = new MutationObserver((records) => {
+      if (records.every((record) => record.target === stage && record.type === "attributes")) return;
+      const iframe = stage.querySelector("iframe");
+      if (iframe) resizes.observe(iframe);
+      fit();
+    });
+    changes.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "width", "height"] });
+    window.addEventListener("resize", fit);
+    return () => {
+      resizes.disconnect();
+      changes.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [href, failed]);
+
   if (failed) {
     return (
       <div className={['flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-xl bg-secondary text-center', className].filter(Boolean).join(' ')}>
@@ -144,11 +144,9 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
   }
 
   return (
-    <div className={['relative z-0 mx-auto flex w-full items-center justify-center overflow-visible rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
-      {/* We do not know portrait vs. landscape ahead of time. The embed
-         should size itself to its own intrinsic ratio, so we constrain only
-         width and never assume a fixed height. */}
-      <div ref={containerRef} className="w-full max-w-full overflow-visible">
+    <div ref={frameRef} className={['relative z-0 w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
+      {/* Portrait or landscape is unknown until Facebook draws the player; see the effect above. */}
+      <div ref={containerRef} className="w-full">
         <div
           className="fb-video"
           data-href={href}
