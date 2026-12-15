@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getFacebookAppId, loadFacebookSdk, parseFacebookXfbml } from "@/lib/facebookSdk";
+import { computeFacebookScale } from "@/lib/facebookFit";
 
 interface Props {
   /** The Reel- or Watch-shaped canonical Facebook URL to embed (see
@@ -28,6 +29,12 @@ interface Props {
  * highest-impact factor in whether the plugin actually renders anything
  * post Meta's Nov 2025 retirement of anonymous automated embeds, more so
  * than anything else in this component.
+ *
+ * Sizing: Facebook draws the player once, at the width of its container, and scales its whole UI
+ * (controls included) with that width. We scale that drawing to fit a display box in both
+ * directions (see facebookFit.ts), capped in width and height so a wide landscape video does not
+ * get oversized controls and a tall Reel is not taller than the page. This works for any aspect
+ * ratio, needs no reload, and re-fits on resize/rotation.
  *
  * Mount this with `key={href}` at the call site (VideoPlayer.tsx does).
  * The SDK converts the `fb-video` div into an iframe in place and has no
@@ -92,8 +99,8 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
     };
   }, [href, appId]);
 
-  // Facebook draws its player once, at a fixed pixel size. Scale that drawing to the space
-  // available (rotation, sidebar, tall Reels) instead of stretching the iframe or reloading it.
+  // Facebook draws its player once, at a fixed pixel size. Scale that drawing to the display box
+  // (rotation, sidebar, tall Reels) instead of stretching the iframe or reloading it.
   React.useEffect(() => {
     const frame = frameRef.current;
     const stage = containerRef.current;
@@ -107,11 +114,14 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
       if (!width || !height || !available) return;
       // Also obey a max-height from the page (`xl:max-h-[72vh]`), or the bottom gets cut off.
       const maxHeight = parseFloat(getComputedStyle(frame).maxHeight) || Infinity;
-      const scale = Math.min(available / width, Math.max(200, window.innerHeight - 64) / height, maxHeight / height);
+      const scale = computeFacebookScale({ available, width, height, maxHeight, viewportHeight: window.innerHeight });
+      if (scale === null) return;
       stage.style.width = `${width}px`;
       stage.style.transformOrigin = "top left";
       stage.style.transform = `scale(${scale})`;
       stage.style.marginLeft = `${(available - width * scale) / 2}px`;
+      // Replace the 16:9 placeholder height with the real one.
+      frame.style.aspectRatio = "auto";
       frame.style.height = `${height * scale}px`;
     };
     const resizes = new ResizeObserver(fit);
@@ -144,7 +154,12 @@ export function FacebookEmbed({ href, videoUrl, className }: Props) {
   }
 
   return (
-    <div ref={frameRef} className={['relative z-0 w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}>
+    <div
+      ref={frameRef}
+      // 16:9 placeholder until Facebook draws the player and the effect above sets the real height.
+      style={{ aspectRatio: "16 / 9" }}
+      className={['relative z-0 w-full overflow-hidden rounded-xl bg-black shadow-sm', className].filter(Boolean).join(' ')}
+    >
       {/* Portrait or landscape is unknown until Facebook draws the player; see the effect above. */}
       <div ref={containerRef} className="w-full">
         <div
