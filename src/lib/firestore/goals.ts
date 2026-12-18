@@ -4,6 +4,11 @@ import type { Goal, PriorityLevel } from "@/types";
 
 const goalsCol = (uid: string) => collection(db, "users", uid, "goals");
 
+/** Client-side generated doc id so a goal can be created in the same batch as its step link. */
+export function newGoalId(uid: string): string {
+  return doc(goalsCol(uid)).id;
+}
+
 export async function listGoals(uid: string): Promise<Goal[]> {
   const q = query(goalsCol(uid), orderBy("createdAt", "desc"), limit(500)); // safety cap; goals stay far below this
   const snap = await getDocs(q);

@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
-import type { OnboardingRoadmapOffer, RoadmapLevel, RoadmapStep } from "@/types";
+import type { OnboardingRoadmapOffer, RoadmapLevel, RoadmapStep, RoadmapProgress, RoadmapStepStatus, RoadmapStepStatusEntry } from "@/types";
 
 const ROADMAP_LEVELS: RoadmapLevel[] = ["basic", "intermediate", "advanced"];
 
@@ -108,4 +108,191 @@ export function isTargetDatePast(targetDate: string | null | undefined, now: Dat
   const due = parseISO(targetDate);
   if (Number.isNaN(due.getTime())) return false;
   return differenceInCalendarDays(due, now) < 0;
+}
+
+/**
+ * Gets the status of a specific step from RoadmapProgress.
+ * Returns "todo" if not found (defensive).
+ */
+export function getStepStatus(progress: RoadmapProgress | null, stepOrder: number): RoadmapStepStatus {
+  if (!progress) return "todo";
+  const entry = progress.steps.find((s) => s.stepId === String(stepOrder));
+  return entry?.status ?? "todo";
+}
+
+/**
+ * Computes real progress from RoadmapProgress (step statuses), not from video counts.
+ * Returns the same shape as resolveCurrentStep for API compatibility.
+ */
+export function getRoadmapProgressSummary(
+  roadmap: { steps: RoadmapStep[] },
+  progress: RoadmapProgress | null
+): { step: RoadmapStep | null; index: number; completedSteps: number } {
+  const steps = roadmap.steps ?? [];
+  if (steps.length === 0) return { step: null, index: 0, completedSteps: 0 };
+
+  if (!progress) {
+    // No progress doc yet - all steps are todo, current is first
+    return { step: steps[0] ?? null, index: 0, completedSteps: 0 };
+  }
+
+  const currentStepIndex = progress.currentStepIndex;
+  const currentStep = steps[currentStepIndex] ?? null;
+  const completedSteps = progress.completedSteps;
+
+  return { step: currentStep, index: currentStepIndex, completedSteps };
+}
+
+/**
+ * Resolves the current step using REAL step statuses from RoadmapProgress.
+ * This replaces the video-count-based logic in recommendations.ts.
+ */
+export function resolveCurrentStepWithProgress(
+  roadmap: { steps: RoadmapStep[] },
+  progress: RoadmapProgress | null
+): { step: RoadmapStep | null; index: number; completedSteps: number } {
+  return getRoadmapProgressSummary(roadmap, progress);
+}
+
+/** The index of the first step that is still todo/learning, or the last step
+ *  when everything is done/skipped. Keeps the "current step" inside the list. */
+function computeCurrentStepIndex(steps: Array<{ status: RoadmapStepStatus }>): number {
+  if (steps.length === 0) return 0;
+  for (let i = 0; i < steps.length; i += 1) {
+    if (steps[i].status === "todo" || steps[i].status === "learning") return i;
+  }
+  return steps.length - 1;
+}
+
+/** Creates an all-todo progress document for a freshly generated roadmap. */
+export function createInitialRoadmapProgress(
+  roadmap: { id: string; categoryId: string; level: RoadmapLevel; steps: RoadmapStep[] },
+  now: Date = new Date()
+): RoadmapProgress {
+  const updatedAt = now.toISOString();
+  const steps = (roadmap.steps ?? []).map((step) => ({
+    stepId: String(step.order),
+    title: step.title,
+    status: "todo" as RoadmapStepStatus,
+    doneAt: null,
+    updatedAt,
+  }));
+  return {
+    roadmapId: roadmap.id,
+    categoryId: roadmap.categoryId,
+    level: roadmap.level,
+    steps,
+    currentStepIndex: computeCurrentStepIndex(steps),
+    completedSteps: 0,
+    updatedAt,
+  };
+}
+
+/**
+ * Returns a new progress object with one step's status changed, recalculating
+ * the current step and completed count. Pure so both the Firestore layer and
+ * the page's optimistic state share one implementation.
+ */
+export function applyRoadmapStepStatus(
+  progress: RoadmapProgress,
+  stepOrder: number,
+  status: RoadmapStepStatus,
+  now: Date = new Date()
+): RoadmapProgress {
+  const updatedAt = now.toISOString();
+  const stepId = String(stepOrder);
+  if (!progress.steps.some((step) => step.stepId === stepId)) {
+    return progress;
+  }
+  const steps = progress.steps.map((step) =>
+    step.stepId === stepId
+      ? { ...step, status, doneAt: status === "done" ? updatedAt : null, updatedAt }
+      : step
+  );
+  return {
+    ...progress,
+    steps,
+    currentStepIndex: computeCurrentStepIndex(steps),
+    completedSteps: steps.filter((step) => step.status === "done").length,
+    updatedAt,
+  };
+}
+
+function normalizeStepTitle(title: string | undefined): string {
+  return (title ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Reconciles stored progress with a roadmap's current steps after the user
+ * edits or regenerates the roadmap:
+ * - a step whose id/order still points at the same title keeps its status;
+ * - a step whose title moved to a different order keeps its status by title;
+ * - new steps start as todo;
+ * - entries whose step no longer exists are dropped.
+ */
+export function reconcileRoadmapProgress(
+  roadmap: { id: string; categoryId: string; level: RoadmapLevel; steps: RoadmapStep[] },
+  progress: RoadmapProgress | null,
+  now: Date = new Date()
+): RoadmapProgress {
+  const updatedAt = now.toISOString();
+  const existingSteps = progress?.steps ?? [];
+  const existingById = new Map(existingSteps.map((step) => [step.stepId, step]));
+  const usedIds = new Set<string>();
+
+  // First match by id when the title at that id is unchanged (or unknown for
+  // documents written before titles were stored).
+  const tentative = (roadmap.steps ?? []).map((step) => {
+    const existing = existingById.get(String(step.order));
+    if (!existing) return null;
+    if (existing.title != null && normalizeStepTitle(existing.title) !== normalizeStepTitle(step.title)) {
+      return null;
+    }
+    usedIds.add(existing.stepId);
+    return existing;
+  });
+
+  // Then let unmatched steps claim an unused entry with the same title.
+  const existingByTitle = new Map<string, RoadmapStepStatusEntry[]>();
+  for (const entry of existingSteps) {
+    const key = normalizeStepTitle(entry.title);
+    if (!key) continue;
+    existingByTitle.set(key, [...(existingByTitle.get(key) ?? []), entry]);
+  }
+
+  const steps: RoadmapStepStatusEntry[] = (roadmap.steps ?? []).map((step, index) => {
+    const stepId = String(step.order);
+    let matched: RoadmapStepStatusEntry | null = tentative[index] ?? null;
+    if (!matched) {
+      const candidates = existingByTitle.get(normalizeStepTitle(step.title)) ?? [];
+      matched = candidates.find((entry) => !usedIds.has(entry.stepId)) ?? null;
+      if (matched) usedIds.add(matched.stepId);
+    }
+    if (matched) {
+      return {
+        stepId,
+        title: step.title,
+        status: matched.status,
+        doneAt: matched.doneAt,
+        updatedAt: matched.updatedAt,
+      };
+    }
+    return {
+      stepId,
+      title: step.title,
+      status: "todo" as RoadmapStepStatus,
+      doneAt: null,
+      updatedAt,
+    };
+  });
+
+  return {
+    roadmapId: roadmap.id,
+    categoryId: roadmap.categoryId,
+    level: roadmap.level,
+    steps,
+    currentStepIndex: computeCurrentStepIndex(steps),
+    completedSteps: steps.filter((step) => step.status === "done").length,
+    updatedAt,
+  };
 }

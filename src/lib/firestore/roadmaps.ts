@@ -1,9 +1,14 @@
 import { addDoc, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where } from "@/lib/firestore/instrumented";
 import { db } from "@/lib/firebase";
 import { renumberSteps, sanitizeRoadmapSteps } from "@/lib/roadmapUtils";
-import type { LearningRoadmap, RoadmapLevel, RoadmapTemplate, RoadmapStep } from "@/types";
+import { applyRoadmapStepStatus, createInitialRoadmapProgress, reconcileRoadmapProgress } from "@/lib/roadmapGoalUtils";
+import type { LearningRoadmap, RoadmapLevel, RoadmapTemplate, RoadmapStep, RoadmapProgress, RoadmapStepStatus } from "@/types";
 
 const roadmapTemplateDocId = (categoryId: string, level: RoadmapLevel) => `${categoryId}_${level}`;
+
+export function newRoadmapId(uid: string): string {
+  return doc(collection(db, "users", uid, "learningRoadmaps")).id;
+}
 
 export async function listRoadmapTemplates(categoryId: string): Promise<RoadmapTemplate[]> {
   const snap = await getDocs(query(collection(db, "roadmapTemplates"), where("categoryId", "==", categoryId)));
@@ -86,4 +91,48 @@ export async function createLearningRoadmap(
     updatedAt: serverTimestamp(),
   });
   return ref.id;
+}
+
+/** Gets the user's progress on a specific roadmap. */
+export async function getRoadmapProgress(uid: string, roadmapId: string): Promise<RoadmapProgress | null> {
+  const snap = await getDoc(doc(db, "users", uid, "roadmapProgress", roadmapId));
+  if (!snap.exists()) return null;
+  return snap.data() as RoadmapProgress;
+}
+
+/** Initializes progress for a new roadmap (all steps todo) and returns it. */
+export async function initRoadmapProgress(
+  uid: string,
+  roadmap: { id: string; categoryId: string; level: RoadmapLevel; steps: RoadmapStep[] }
+): Promise<RoadmapProgress> {
+  const progress = createInitialRoadmapProgress(roadmap);
+  await setDoc(doc(db, "users", uid, "roadmapProgress", roadmap.id), progress);
+  return progress;
+}
+
+/**
+ * Updates a single step's status, recalculates aggregates, and returns the
+ * updated progress. Initializes the doc on demand for roadmaps created before
+ * progress tracking existed.
+ */
+export async function updateRoadmapStepStatus(
+  uid: string,
+  roadmap: { id: string; categoryId: string; level: RoadmapLevel; steps: RoadmapStep[] },
+  stepOrder: number,
+  status: RoadmapStepStatus
+): Promise<RoadmapProgress> {
+  const progressRef = doc(db, "users", uid, "roadmapProgress", roadmap.id);
+  const snap = await getDoc(progressRef);
+  const current = snap.exists()
+    ? reconcileRoadmapProgress(roadmap, snap.data() as RoadmapProgress)
+    : createInitialRoadmapProgress(roadmap);
+  const next = applyRoadmapStepStatus(current, stepOrder, status);
+  await setDoc(progressRef, next);
+  return next;
+}
+
+/** Gets all roadmap progress docs for a user. */
+export async function listRoadmapProgress(uid: string): Promise<RoadmapProgress[]> {
+  const snap = await getDocs(query(collection(db, "users", uid, "roadmapProgress"), limit(50)));
+  return snap.docs.map((d) => d.data() as RoadmapProgress);
 }

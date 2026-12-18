@@ -22,7 +22,10 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addGoal, listGoals, removeGoal, toggleGoal, updateGoal, type GoalInput } from "@/lib/firestore/goals";
+import { newGoalId } from "@/lib/firestore/goals";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
+import { describeGoalLink } from "@/lib/planState";
 import { listPersonalPlaylists, listAllPersonalVideos } from "@/lib/firestore/personalPlaylists";
 import {
   describeDueDate, isGoalOverdue, getGoalLinkedPlaylists, getGoalLinkedVideos, calculateGoalProgress, computeDailyPace,
@@ -80,6 +83,8 @@ export default function GoalsPage() {
 
 function GoalsContent() {
   const { user } = useAuth();
+  const plan = usePlan();
+  const goals = plan.data.goals;
   const confirm = useConfirm();
   const searchParams = useSearchParams();
   // A goal-pace notification links to /goals?goal=<id>. Highlighting the
@@ -87,7 +92,6 @@ function GoalsContent() {
   // into an undifferentiated list of every goal they have.
   const highlightedGoalId = searchParams.get("goal");
   const highlightRef = React.useRef<HTMLDivElement | null>(null);
-  const [goals, setGoals] = React.useState<Goal[]>([]);
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
   // Every personal video across every playlist, fetched once. Goal progress
   // for *any* combination of linked playlists/videos is then just a filter
@@ -96,7 +100,8 @@ function GoalsContent() {
   // a video that's both individually linked and inside a linked playlist
   // basically free (it can only appear once in this array to begin with).
   const [allVideos, setAllVideos] = React.useState<AllPersonalVideo[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [supportLoading, setSupportLoading] = React.useState(true);
+  const loading = supportLoading || plan.loading || !plan.ready;
 
   const [filterTab, setFilterTab] = React.useState<FilterTab>("all");
   const [sortMode, setSortMode] = React.useState<SortMode>("dueDate");
@@ -107,27 +112,33 @@ function GoalsContent() {
   const [videoSearch, setVideoSearch] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  const refresh = React.useCallback(async () => {
+  // Goals come from PlanProvider; this page only loads playlists and videos
+  // for goal progress. After external (Calendar/Tasks) sync writes we ask the
+  // shared plan snapshot to refresh instead of reading goals locally.
+  React.useEffect(() => {
     if (!user) return;
-    setLoading(true);
-    const [gs, pls, vids] = await Promise.all([
-      listGoals(user.uid),
-      listPersonalPlaylists(user.uid),
-      listAllPersonalVideos(user.uid),
-    ]);
-    setGoals(gs);
-    setPlaylists(pls);
-    setAllVideos(vids);
-    setLoading(false);
+    let cancelled = false;
+    setSupportLoading(true);
+    Promise.all([listPersonalPlaylists(user.uid), listAllPersonalVideos(user.uid)])
+      .then(([pls, vids]) => {
+        if (cancelled) return;
+        setPlaylists(pls);
+        setAllVideos(vids);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) toast.error(error instanceof Error && error.message ? error.message : "Unable to load your playlists.");
+      })
+      .finally(() => {
+        if (!cancelled) setSupportLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [user]);
 
-  React.useEffect(() => { refresh(); }, [refresh]);
-
   // Google Calendar sync. Every call here is a READ-ONLY check; nothing is written until the user confirms in the review dialog.
-  // After changes are applied the list is reloaded (this page reads goals once, so a pulled change would otherwise stay hidden).
-  const sync = useCalendarSync({ autoCheck: true, onApplied: () => { void refresh(); } });
+  // After changes are applied the shared plan snapshot is reloaded so pulled changes appear everywhere.
+  const sync = useCalendarSync({ autoCheck: true, onApplied: () => { void plan.refresh(); } });
   // Google Tasks sync: the same rule. Read-only look at a goal after it changes; the review dialog is the only way to write.
-  const tasksSync = useTasksSync({ detectEnabled: true, onApplied: () => { void refresh(); } });
+  const tasksSync = useTasksSync({ detectEnabled: true, onApplied: () => { void plan.refresh(); } });
   const tasksReviewRequested = searchParams.get("tasksReview") === "1";
   const tasksReviewOpenedRef = React.useRef(false);
   React.useEffect(() => {
@@ -259,7 +270,7 @@ function GoalsContent() {
         .filter((v): v is AllPersonalVideo => !!v)
         .map((v) => ({ id: v.id, playlistId: v.playlistId, playlistTitle: v.playlistTitle, title: v.title }));
 
-      const input: GoalInput = {
+      const input = {
         title: form.title.trim(),
         notes: form.notes.trim(),
         targetDate: form.targetDate || null,
@@ -269,18 +280,23 @@ function GoalsContent() {
       };
 
       if (editingGoal) {
-        await updateGoal(user.uid, editingGoal.id, input);
+        const ok = await plan.apply({ type: "update-goal", goalId: editingGoal.id, patch: input });
+        if (!ok) return;
         toast.success("Goal updated");
+        if ((editingGoal.targetDate ?? null) !== (input.targetDate ?? null)) {
+          plan.emit({ type: "goal-due-date-changed", goalId: editingGoal.id, targetDate: input.targetDate });
+        }
         void sync.checkGoal(editingGoal.id);
         void tasksSync.checkGoal(editingGoal.id);
       } else {
-        const newGoalId = await addGoal(user.uid, input);
+        const goalId = newGoalId(user.uid);
+        const ok = await plan.apply({ type: "create-goal", goalId, input });
+        if (!ok) return;
         toast.success("Goal added");
-        void sync.checkGoal(newGoalId);
-        void tasksSync.checkGoal(newGoalId);
+        void sync.checkGoal(goalId);
+        void tasksSync.checkGoal(goalId);
       }
       setDialogOpen(false);
-      refresh();
     } finally {
       setSaving(false);
     }
@@ -288,12 +304,15 @@ function GoalsContent() {
 
   async function handleToggle(goal: Goal, completed: boolean) {
     if (!user) return;
-    setGoals((current) => current.map((g) => (g.id === goal.id ? { ...g, completed } : g)));
-    await toggleGoal(user.uid, goal.id, completed);
+    const ok = await plan.apply({ type: "complete-goal", goalId: goal.id, completed });
+    if (!ok) return;
     void sync.checkGoal(goal.id);
     void tasksSync.checkGoal(goal.id);
-    if (completed) void trackLearningEvent(user.uid, "goal_completed", { goalId: goal.id });
-    if (completed) toast.success("Nice work! Goal marked complete.");
+    if (completed) {
+      void trackLearningEvent(user.uid, "goal_completed", { goalId: goal.id });
+      toast.success("Nice work! Goal marked complete.");
+      plan.emit({ type: "goal-completed", goalId: goal.id, goalTitle: goal.title });
+    }
   }
 
   const [deletingGoalId, setDeletingGoalId] = React.useState<string | null>(null);
@@ -308,9 +327,10 @@ function GoalsContent() {
     }))) return;
     setDeletingGoalId(goal.id);
     try {
-      await removeGoal(user.uid, goal.id);
+      const ok = await plan.apply({ type: "delete-goal", goalId: goal.id });
+      if (!ok) return;
       toast.success("Goal deleted");
-      refresh();
+      plan.emit({ type: "goal-deleted", goalId: goal.id, goalTitle: goal.title });
     } finally {
       setDeletingGoalId(null);
     }
@@ -338,6 +358,7 @@ function GoalsContent() {
 
         <CalendarSyncBanner sync={sync} />
         <TasksSyncBanner sync={tasksSync} />
+        <PlanSuggestions />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-tour="g-stats">
           <StatTile icon={Target} label="Total" value={stats.total} loading={loading} />
@@ -422,6 +443,15 @@ function GoalsContent() {
                               {due.label}
                             </Badge>
                           )}
+                          {(() => {
+                            const link = describeGoalLink(g, plan.data);
+                            if (!link.label) return null;
+                            return (
+                              <Link href="/roadmap" title={link.roadmap ? `${link.roadmap.level} roadmap` : undefined}>
+                                <Badge variant="outline" className="font-normal hover:bg-secondary">{link.label}</Badge>
+                              </Link>
+                            );
+                          })()}
                         </div>
                         {g.notes && <p className="text-xs text-muted-foreground">{g.notes}</p>}
 

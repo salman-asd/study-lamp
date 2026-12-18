@@ -13,6 +13,7 @@ import { videoKey } from "@/lib/allVideosUtils";
 import type { PriorityLevel, VideoWithState } from "@/types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { usePlan } from "@/components/plan/PlanProvider";
 
 type PriorityKey = "high" | "medium" | "low";
 
@@ -30,6 +31,7 @@ function nowMs(): number {
 
 export function PriorityTab() {
   const { user } = useAuth();
+  const plan = usePlan();
   const { loading, videos, patchVideo } = useAllVideos(user?.uid);
   const groups = React.useMemo<LevelGroups>(() => {
     const byLevel: Record<PriorityKey, VideoWithState[]> = { high: [], medium: [], low: [] };
@@ -79,6 +81,7 @@ export function PriorityTab() {
         watchedPercentage: watched ? 100 : 0,
         completedAt: watched ? v.state?.completedAt || null : null,
       }, patchVideo, () => setWatchedAny(user!.uid, v, watched));
+      if (watched) plan.emit({ type: "video-completed", categoryId: v.categoryId ?? undefined, videoId: v.id, videoTitle: v.title });
     } catch {
       toast.error("Couldn't update watched status.");
     }

@@ -1,5 +1,5 @@
-import { currentRoadmapStepIndex } from "@/lib/roadmapGoalUtils";
-import type { LearningRoadmap, RoadmapStep, UserInterest, VideoWithState } from "@/types";
+import { currentRoadmapStepIndex, reconcileRoadmapProgress, resolveCurrentStepWithProgress } from "@/lib/roadmapGoalUtils";
+import type { LearningRoadmap, RoadmapProgress, RoadmapStep, UserInterest, VideoWithState } from "@/types";
 
 /**
  * "Recommended for you" (Phase C3).
@@ -27,6 +27,9 @@ export interface RecommendationInput {
   videos: VideoWithState[];
   interests: UserInterest[];
   roadmaps: LearningRoadmap[];
+  /** Real step statuses keyed by roadmapId; when present, the current step
+   *  comes from explicit progress instead of completed-video counts. */
+  roadmapProgress?: Map<string, RoadmapProgress>;
   /** Used for tie-breaking so the section is stable across renders. */
   limit?: number;
 }
@@ -94,6 +97,7 @@ export function selectActiveRoadmap(
  * How far into a roadmap the user is, measured in completed videos whose
  * category matches the roadmap. Reuses currentRoadmapStepIndex so the
  * Dashboard, the roadmap page, and any future surface agree on "current step".
+ * @deprecated Use resolveCurrentStepWithProgress which uses real step statuses from RoadmapProgress.
  */
 export function resolveCurrentStep(
   roadmap: LearningRoadmap,
@@ -125,6 +129,7 @@ export function buildRecommendations({
   videos,
   interests,
   roadmaps,
+  roadmapProgress,
   limit = 4,
 }: RecommendationInput): Recommendation[] {
   if (!videos || videos.length === 0) return [];
@@ -137,7 +142,11 @@ export function buildRecommendations({
   const claimed = new Set<string>();
 
   if (roadmap) {
-    const { step, index } = resolveCurrentStep(roadmap, videos);
+    const storedProgress = roadmapProgress?.get(roadmap.id) ?? null;
+    const reconciled = storedProgress ? reconcileRoadmapProgress(roadmap, storedProgress) : null;
+    const { step, index } = roadmapProgress
+      ? resolveCurrentStepWithProgress(roadmap, reconciled)
+      : resolveCurrentStep(roadmap, videos);
     if (step) {
       const keywords = extractStepKeywords(step);
       const matched = rankedMatches(unwatched, keywords);

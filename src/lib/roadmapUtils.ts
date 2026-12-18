@@ -27,12 +27,37 @@ export function sanitizeRoadmapSteps(input: Array<Partial<RoadmapStep> | null | 
         description: String(step.description ?? "").trim(),
         order: Number.isFinite(step.order) ? Number(step.order) : 0,
       };
+      const extras: Partial<RoadmapStep> = {};
+      const id = typeof step.id === "string" ? step.id.trim() : "";
+      if (id) extras.id = id;
+      const phaseId = typeof step.phaseId === "string" ? step.phaseId.trim() : "";
+      if (phaseId) extras.phaseId = phaseId;
+      if (
+        step.kind === "learn" ||
+        step.kind === "practice" ||
+        step.kind === "project" ||
+        step.kind === "checkpoint"
+      ) {
+        extras.kind = step.kind;
+      }
+      if (typeof step.estHours === "number" && Number.isFinite(step.estHours)) {
+        extras.estHours = Math.min(80, Math.max(0.5, step.estHours));
+      }
+      if (step.optional === true) extras.optional = true;
+      const parentId = typeof step.parentId === "string" ? step.parentId.trim() : "";
+      if (parentId) extras.parentId = parentId;
+      if (typeof step.targetDate === "string" && step.targetDate.trim()) {
+        extras.targetDate = step.targetDate.trim();
+      } else if (step.targetDate === null) {
+        extras.targetDate = null;
+      }
       // Only attach `week` when it's a real number. Writing `week:
       // undefined` compiles fine with the client SDK (it silently drops
       // undefined fields) but the Admin SDK throws — "Cannot use
       // 'undefined' as a Firestore value" — since adoptRoadmapTemplateAdmin
       // and the generate route both write with the Admin SDK.
-      const withWeek = hasWeek ? { ...base, week: Number(step.week) } : base;
+      const withExtras = { ...base, ...extras };
+      const withWeek = hasWeek ? { ...withExtras, week: Number(step.week) } : withExtras;
       return details ? { ...withWeek, details } : withWeek;
     })
     .filter((step) => !!step.title && step.title.length > 0)
@@ -64,9 +89,22 @@ export function renumberSteps(steps: RoadmapStep[]): RoadmapStep[] {
       description: step.description || "",
       order: index,
     };
+    const extras: Partial<RoadmapStep> = {};
+    if (step.id) extras.id = step.id;
+    if (step.phaseId) extras.phaseId = step.phaseId;
+    if (step.kind) extras.kind = step.kind;
+    if (typeof step.estHours === "number" && Number.isFinite(step.estHours)) extras.estHours = step.estHours;
+    if (step.optional === true) extras.optional = true;
+    if (step.parentId) extras.parentId = step.parentId;
+    if (typeof step.targetDate === "string" && step.targetDate.trim()) {
+      extras.targetDate = step.targetDate.trim();
+    } else if (step.targetDate === null) {
+      extras.targetDate = null;
+    }
     // Same rule as sanitizeRoadmapSteps: never emit `week: undefined` (or an
     // empty/undefined `details` array) — the Admin SDK rejects them.
-    const withWeek = Number.isFinite(step.week as number) ? { ...base, week: Number(step.week) } : base;
+    const withExtras = { ...base, ...extras };
+    const withWeek = Number.isFinite(step.week as number) ? { ...withExtras, week: Number(step.week) } : withExtras;
     return details ? { ...withWeek, details } : withWeek;
   });
 }

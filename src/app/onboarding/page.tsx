@@ -10,19 +10,23 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { createCategory, listCategories } from "@/lib/firestore/categoriesTags";
-import { db } from "@/lib/firebase";
 import { getDefaultSubcategoriesForMain, validateCustomInterestName, validateCustomSubtopicName } from "@/lib/defaultTaxonomy";
 import { normalizeUserInterests } from "@/lib/userInterests";
 import type { Category, OnboardingRoadmapOffer, UserInterest } from "@/types";
 import { ChevronRight, Check, SkipForward } from "lucide-react";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { toast } from "sonner";
 import { buildInterestSuggestion } from "@/lib/userInterests";
 import { trackLearningEvent } from "@/lib/analytics";
+import { usePlan } from "@/components/plan/PlanProvider";
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, completeOnboarding } = useAuth();
+  const plan = usePlan();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
   const [categories, setCategories] = React.useState<Category[]>([]);
   const [selected, setSelected] = React.useState<string[]>([]);
@@ -37,6 +41,7 @@ export default function OnboardingPage() {
   const [suggestedCategoryId, setSuggestedCategoryId] = React.useState<string | null>(null);
   const [suggestionLoading, setSuggestionLoading] = React.useState(false);
   const suggestionTrayRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  const hydratedRef = React.useRef(false);
   const selectedCategories = React.useMemo(
     () => categories.filter((category) => selected.includes(category.id)),
     [categories, selected]
@@ -44,19 +49,19 @@ export default function OnboardingPage() {
 
   React.useEffect(() => {
     if (!user) return;
-    void (async () => {
-      try {
-        const nextCategories = await listCategories(user.uid);
-        setCategories(nextCategories);
-        const snap = await getDoc(doc(db, "users", user.uid));
-        const saved = normalizeUserInterests(((snap.data() as any)?.interests ?? []) as UserInterest[]);
-        setSelected(saved.map((item) => item.categoryId));
-        setSelectedSubtopics(Object.fromEntries(saved.map((item) => [item.categoryId, item.subtopics ?? []])));
-      } catch (error) {
-        console.error("Unable to load onboarding categories", error);
-      }
-    })();
+    listCategories(user.uid)
+      .then((nextCategories) => setCategories(nextCategories))
+      .catch((error: unknown) => console.error("Unable to load onboarding categories", error));
   }, [user]);
+
+  // Fill the existing selection once from the shared plan snapshot.
+  React.useEffect(() => {
+    if (!plan.ready || hydratedRef.current) return;
+    hydratedRef.current = true;
+    const saved = plan.data.interests;
+    setSelected(saved.map((item) => item.categoryId));
+    setSelectedSubtopics(Object.fromEntries(saved.map((item) => [item.categoryId, item.subtopics ?? []])));
+  }, [plan.ready, plan.data.interests]);
 
   React.useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -102,8 +107,8 @@ export default function OnboardingPage() {
       } else if (suggestion.cleanedName) {
         toast.success(`Did you mean “${suggestion.cleanedName}”?`);
       }
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to suggest a category.");
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Unable to suggest a category."));
     } finally {
       setSuggestionLoading(false);
     }
@@ -204,8 +209,8 @@ export default function OnboardingPage() {
       await completeOnboarding();
       void trackLearningEvent(user.uid, "onboarding_skipped", {});
       router.replace("/dashboard");
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to skip onboarding right now.");
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Unable to skip onboarding right now."));
     } finally {
       setSaving(false);
     }
@@ -240,9 +245,23 @@ export default function OnboardingPage() {
           subtopics: selectedSubtopics[categoryId] ?? [],
         }))
       );
-      await updateDoc(doc(db, "users", user.uid), { interests: next });
+      const previous = plan.data.interests;
+      const ok = await plan.apply({ type: "set-interest", interests: next });
+      if (!ok) return;
       await completeOnboarding();
       void trackLearningEvent(user.uid, "onboarding_completed", { interestCount: next.length });
+
+      const previousIds = new Set(previous.map((item) => item.categoryId));
+      for (const interest of next) {
+        if (previousIds.has(interest.categoryId)) continue;
+        const category = categories.find((item) => item.id === interest.categoryId);
+        plan.emit({
+          type: "interest-added",
+          categoryId: interest.categoryId,
+          level: interest.level ?? null,
+          categoryName: category?.name ?? interest.categoryId,
+        });
+      }
 
       if (next.length > 1) {
         toast.success(`Saved ${next.length} topics. Pick one on the next screen to build its roadmap.`);
@@ -250,8 +269,8 @@ export default function OnboardingPage() {
         toast.success("Your interests were saved.");
       }
       router.replace(roadmapHandoffHref(next));
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to save your interests.");
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Unable to save your interests."));
     } finally {
       setSaving(false);
     }

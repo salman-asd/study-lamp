@@ -158,6 +158,29 @@ export function hasCompletedInterestSelection(profileLike: { interests?: Array<P
  * a fallback so accounts created before this flag existed are not dumped back
  * into onboarding once they've already chosen topics.
  */
+export function mergeInterestSelection(
+  existingLevels: Record<string, UserInterestLevel>,
+  selectedIds: string[],
+  subtopicsById: Record<string, string[]>
+): UserInterest[] {
+  const seen = new Set<string>();
+  const next: UserInterest[] = [];
+
+  for (const categoryId of selectedIds ?? []) {
+    if (!categoryId || seen.has(categoryId)) continue;
+    seen.add(categoryId);
+    next.push({
+      categoryId,
+      level: existingLevels[categoryId] ?? null,
+      ...(Array.isArray(subtopicsById[categoryId])
+        ? { subtopics: Array.from(new Set(subtopicsById[categoryId].map((topic) => String(topic ?? "").trim()).filter(Boolean))) }
+        : {}),
+    });
+  }
+
+  return next;
+}
+
 export function hasCompletedOnboarding(
   profileLike: { interests?: Array<Partial<UserInterest> | null | undefined> | null; onboardingCompletedAt?: unknown } | null | undefined
 ): boolean {

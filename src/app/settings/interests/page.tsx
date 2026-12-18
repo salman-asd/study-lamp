@@ -11,16 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createCategory, listCategories } from "@/lib/firestore/categoriesTags";
 import { getDefaultSubcategoriesForMain, validateCustomInterestName, validateCustomSubtopicName } from "@/lib/defaultTaxonomy";
-import { normalizeUserInterests } from "@/lib/userInterests";
-import type { Category, UserInterest } from "@/types";
+import { mergeInterestSelection } from "@/lib/userInterests";
+import type { InterestLevel } from "@/types";
+import type { Category } from "@/types";
 import { Check } from "lucide-react";
 import { TourChip } from "@/components/tour/TourChip";
 import { PageInfo } from "@/components/shared/PageInfo";
 import { GuideCard, GuideList, GuideSection } from "@/components/shared/GuideCard";
 import { toast } from "sonner";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { useAiLanguage } from "@/hooks/useAiLanguage";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 
 export default function InterestsSettingsPage() {
   return (
@@ -32,11 +33,13 @@ export default function InterestsSettingsPage() {
 
 function InterestsContent() {
   const { user } = useAuth();
+  const plan = usePlan();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
-  const [loading, setLoading] = React.useState(true);
+  const [categoriesLoading, setCategoriesLoading] = React.useState(true);
   const [interestCategories, setInterestCategories] = React.useState<Category[]>([]);
   const [selectedInterestIds, setSelectedInterestIds] = React.useState<string[]>([]);
   const [selectedSubtopics, setSelectedSubtopics] = React.useState<Record<string, string[]>>({});
+  const [existingLevels, setExistingLevels] = React.useState<Record<string, InterestLevel>>({});
   const [customSubtopicInputs, setCustomSubtopicInputs] = React.useState<Record<string, string>>({});
   const [subtopicSuggestions, setSubtopicSuggestions] = React.useState<Record<string, string | null>>({});
   const [subtopicSuggestionLoading, setSubtopicSuggestionLoading] = React.useState<Record<string, boolean>>({});
@@ -44,33 +47,34 @@ function InterestsContent() {
   const [customInterestInput, setCustomInterestInput] = React.useState("");
   const [savingInterests, setSavingInterests] = React.useState(false);
   const [savingCustomInterest, setSavingCustomInterest] = React.useState(false);
+  const hydratedRef = React.useRef(false);
+  const loading = categoriesLoading || !plan.ready;
 
   const selectedCategories = React.useMemo(
     () => interestCategories.filter((category) => selectedInterestIds.includes(category.id)),
     [interestCategories, selectedInterestIds]
   );
 
-  const load = React.useCallback(async () => {
+  React.useEffect(() => {
     if (!user) return;
-    setLoading(true);
-    try {
-      const [nextCategories, profileSnap] = await Promise.all([
-        listCategories(user.uid),
-        getDoc(doc(db, "users", user.uid)),
-      ]);
-      const savedInterests = normalizeUserInterests(((profileSnap.data() as any)?.interests ?? []) as UserInterest[]);
-
-      setInterestCategories(nextCategories);
-      setSelectedInterestIds(savedInterests.map((item) => item.categoryId));
-      setSelectedSubtopics(Object.fromEntries(savedInterests.map((item) => [item.categoryId, item.subtopics ?? []])));
-    } catch (error: any) {
-      toast.error(error?.message || "Failed to load your interests.");
-    } finally {
-      setLoading(false);
-    }
+    setCategoriesLoading(true);
+    listCategories(user.uid)
+      .then((nextCategories) => setInterestCategories(nextCategories))
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error && error.message ? error.message : "Failed to load your interests.");
+      })
+      .finally(() => setCategoriesLoading(false));
   }, [user]);
 
-  React.useEffect(() => { load(); }, [load]);
+  // Fill the editable selection once from the shared plan snapshot.
+  React.useEffect(() => {
+    if (!plan.ready || hydratedRef.current) return;
+    hydratedRef.current = true;
+    const savedInterests = plan.data.interests;
+    setSelectedInterestIds(savedInterests.map((item) => item.categoryId));
+    setSelectedSubtopics(Object.fromEntries(savedInterests.map((item) => [item.categoryId, item.subtopics ?? []])));
+    setExistingLevels(Object.fromEntries(savedInterests.map((item) => [item.categoryId, item.level])));
+  }, [plan.ready, plan.data.interests]);
 
   React.useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -88,15 +92,37 @@ function InterestsContent() {
     if (!user) return;
     setSavingInterests(true);
     try {
-      const interests = normalizeUserInterests(selectedInterestIds.map((categoryId) => ({
-        categoryId,
-        level: null,
-        subtopics: selectedSubtopics[categoryId] ?? [],
-      })));
-      await updateDoc(doc(db, "users", user.uid), { interests });
+      const interests = mergeInterestSelection(
+        existingLevels,
+        selectedInterestIds,
+        selectedSubtopics
+      );
+      const previous = plan.data.interests;
+      const ok = await plan.apply({ type: "set-interest", interests });
+      if (!ok) return;
       toast.success("Your interests were saved.");
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to save your interests.");
+
+      const previousById = new Map(previous.map((item) => [item.categoryId, item]));
+      const nextById = new Map(interests.map((item) => [item.categoryId, item]));
+      for (const interest of interests) {
+        const prev = previousById.get(interest.categoryId);
+        if (!prev) {
+          plan.emit({ type: "interest-added", categoryId: interest.categoryId, level: interest.level ?? null });
+        }
+        const prevSubs = new Set(prev?.subtopics ?? []);
+        const nextSubs = new Set(interest.subtopics ?? []);
+        for (const subtopic of nextSubs) {
+          if (!prevSubs.has(subtopic)) plan.emit({ type: "subtopic-added", categoryId: interest.categoryId, subtopic });
+        }
+        for (const subtopic of prevSubs) {
+          if (!nextSubs.has(subtopic)) plan.emit({ type: "subtopic-removed", categoryId: interest.categoryId, subtopic });
+        }
+      }
+      for (const prev of previous) {
+        if (!nextById.has(prev.categoryId)) plan.emit({ type: "interest-removed", categoryId: prev.categoryId });
+      }
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Unable to save your interests.");
     } finally {
       setSavingInterests(false);
     }
@@ -113,11 +139,14 @@ function InterestsContent() {
     setSavingCustomInterest(true);
     try {
       const categoryId = await createCategory(validation.normalized, user.uid);
+      const ok = await plan.apply({ type: "add-interest", categoryId, level: null });
+      if (!ok) return;
       setSelectedInterestIds((prev) => (prev.includes(categoryId) ? prev : [...prev, categoryId]));
       setCustomInterestInput("");
       toast.success(`${validation.normalized} was added to your interests.`);
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to add this topic.");
+      plan.emit({ type: "interest-added", categoryId, level: null, categoryName: validation.normalized });
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Unable to add this topic.");
     } finally {
       setSavingCustomInterest(false);
     }
@@ -188,6 +217,8 @@ function InterestsContent() {
           <p className="text-sm text-muted-foreground">Choose your main learning topics and refine them with the most relevant subtopics.</p>
           <TourChip tourId="settings-interests" className="mt-2" />
         </div>
+
+        <PlanSuggestions />
 
         <GuideCard id="interests" title="How interests work" tourAnchor="int-guide" forceOpen={!loading && selectedInterestIds.length === 0}>
           <GuideSection title="What they do">

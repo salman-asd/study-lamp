@@ -1,5 +1,6 @@
-import type { Goal, LearningRoadmap, UserInterest } from "@/types";
-import { selectActiveRoadmap, resolveCurrentStep } from "@/lib/recommendations";
+import type { Goal, LearningRoadmap, UserInterest, RoadmapProgress } from "@/types";
+import { selectActiveRoadmap } from "@/lib/recommendations";
+import { reconcileRoadmapProgress, resolveCurrentStepWithProgress } from "@/lib/roadmapGoalUtils";
 import { computeDailyPace, calculateGoalProgress } from "@/lib/goalUtils";
 
 /**
@@ -57,10 +58,10 @@ export interface RoadmapFocusRow {
   level: string;
   roadmapId: string | null;
   stepCount: number;
-  completedVideos: number;
+  completedSteps: number;
   currentStepIndex: number;
   currentStepTitle: string;
-  /** Step index / step count, as a percentage. */
+  /** Completed steps / step count, as a percentage. */
   progressPercent: number;
 }
 
@@ -68,17 +69,14 @@ export interface RoadmapFocusRow {
  * One row per active focus area (interest that has a roadmap with steps),
  * carrying both the topic name and the real current step.
  *
- * Both fields were wrong on the old dashboard: the title was a category id,
- * and "next step" was guessed by indexing into the steps array with a count
- * computed from a *different* total than the progress bar used — so the label
- * and the bar could disagree. Both now come from resolveCurrentStep, which is
- * the same function Phase C3's recommendations use, so the roadmap page, the
+ * Now uses RoadmapProgress (step statuses) instead of video counts for real progress.
+ * Both fields come from resolveCurrentStepWithProgress, so the roadmap page, the
  * recommendations, and this card all agree on "where am I".
  */
 export function buildRoadmapFocusRows(
   interests: UserInterest[],
   roadmaps: LearningRoadmap[],
-  videos: Array<{ id: string; categoryId?: string | null; status?: string | null }>,
+  progressMap: Map<string, RoadmapProgress>, // key: roadmapId
   names: Map<string, string>
 ): RoadmapFocusRow[] {
   const rows: RoadmapFocusRow[] = [];
@@ -90,7 +88,9 @@ export function buildRoadmapFocusRows(
       forCategory.find((r) => (r.steps?.length ?? 0) > 0);
     if (!roadmap) continue;
 
-    const { step, index, completedVideos } = resolveCurrentStep(roadmap, videos as any);
+    const storedProgress = progressMap.get(roadmap.id) ?? null;
+    const progress = storedProgress ? reconcileRoadmapProgress(roadmap, storedProgress) : null;
+    const { step, index, completedSteps } = resolveCurrentStepWithProgress(roadmap, progress);
     const stepCount = roadmap.steps.length;
 
     rows.push({
@@ -100,10 +100,10 @@ export function buildRoadmapFocusRows(
       level: roadmap.level,
       roadmapId: roadmap.id,
       stepCount,
-      completedVideos,
+      completedSteps,
       currentStepIndex: index,
       currentStepTitle: step?.title || `Step ${index + 1}`,
-      progressPercent: stepCount > 0 ? Math.round(((index + 1) / stepCount) * 100) : 0,
+      progressPercent: stepCount > 0 ? Math.round((completedSteps / stepCount) * 100) : 0,
     });
   }
 

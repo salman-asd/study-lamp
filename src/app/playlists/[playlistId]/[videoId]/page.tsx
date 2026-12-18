@@ -41,6 +41,8 @@ import type { PersonalVideo, PriorityLevel, QuizQuestion } from "@/types";
 import { toast } from "sonner";
 import { getBackToPlaylistHref } from "@/lib/watchPage";
 import { trackLearningEvent } from "@/lib/analytics";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 
 // Personal videos reuse the notes/summaries collections but namespace the
 // doc id with a "p_" prefix so they can never collide with a shared-library
@@ -60,6 +62,7 @@ function PersonalVideoContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
+  const plan = usePlan();
   const confirm = useConfirm();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
   const ownerId = searchParams.get("owner") || user?.uid || "";
@@ -343,7 +346,15 @@ function PersonalVideoContent() {
     lastProgressSaveRef.current = Date.now();
     previousProgressRef.current = finalSeconds;
     setVideo((v) => (v ? { ...v, status: "completed", currentPositionSeconds: finalSeconds, watchedPercentage: 100 } : v));
-    if (user && !isViewingOther) void trackLearningEvent(user.uid, "video_completed", { videoId: video.id, playlistId });
+    if (user && !isViewingOther) {
+      void trackLearningEvent(user.uid, "video_completed", { videoId: video.id, playlistId });
+      plan.emit({
+        type: "video-completed",
+        categoryId: video.categoryId ?? undefined,
+        videoId: video.id,
+        videoTitle: video.title,
+      });
+    }
 
     if (autoPlay && next) {
       toast.success(`Completed. Starting "${next.title}" next.`);
@@ -379,6 +390,14 @@ function PersonalVideoContent() {
     const nextVal = video.status !== "completed";
     await setPersonalVideoWatched(ownerId, playlistId, video.id, nextVal);
     setVideo((v) => (v ? { ...v, status: nextVal ? "completed" : "not_started", watchedPercentage: nextVal ? 100 : 0 } : v));
+    if (nextVal && user && !isViewingOther) {
+      plan.emit({
+        type: "video-completed",
+        categoryId: video.categoryId ?? undefined,
+        videoId: video.id,
+        videoTitle: video.title,
+      });
+    }
   }
 
   React.useEffect(() => {
@@ -412,6 +431,7 @@ function PersonalVideoContent() {
 
   return (
     <AppShell>
+      <PlanSuggestions max={1} className="mx-auto mb-2 max-w-4xl" />
       <WatchLayout
         backHref={backToPlaylistHref}
         stickyPlayer={!!video.youtubeVideoId || video.platform === "google_drive"}

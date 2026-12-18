@@ -18,7 +18,7 @@ function focusRow(overrides: Partial<RoadmapFocusRow> = {}): RoadmapFocusRow {
     level: "basic",
     roadmapId: "r1",
     stepCount: 5,
-    completedVideos: 1,
+    completedSteps: 1,
     currentStepIndex: 1,
     currentStepTitle: "Routing",
     progressPercent: 40,

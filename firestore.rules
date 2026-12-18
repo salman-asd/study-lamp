@@ -292,7 +292,9 @@ service cloud.firestore {
           optionalString(request.resource.data, 'title', 500) &&
           optionalString(request.resource.data, 'notes', 5000) &&
           optionalNullableEnum(request.resource.data, 'priority', ['high', 'medium', 'low']) &&
-          optionalBool(request.resource.data, 'completed');
+          optionalBool(request.resource.data, 'completed') &&
+          optionalString(request.resource.data, 'roadmapId', 40) &&
+          optionalString(request.resource.data, 'roadmapStepId', 40);
       }
 
       // In-app notifications. Trigger-based notifications are written by
@@ -413,8 +415,37 @@ service cloud.firestore {
           request.resource.data.categoryId is string &&
           request.resource.data.level in ['basic', 'intermediate', 'advanced'] &&
           request.resource.data.steps is list &&
+          request.resource.data.steps.size() <= 60 &&
+          (!('phases' in request.resource.data) || (
+            request.resource.data.phases is list &&
+            request.resource.data.phases.size() <= 6
+          )) &&
+          optionalString(request.resource.data, 'archivedAt', 40) &&
           optionalTimestamp(request.resource.data, 'adoptedFromTemplateAt') &&
           optionalTimestamp(request.resource.data, 'updatedAt');
+        allow delete: if isSelf(uid) || isAdmin();
+      }
+
+      // Per-user step statuses for a roadmap (todo/learning/done/skipped).
+      // Keyed by roadmapId so one doc maps 1:1 onto learningRoadmaps/{roadmapId}.
+      match /roadmapProgress/{roadmapId} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create, update: if isSelf(uid) &&
+          request.resource.data.roadmapId is string &&
+          request.resource.data.roadmapId.size() <= 200 &&
+          request.resource.data.categoryId is string &&
+          request.resource.data.categoryId.size() <= 200 &&
+          request.resource.data.level in ['basic', 'intermediate', 'advanced'] &&
+          request.resource.data.steps is list &&
+          request.resource.data.steps.size() <= 200 &&
+          request.resource.data.currentStepIndex is int &&
+          request.resource.data.currentStepIndex >= 0 &&
+          request.resource.data.currentStepIndex <= 200 &&
+          request.resource.data.completedSteps is int &&
+          request.resource.data.completedSteps >= 0 &&
+          request.resource.data.completedSteps <= 200 &&
+          request.resource.data.updatedAt is string &&
+          request.resource.data.updatedAt.size() <= 40;
         allow delete: if isSelf(uid) || isAdmin();
       }
 

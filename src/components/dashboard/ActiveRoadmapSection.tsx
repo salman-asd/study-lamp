@@ -34,7 +34,7 @@ export function ActiveRoadmapSection({ rows }: { rows: RoadmapFocusRow[] }) {
               <Progress value={row.progressPercent} className="h-1.5" />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              {row.completedVideos} completed video{row.completedVideos === 1 ? "" : "s"} in this topic
+              {row.completedSteps} of {row.stepCount} step{row.stepCount === 1 ? "" : "s"} completed
             </p>
           </div>
         ))}

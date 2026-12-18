@@ -11,7 +11,7 @@ import {
   pickPrimaryFocus,
   resolveCategoryName,
 } from "./dashboardUtils";
-import type { Category, Goal, LearningRoadmap, UserInterest } from "@/types";
+import type { Category, Goal, LearningRoadmap, UserInterest, RoadmapProgress } from "@/types";
 
 // ── Fixtures ────────────────────────────────
 // Kept as factory functions rather than inline literals so the object nesting
@@ -108,51 +108,80 @@ describe("buildCategoryNameMap / resolveCategoryName", () => {
   });
 });
 
+function makeProgress(overrides: Partial<RoadmapProgress> = {}): RoadmapProgress {
+  const base: RoadmapProgress = {
+    roadmapId: "r1",
+    categoryId: "catReact",
+    level: "basic",
+    steps: [
+      { stepId: "0", status: "todo", doneAt: null, updatedAt: "2026-01-01T00:00:00Z" },
+      { stepId: "1", status: "todo", doneAt: null, updatedAt: "2026-01-01T00:00:00Z" },
+      { stepId: "2", status: "todo", doneAt: null, updatedAt: "2026-01-01T00:00:00Z" },
+    ],
+    currentStepIndex: 0,
+    completedSteps: 0,
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+  return { ...base, ...overrides };
+}
+
+function progressMap(...entries: RoadmapProgress[]) {
+  return new Map(entries.map((p) => [p.roadmapId, p]));
+}
+
 describe("buildRoadmapFocusRows (the wrong-title bug)", () => {
   it("renders the category NAME, never the raw category id", () => {
-    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], [], buildCategoryNameMap(CATEGORIES));
+    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], new Map(), buildCategoryNameMap(CATEGORIES));
     assert.equal(rows.length, 1);
     assert.equal(rows[0].categoryName, "React");
     assert.notEqual(rows[0].categoryName, "catReact");
   });
 
   it("reports the real current step and a progress percent that agrees with it", () => {
-    const videos = [
-      { id: "v1", categoryId: "catReact", state: { status: "completed" } },
-      { id: "v2", categoryId: "catReact", state: { status: "completed" } },
-    ];
-    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], videos, buildCategoryNameMap(CATEGORIES));
+    const progress = makeProgress({
+      steps: [
+        { stepId: "0", status: "done", doneAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+        { stepId: "1", status: "done", doneAt: "2026-01-02T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" },
+        { stepId: "2", status: "todo", doneAt: null, updatedAt: "2026-01-01T00:00:00Z" },
+      ],
+      currentStepIndex: 2,
+      completedSteps: 2,
+    });
+    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], progressMap(progress), buildCategoryNameMap(CATEGORIES));
     assert.equal(rows[0].currentStepIndex, 2);
     assert.equal(rows[0].currentStepTitle, "Data fetching");
-    assert.equal(rows[0].completedVideos, 2);
-    // On the final step, so the bar reads 100% — the user has reached the end
-    // of the roadmap even though only 2 of 3 steps were "consumed".
-    assert.equal(rows[0].progressPercent, 100);
+    assert.equal(rows[0].completedSteps, 2);
+    // 2 of 3 completed => 67%.
+    assert.equal(rows[0].progressPercent, 67);
   });
 
-  it("caps at the last step instead of running off the end", () => {
-    const videos = Array.from({ length: 10 }, (_, i) => ({
-      id: `v${i}`,
-      categoryId: "catReact",
-      state: { status: "completed" },
-    }));
-    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], videos, buildCategoryNameMap(CATEGORIES));
-    assert.equal(rows[0].currentStepIndex, 2);
-    assert.equal(rows[0].currentStepTitle, "Data fetching");
+  it("all steps done reports 100%", () => {
+    const progress = makeProgress({
+      steps: [
+        { stepId: "0", status: "done", doneAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+        { stepId: "1", status: "done", doneAt: "2026-01-02T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" },
+        { stepId: "2", status: "done", doneAt: "2026-01-03T00:00:00Z", updatedAt: "2026-01-03T00:00:00Z" },
+      ],
+      currentStepIndex: 2,
+      completedSteps: 3,
+    });
+    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap()], progressMap(progress), buildCategoryNameMap(CATEGORIES));
+    assert.equal(rows[0].completedSteps, 3);
+    assert.equal(rows[0].progressPercent, 100);
   });
 
   it("skips an interest that has no roadmap at all", () => {
     const rows = buildRoadmapFocusRows(
       [{ categoryId: "catPython", level: null }],
       [makeRoadmap()],
-      [],
+      new Map(),
       buildCategoryNameMap(CATEGORIES)
     );
     assert.deepEqual(rows, []);
   });
 
   it("skips a roadmap with no steps", () => {
-    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap({ steps: [] })], [], buildCategoryNameMap(CATEGORIES));
+    const rows = buildRoadmapFocusRows(INTERESTS, [makeRoadmap({ steps: [] })], new Map(), buildCategoryNameMap(CATEGORIES));
     assert.deepEqual(rows, []);
   });
 });

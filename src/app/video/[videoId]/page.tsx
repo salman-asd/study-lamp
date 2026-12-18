@@ -37,6 +37,8 @@ import type { Bookmark, PriorityLevel, QuizQuestion, UserVideoState, Video } fro
 import { Bookmark as BookmarkIcon, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { getBackToPlaylistHref } from "@/lib/watchPage";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 
 export default function VideoPage() {
   return (
@@ -52,6 +54,7 @@ function VideoPageContent() {
   const router = useRouter();
   const playlistId = searchParams.get("playlist") || "";
   const { user } = useAuth();
+  const plan = usePlan();
   const confirm = useConfirm();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
 
@@ -316,6 +319,12 @@ function VideoPageContent() {
     previousProgressRef.current = finalSeconds;
     setState((s) => ({ ...(s as UserVideoState), status: "completed", currentPositionSeconds: finalSeconds, watchedPercentage: 100 }));
     toast.success("Nice work — video completed!");
+    plan.emit({
+      type: "video-completed",
+      categoryId: video.categoryId ?? undefined,
+      videoId: video.id,
+      videoTitle: video.title,
+    });
   }
 
   async function handleToggleFavorite() {
@@ -344,6 +353,14 @@ function VideoPageContent() {
     const nextVal = state?.status !== "completed";
     await setWatchedStatus(user.uid, video.id, video.playlistId, nextVal);
     setState((s) => ({ ...(s as UserVideoState), status: nextVal ? "completed" : "not_started", watchedPercentage: nextVal ? 100 : 0 }));
+    if (nextVal) {
+      plan.emit({
+        type: "video-completed",
+        categoryId: video.categoryId ?? undefined,
+        videoId: video.id,
+        videoTitle: video.title,
+      });
+    }
   }
 
   async function handleAddBookmark() {
@@ -386,6 +403,7 @@ function VideoPageContent() {
 
   return (
     <AppShell>
+      <PlanSuggestions max={1} className="mx-auto mb-2 max-w-4xl" />
       <WatchLayout
         backHref={backToPlaylistHref}
         stickyPlayer={!!video.youtubeVideoId}
