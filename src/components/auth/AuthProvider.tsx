@@ -5,6 +5,7 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   GoogleAuthProvider,
   signOut as fbSignOut,
   sendPasswordResetEmail,
@@ -25,6 +26,7 @@ import { clearLocalBlobs } from "@/lib/blobClientBrowser";
 import { clearNoteKey } from "@/lib/notes/keyCache";
 import { clearAllDrafts } from "@/lib/notes/drafts";
 import type { UserProfile } from "@/types";
+import { isPwaStandalone } from "@/lib/pwa";
 
 interface AuthContextValue {
   user: User | null;
@@ -206,12 +208,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = React.useCallback(async () => {
     const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, provider);
-    } catch (error: any) {
+      if (isPwaStandalone(navigator, window.matchMedia)) {
+        await signInWithRedirect(auth, provider);
+      } else {
+        await signInWithPopup(auth, provider);
+      }
+    } catch (error: unknown) {
       // Someone already has a password-based account under this email and
       // tried Google sign-in — give a specific, actionable message instead
       // of letting a cryptic Firebase error code reach the UI unhandled.
-      if (error?.code === "auth/account-exists-with-different-credential") {
+      if (typeof error === "object" && error !== null && "code" in error &&
+          (error as { code?: string }).code === "auth/account-exists-with-different-credential") {
         throw new Error(
           "An account already exists with this email using a different sign-in method. Try signing in with your email and password instead."
         );

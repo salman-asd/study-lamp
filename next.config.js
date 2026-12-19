@@ -58,6 +58,7 @@ const csp = [
     authDomainOrigin,
   ].filter(Boolean).join(" "),
   "worker-src 'self' blob:",
+  "manifest-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -104,6 +105,14 @@ const nextConfig = {
           { key: cspHeaderName, value: csp },
           // Deliberately NO Cross-Origin-Opener-Policy: it can break the Google sign-in popup.
           // If you add one later, it must be "same-origin-allow-popups".
+        ],
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
         ],
       },
       {

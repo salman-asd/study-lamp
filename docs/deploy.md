@@ -92,6 +92,18 @@ Heavy routes declare `export const maxDuration = 60;`:
 
 Vercel caps this by plan, and the cap can change. Check the current limits in the Vercel docs and your plan. If your plan allows less than 60 s, lower the value in each file, or large imports and AI calls will be cut off.
 
+## PWA releases
+
+The app uses a hand-written `public/sw.js` and does not cache API or Firebase traffic. Each release keeps a release-safe cache version:
+
+1. Update `VERSION` in `public/sw.js` (for example `sl-2`) and redeploy all static assets.
+2. Confirm `/sw.js` is served with `no-cache, no-store, must-revalidate`.
+3. Confirm PNG icons exist under `public/icons/`; never ship transparency in `apple-touch-icon.png`.
+4. Keep Vercel and Hostinger on the same Firebase auth configuration. The app is installed separately for each origin.
+5. Test network-first navigations and the `/offline` fallback before announcing the release.
+
+When a new worker waits, the app shows a reload action instead of restarting silently. Do not raise `skipWaiting` while a user is editing or submitting work.
+
 ## Content-Security-Policy
 
 `next.config.js` ships `Content-Security-Policy-Report-Only`: violations appear in the browser console (DevTools → Console, "Content Security Policy" messages) and nothing is blocked. No report endpoint is configured.
