@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
-import type { LearningRoadmap } from "@/types";
+import type { LearningRoadmap, RoadmapStepStatus } from "@/types";
 import {
   buildWeeklyDiagramGraph,
   diagramBounds,
@@ -33,19 +33,77 @@ function isLightColor(value?: string): boolean {
  * node/edge graph (positions included) with pan/zoom. Otherwise we draw the
  * user's own weekly plan as a diagram, so the visual view is never empty.
  */
+export interface RoadmapDiagramReferenceInfo {
+  /** True when a live roadmap.sh graph is rendered; false for the plan fallback. */
+  matched: boolean;
+  /** Reference topic names extracted from the graph (<= 140); empty for fallback. */
+  concepts: string[];
+  loading: boolean;
+  error: string | null;
+  title: string | null;
+  sourceUrl: string | null;
+}
+
+function nodeStatusColors(status: RoadmapStepStatus): {
+  background: string;
+  border: string;
+  text: string;
+  borderStyle: "solid" | "dashed";
+} {
+  if (status === "done") {
+    return {
+      background: "hsl(var(--primary))",
+      border: "hsl(var(--primary))",
+      text: "hsl(var(--primary-foreground))",
+      borderStyle: "solid",
+    };
+  }
+  if (status === "learning") {
+    return {
+      background: "hsl(var(--accent) / 0.22)",
+      border: "hsl(var(--accent))",
+      text: "hsl(var(--foreground))",
+      borderStyle: "solid",
+    };
+  }
+  if (status === "skipped") {
+    return {
+      background: "hsl(var(--muted))",
+      border: "hsl(var(--border))",
+      text: "hsl(var(--muted-foreground))",
+      borderStyle: "solid",
+    };
+  }
+  return {
+    background: "hsl(var(--background))",
+    border: "hsl(var(--primary) / 0.65)",
+    text: "hsl(var(--foreground))",
+    borderStyle: "dashed",
+  };
+}
+
 export function RoadmapDiagram({
   categoryName,
   subtopics,
   roadmap,
+  nodeStatus,
+  footer,
 }: {
   categoryName: string;
   subtopics: string[];
   roadmap: LearningRoadmap | undefined;
+  /** Optional status lookup for rendering student progress on reference nodes. */
+  nodeStatus?: (label: string) => RoadmapStepStatus | null;
+  /** Optional footer render prop receiving the fetched reference concepts. */
+  footer?: (info: RoadmapDiagramReferenceInfo) => React.ReactNode;
 }) {
   const { user } = useAuth();
-  const [reference, setReference] = React.useState<RoadmapDiagramGraph | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [loaded, setLoaded] = React.useState<{
+    key: string;
+    reference: RoadmapDiagramGraph | null;
+    concepts: string[];
+    error: string | null;
+  } | null>(null);
 
   const fallback = React.useMemo(
     () =>
@@ -60,16 +118,16 @@ export function RoadmapDiagram({
   // Parents often pass a fresh [] for "no subtopics"; depend on its contents
   // so the reference fetch does not restart on every render.
   const subtopicsKey = subtopics.join("\u0000");
+  const requestKey = `${roadmap?.referenceSlug ?? ""}\u0000${categoryName}\u0000${subtopicsKey}`;
+  const current = loaded && loaded.key === requestKey ? loaded : null;
+  const reference = current?.reference ?? null;
+  const concepts = current?.concepts ?? [];
+  const loadError = current?.error ?? null;
+  const loading = !!user && current === null;
 
   React.useEffect(() => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
+    if (!user) return;
     const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-
     const params = new URLSearchParams();
     if (roadmap?.referenceSlug) params.set("slug", roadmap.referenceSlug);
     else params.set("categoryName", categoryName);
@@ -79,6 +137,7 @@ export function RoadmapDiagram({
     (async () => {
       try {
         const token = await user.getIdToken();
+        if (controller.signal.aborted) return;
         const res = await fetch(`/api/roadmap/reference?${params.toString()}`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
@@ -86,30 +145,38 @@ export function RoadmapDiagram({
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.error || "Could not load the roadmap reference.");
         if (data?.matched && Array.isArray(data.nodes)) {
-          setReference(data as RoadmapDiagramGraph);
+          const nextConcepts = Array.isArray(data.concepts)
+            ? (data.concepts as unknown[]).filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            : [];
+          setLoaded({
+            key: requestKey,
+            reference: data as RoadmapDiagramGraph,
+            concepts: nextConcepts,
+            error: null,
+          });
         } else {
-          setReference(null);
+          setLoaded({ key: requestKey, reference: null, concepts: [], error: null });
         }
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
-        setReference(null);
-        setLoadError(error instanceof Error ? error.message : "Could not load the roadmap reference.");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setLoaded({
+          key: requestKey,
+          reference: null,
+          concepts: [],
+          error: error instanceof Error ? error.message : "Could not load the roadmap reference.",
+        });
       }
     })();
 
     return () => controller.abort();
-  }, [user, categoryName, subtopicsKey, roadmap?.referenceSlug]);
+  }, [user, categoryName, subtopicsKey, roadmap?.referenceSlug, requestKey]);
 
   const graph = reference ?? fallback;
   const bounds = React.useMemo(() => diagramBounds(graph.nodes), [graph]);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const interactedRef = React.useRef(false);
-  const dragRef = React.useRef<{ pointerId: number; startX: number; startY: number; viewX: number; viewY: number } | null>(null);
+  const dragRef = React.useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
   const [view, setView] = React.useState({ x: 0, y: 0, k: 1 });
-  const viewRef = React.useRef(view);
-  viewRef.current = view;
 
   const fit = React.useCallback(() => {
     const el = containerRef.current;
@@ -155,14 +222,15 @@ export function RoadmapDiagram({
       const rect = el.getBoundingClientRect();
       const px = event.clientX - rect.left;
       const py = event.clientY - rect.top;
-      const current = viewRef.current;
-      const nextK = clamp(current.k * (event.deltaY < 0 ? 1.12 : 0.89), MIN_SCALE, MAX_SCALE);
-      const ratio = nextK / current.k;
       interactedRef.current = true;
-      setView({
-        k: nextK,
-        x: px - (px - current.x) * ratio,
-        y: py - (py - current.y) * ratio,
+      setView((current) => {
+        const nextK = clamp(current.k * (event.deltaY < 0 ? 1.12 : 0.89), MIN_SCALE, MAX_SCALE);
+        const ratio = nextK / current.k;
+        return {
+          k: nextK,
+          x: px - (px - current.x) * ratio,
+          y: py - (py - current.y) * ratio,
+        };
       });
     };
 
@@ -172,29 +240,27 @@ export function RoadmapDiagram({
 
   function zoomBy(factor: number) {
     const el = containerRef.current;
-    const current = viewRef.current;
     const px = el ? el.clientWidth / 2 : 400;
     const py = el ? el.clientHeight / 2 : 240;
-    const nextK = clamp(current.k * factor, MIN_SCALE, MAX_SCALE);
-    const ratio = nextK / current.k;
     interactedRef.current = true;
-    setView({
-      k: nextK,
-      x: px - (px - current.x) * ratio,
-      y: py - (py - current.y) * ratio,
+    setView((current) => {
+      const nextK = clamp(current.k * factor, MIN_SCALE, MAX_SCALE);
+      const ratio = nextK / current.k;
+      return {
+        k: nextK,
+        x: px - (px - current.x) * ratio,
+        y: py - (py - current.y) * ratio,
+      };
     });
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("[data-node-card]")) return;
-    const current = viewRef.current;
     dragRef.current = {
       pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      viewX: current.x,
-      viewY: current.y,
+      lastX: event.clientX,
+      lastY: event.clientY,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     interactedRef.current = true;
@@ -203,12 +269,12 @@ export function RoadmapDiagram({
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const current = viewRef.current;
-    setView({
-      ...current,
-      x: drag.viewX + (event.clientX - drag.startX),
-      y: drag.viewY + (event.clientY - drag.startY),
-    });
+    const dx = event.clientX - drag.lastX;
+    const dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (dx === 0 && dy === 0) return;
+    setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
   }
 
   function onPointerUp(event: React.PointerEvent<HTMLDivElement>) {
@@ -328,6 +394,7 @@ export function RoadmapDiagram({
               node={node}
               offsetX={bounds.minX}
               offsetY={bounds.minY}
+              status={nodeStatus ? nodeStatus(node.label) : null}
             />
           ))}
         </div>
@@ -344,6 +411,14 @@ export function RoadmapDiagram({
             ? `Showing your weekly plan as a diagram (${loadError}).`
             : "No roadmap.sh topic matched this category, so this diagram is generated from your weekly plan."}
       </p>
+      {footer?.({
+        matched: isReference,
+        concepts,
+        loading,
+        error: loadError,
+        title: isReference ? graph.title : null,
+        sourceUrl: isReference ? graph.sourceUrl ?? null : null,
+      })}
     </div>
   );
 }
@@ -393,34 +468,41 @@ function DiagramNodeCard({
   node,
   offsetX,
   offsetY,
+  status,
 }: {
   node: RoadmapDiagramNode;
   offsetX: number;
   offsetY: number;
+  status: RoadmapStepStatus | null;
 }) {
   if (node.type === "connector") return null;
 
   const isPlain = node.type === "title" || node.type === "label";
   const isButton = node.type === "button";
   const isDetail = node.type === "detail";
+  const statusColors = status && !isPlain ? nodeStatusColors(status) : null;
 
   const background =
-    !isPlain && !isLightColor(node.backgroundColor)
+    statusColors?.background ??
+    (!isPlain && !isLightColor(node.backgroundColor)
       ? node.backgroundColor
       : isDetail
         ? "hsl(var(--background))"
         : isPlain
           ? "transparent"
-          : "hsl(var(--card))";
+          : "hsl(var(--card))");
   const border =
-    node.borderColor && !isLightColor(node.borderColor)
+    statusColors?.border ??
+    (node.borderColor && !isLightColor(node.borderColor)
       ? node.borderColor
       : isPlain
         ? "transparent"
-        : "hsl(var(--border))";
-  const color = node.color && node.color.toLowerCase() !== "#000000"
-    ? node.color
-    : "hsl(var(--foreground))";
+        : "hsl(var(--border))");
+  const color =
+    statusColors?.text ??
+    (node.color && node.color.toLowerCase() !== "#000000"
+      ? node.color
+      : "hsl(var(--foreground))");
 
   const justify =
     node.type === "title" || node.type === "topic" || node.type === "subtopic" || isButton
@@ -442,11 +524,12 @@ function DiagramNodeCard({
         backgroundColor: background,
         borderColor: border,
         borderWidth: isPlain || isButton ? 0 : 1.2,
-        borderStyle: node.borderStyle || "solid",
+        borderStyle: statusColors?.borderStyle ?? node.borderStyle ?? "solid",
         color,
         fontWeight: weight,
         fontSize: node.fontSize || 14,
-        boxShadow: isPlain ? "none" : node.type === "step" || node.type === "topic" ? "0 1px 2px hsl(var(--border))" : "none",
+        boxShadow: isPlain ? "none" : statusColors ? `0 0 0 1px ${border}` : node.type === "step" || node.type === "topic" ? "0 1px 2px hsl(var(--border))" : "none",
+        textDecoration: status === "skipped" ? "line-through" : undefined,
       }}
     >
       <span
@@ -460,6 +543,8 @@ function DiagramNodeCard({
         }}
       >
         {node.label}
+        {!isPlain && status === "done" ? " ✓" : ""}
+        {!isPlain && status === "learning" ? " •" : ""}
       </span>
     </div>
   );

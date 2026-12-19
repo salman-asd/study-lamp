@@ -16,12 +16,13 @@ changing a key there changes it everywhere. Add a test line in `src/lib/shortcut
 | | `F` | Full screen |
 | | `<` or `[` / `>` or `]` | Slower / faster |
 | | `0` to `9` | Jump to 0% to 90% |
+| | `B` | Bookmark this moment (opens its label editor) |
 | Playlist | `Shift+N` / `Shift+P` | Next / previous video |
 | Quick actions | `A` | Save a video |
 | | `C` | Create a playlist |
 | | `/` | Search |
 | | `?` | Show the shortcut list |
-| Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `S` | Home, Playlists, Library, Study Materials, My Learning (Continue / Watch Later / Favorites tabs), Goals, Roadmap, Settings |
+| Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `B` `S` | Home, Playlists, Library, Study Materials, My Learning (Continue / Watch Later / Favorites tabs), Goals, Roadmap, Saved, Settings |
 | Layout | `Ctrl+\` / `⌘+\` | Collapse / expand the sidebar (remembered on this device) |
 
 ## Note (page tree and editor)

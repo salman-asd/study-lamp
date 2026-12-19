@@ -38,6 +38,7 @@ const NAV: Array<{ key: string; label: string; href: string }> = [
   { key: "f", label: "Go to Favorites", href: "/learning?tab=favorites" },
   { key: "o", label: "Go to Goals", href: "/goals" },
   { key: "r", label: "Go to Roadmap", href: "/roadmap" },
+  { key: "b", label: "Go to Saved", href: "/saved" },
   { key: "s", label: "Go to Settings", href: "/settings/general" },
 ];
 
@@ -62,6 +63,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "player.fullscreen", bindings: [["f"]], label: "Full screen", group: "Video player", scope: "player" },
   { id: "player.speedDown", bindings: [["<"], ["["]], label: "Slower", group: "Video player", scope: "player" },
   { id: "player.speedUp", bindings: [[">"], ["]"]], label: "Faster", group: "Video player", scope: "player" },
+  { id: "player.bookmark", bindings: [["b"]], label: "Bookmark this moment", group: "Video player", scope: "player" },
   ...PERCENT_JUMPS,
 
   { id: "video.next", bindings: [["shift+n"]], label: "Next video in the playlist", group: "Playlist", scope: "player" },

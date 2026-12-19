@@ -127,6 +127,8 @@ export interface UserInterest {
   categoryId: string;
   level: InterestLevel;
   subtopics?: string[];
+  /** Chosen roadmap.sh topic slug; null = AI only, undefined = auto-match. */
+  referenceSlug?: string | null;
 }
 
 export interface UserProfile {
@@ -275,6 +277,8 @@ export interface RoadmapProgress {
   currentStepIndex: number;
   /** Total completed steps count. */
   completedSteps: number;
+  /** Interactive diagram node statuses by roadmap.sh node id (max 200). */
+  nodes?: Record<string, RoadmapStepStatus>;
   updatedAt: string; // ISO timestamp
 }
 
@@ -478,6 +482,48 @@ export interface Bookmark {
   timestampSeconds: number;
   label: string;
   createdAt: Timestamp | null;
+}
+
+/**
+ * Video moment (v13.2 BK-D1): users/{uid}/videoBookmarks/{id}.
+ * A point in a video the student wants to jump back to. Separate from link
+ * bookmarks (a web page), which live in users/{uid}/links.
+ * `seconds` is the player time; `playlistId` lets the Saved page reopen a
+ * personal-playlist video at that time.
+ */
+export interface VideoBookmark {
+  id: string;
+  videoId: string;
+  playlistId?: string | null;
+  seconds: number;
+  label: string;
+  createdAt: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+/** Where a link bookmark came from. */
+export type LinkSource = "manual" | "extension" | "import";
+export const LINK_SOURCES: LinkSource[] = ["manual", "extension", "import"];
+
+/**
+ * Link bookmark (v13.2 BK-D1): users/{uid}/links/{id}. Stands alone and may
+ * optionally point at an interest or a roadmap step (shown as a Resource).
+ * `url` is immutable after create; `urlKey` is the normalized duplicate key.
+ */
+export interface LinkBookmark {
+  id: string;
+  url: string;
+  urlKey: string;
+  title: string;
+  note?: string | null;
+  tags?: string[];
+  folder?: string | null;
+  categoryId?: string | null;
+  roadmapId?: string | null;
+  stepId?: string | null;
+  source: LinkSource;
+  createdAt: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 /**
@@ -830,6 +876,12 @@ export interface AppNotification {
   createdAt: Timestamp | null;
 }
 
+export interface GoalChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface Goal {
   id: string;
   title: string;
@@ -870,6 +922,8 @@ export interface Goal {
   roadmapId?: string | null;
   /** The `RoadmapStep.order` of the linked step (string form). */
   roadmapStepId?: string | null;
+  /** Optional checklist items (max 20, each text <= 200 chars). */
+  checklist?: GoalChecklistItem[];
   createdAt: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

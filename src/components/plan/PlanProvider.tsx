@@ -5,7 +5,8 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { toast } from "sonner";
 import { MAX_HIDDEN_SUGGESTIONS } from "@/lib/generalPrefs";
-import { buildPlanMutations, applyWithRollback } from "@/lib/planActions";
+import { buildPlanMutations, applyWithRollback, type ApplyPlanResult } from "@/lib/planActions";
+import { cleanupLinkStepRefs } from "@/lib/linkStepRef";
 import { selectPlanState, type PlanData, type PlanStateSnapshot } from "@/lib/planState";
 import { reducePlan, type PlanAction, type PlanEvent, type Proposal } from "@/lib/planSync";
 import { commitPlanMutations, loadPlanData } from "@/lib/firestore/plan";
@@ -29,6 +30,8 @@ export interface PlanContextValue {
   suggestions: Proposal[];
   /** Executes a proposal / action / action list through one batch (or API call) and refreshes. */
   apply: (input: Proposal | PlanAction | PlanAction[]) => Promise<boolean>;
+  /** Same as apply, but returns the AI generation payloads (removed steps, roadmap id). */
+  applyWithResult: (input: Proposal | PlanAction | PlanAction[]) => Promise<ApplyPlanResult>;
   /** Force-reloads the plan snapshot from Firestore. */
   refresh: () => Promise<void>;
   /** Reduces a sync event into proposals; auto proposals with writes run immediately. */
@@ -175,10 +178,10 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     setSuggestions((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const apply = React.useCallback<PlanContextValue["apply"]>(async (input) => {
+  const applyWithResult = React.useCallback<PlanContextValue["applyWithResult"]>(async (input) => {
     const currentUser = user;
     const currentData = latestData();
-    if (!currentUser || !currentData.uid) return false;
+    if (!currentUser || !currentData.uid) return { ok: false, generations: [] };
 
     const proposal = isProposal(input) ? input : null;
     let actions: PlanAction[];
@@ -188,16 +191,17 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
     if (actions.length === 0) {
       if (proposal) removeSuggestionById(proposal.id);
-      return true;
+      return { ok: true, generations: [] };
     }
 
     const now = new Date();
     const plan = buildPlanMutations(currentUser.uid, currentData, actions, now);
     const previous = currentData;
     try {
+      let generations: ApplyPlanResult["generations"] = [];
       await applyWithRollback(previous, plan.nextData, updateData, async () => {
         const idToken = await currentUser.getIdToken();
-        await commitPlanMutations(idToken, plan);
+        generations = await commitPlanMutations(idToken, plan);
       });
       if (proposal) {
         dismissedRef.current.add(proposal.id);
@@ -205,12 +209,33 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       }
       // Refresh after every own write so every page reads the same server state.
       await load(currentUser.uid, true);
-      return true;
+
+      // BK7: after AI generation/regeneration the server may have removed
+      // steps; refresh first, then clear dangling link step ids in one small
+      // batch. Links are never deleted.
+      if (generations.length > 0) {
+        const refreshed = dataRef.current;
+        const cleanup = cleanupLinkStepRefs(refreshed.links ?? [], refreshed.roadmaps);
+        if (cleanup.updates.length > 0) {
+          const cleanupPlan = buildPlanMutations(currentUser.uid, refreshed, [{ type: "cleanup-link-steps" }], new Date());
+          if (cleanupPlan.ops.length > 0) {
+            const token = await currentUser.getIdToken();
+            await commitPlanMutations(token, cleanupPlan);
+            await load(currentUser.uid, true);
+          }
+        }
+      }
+      return { ok: true, generations };
     } catch (applyError) {
       toast.error(errorMessage(applyError, "Unable to save that change."));
-      return false;
+      return { ok: false, generations: [] };
     }
   }, [latestData, load, removeSuggestionById, updateData, user]);
+
+  const apply = React.useCallback<PlanContextValue["apply"]>(async (input) => {
+    const result = await applyWithResult(input);
+    return result.ok;
+  }, [applyWithResult]);
 
   applyRef.current = apply;
 
@@ -268,6 +293,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     error,
     suggestions,
     apply,
+    applyWithResult,
     refresh,
     emit,
     dismissSuggestion,

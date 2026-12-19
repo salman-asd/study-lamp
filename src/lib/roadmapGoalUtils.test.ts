@@ -305,3 +305,21 @@ describe("resolveCurrentStepWithProgress", () => {
     assert.equal(result.completedSteps, 1);
   });
 });
+
+describe("reconcileRoadmapProgress: node statuses (IR4)", () => {
+  const now = new Date("2026-06-15T12:00:00.000Z");
+  const roadmap = {
+    id: "r1",
+    categoryId: "c1",
+    level: "basic" as const,
+    steps: [{ id: "s1", title: "A", description: "", order: 0 }],
+  };
+  it("preserves valid diagram node statuses across reconcile", () => {
+    const stored = {
+      ...createInitialRoadmapProgress(roadmap, now),
+      nodes: { nodeA: "done" as const, bad: "nope" as unknown as "done", nodeB: "learning" as const },
+    };
+    const reconciled = reconcileRoadmapProgress(roadmap, stored, now);
+    assert.deepEqual(reconciled.nodes, { nodeA: "done", nodeB: "learning" });
+  });
+});

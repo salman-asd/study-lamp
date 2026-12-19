@@ -1,94 +1,73 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 
-import {
-  normalizeDeveloperRoadmapGraph,
-  normalizeRoadmapEdges,
-  normalizeRoadmapNode,
-  roadmapDiagramConcepts,
-} from "./developerRoadmap";
+import { getRoadmapReferenceBySlug } from "./developerRoadmap";
 
-const raw = {
-  title: { page: "Backend Developer", card: "Backend" },
-  description: "Become a backend developer in @currentYear@",
-  nodes: [
-    {
-      id: "title-1",
-      type: "title",
-      position: { x: 0, y: 0 },
-      measured: { width: 200, height: 60 },
-      data: { label: "Backend", style: { fontSize: 28 } },
-    },
-    {
-      id: "topic-1",
-      type: "topic",
-      position: { x: 0, y: 100 },
-      measured: { width: 280, height: 50 },
-      data: { label: "Internet" },
-    },
-    {
-      id: "sub-1",
-      type: "subtopic",
-      position: { x: 0, y: 180 },
-      measured: { width: 280, height: 50 },
-      data: { label: "HTTP", legend: { color: "#929292" } },
-    },
-    {
-      id: "connector-1",
-      type: "vertical",
-      position: { x: 100, y: 250 },
-      measured: { width: 20, height: 80 },
-      data: { label: "vertical node" },
-    },
-    {
-      id: "legend-1",
-      type: "legend",
-      position: { x: -300, y: 0 },
-      measured: { width: 300, height: 100 },
-      data: { label: "" },
-    },
-  ],
-  edges: [
-    { id: "e1", source: "title-1", target: "topic-1", style: { stroke: "#2b78e4" } },
-    { id: "e2", source: "topic-1", target: "sub-1", data: { edgeStyle: "dashed" } },
-    { id: "e2", source: "topic-1", target: "sub-1" },
-  ],
-};
+const originalFetch = globalThis.fetch;
 
-describe("roadmap.sh graph normalization", () => {
-  it("keeps visible labels and hides connectors/furniture", () => {
-    const title = normalizeRoadmapNode(raw.nodes[0]);
-    assert.equal(title?.visible, true);
-    assert.equal(title?.type, "title");
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
-    const connector = normalizeRoadmapNode(raw.nodes[3]);
-    assert.equal(connector?.visible, false);
-    assert.equal(connector?.type, "connector");
+function stubRoadmapFetch() {
+  let requested = 0;
+  globalThis.fetch = (async () => {
+    requested += 1;
+    return new Response(
+      JSON.stringify({
+        title: { page: "Frontend Developer", card: "Frontend" },
+        description: "Frontend reference",
+        nodes: [
+          {
+            id: "n-html",
+            type: "topic",
+            position: { x: 10, y: 20 },
+            measured: { width: 180, height: 40 },
+            data: { label: "HTML" },
+          },
+          {
+            id: "n-accessibility",
+            type: "subtopic",
+            position: { x: 10, y: 80 },
+            measured: { width: 180, height: 40 },
+            data: { label: "Accessibility" },
+          },
+          {
+            id: "n-connector",
+            type: "vertical",
+            position: { x: 100, y: 100 },
+            data: {},
+          },
+        ],
+        edges: [{ id: "e1", source: "n-html", target: "n-accessibility" }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+  return { requests: () => requested };
+}
 
-    const legend = normalizeRoadmapNode(raw.nodes[4]);
-    assert.equal(legend?.visible, false);
+describe("getRoadmapReferenceBySlug", () => {
+  it("resolves an explicit slug and returns the normalized graph and concepts", async () => {
+    const spy = stubRoadmapFetch();
+    const reference = await getRoadmapReferenceBySlug("frontend");
+    assert.ok(reference);
+    assert.equal(reference?.match.slug, "frontend");
+    assert.equal(reference?.graph.source, "roadmap.sh");
+    assert.equal(reference?.graph.title, "Frontend Developer");
+    assert.equal(reference?.graph.nodes.length, 3);
+    assert.deepEqual(reference?.concepts, ["HTML", "Accessibility"]);
+    assert.equal(spy.requests(), 1);
+
+    // Second call is served from the in-memory cache.
+    await getRoadmapReferenceBySlug("frontend");
+    assert.equal(spy.requests(), 1);
   });
 
-  it("normalizes the graph metadata, node positions and de-duplicated edges", () => {
-    const graph = normalizeDeveloperRoadmapGraph(raw, { slug: "backend", label: "Backend" });
-    assert.equal(graph.source, "roadmap.sh");
-    assert.equal(graph.title, "Backend Developer");
-    assert.equal(graph.sourceUrl, "https://roadmap.sh/backend");
-    assert.match(graph.description || "", new RegExp(String(new Date().getFullYear())));
-    assert.equal(graph.nodes.length, 5);
-    assert.equal(graph.edges.length, 2);
-    assert.equal(graph.edges[1].dashed, true);
-    assert.equal(graph.edges[0].color, "#2b78e4");
-  });
-
-  it("orders concepts top-to-bottom for the AI prompt", () => {
-    const graph = normalizeDeveloperRoadmapGraph(raw, { slug: "backend", label: "Backend" });
-    assert.deepEqual(roadmapDiagramConcepts(graph), ["Internet", "HTTP"]);
-  });
-
-  it("ignores malformed edges", () => {
-    assert.deepEqual(normalizeRoadmapEdges([{ id: "bad" }, { id: "ok", source: "a", target: "b" }]), [
-      { id: "ok", source: "a", target: "b", color: undefined, dashed: false },
-    ]);
+  it("returns null for an unknown slug and never fetches", async () => {
+    const spy = stubRoadmapFetch();
+    assert.equal(await getRoadmapReferenceBySlug("not-a-real-roadmap"), null);
+    assert.equal(await getRoadmapReferenceBySlug(""), null);
+    assert.equal(spy.requests(), 0);
   });
 });

@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { OnboardingRoadmapOffer, RoadmapLevel, RoadmapStep, RoadmapProgress, RoadmapStepStatus, RoadmapStepStatusEntry } from "@/types";
+import { normalizeNodeStatuses } from "@/lib/roadmapNodes";
 
 const ROADMAP_LEVELS: RoadmapLevel[] = ["basic", "intermediate", "advanced"];
 
@@ -293,6 +294,7 @@ export function reconcileRoadmapProgress(
     steps,
     currentStepIndex: computeCurrentStepIndex(steps),
     completedSteps: steps.filter((step) => step.status === "done").length,
+    ...(progress?.nodes ? { nodes: normalizeNodeStatuses(progress.nodes) } : {}),
     updatedAt,
   };
 }

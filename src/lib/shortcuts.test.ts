@@ -93,6 +93,17 @@ describe("SHORTCUTS registry", () => {
     assert.deepEqual(keyCaps("space"), ["Space"]);
     assert.deepEqual(keyCaps("?"), ["?"]);
   });
+  it("bookmarks a moment with b and opens Saved with g then b (v13.2)", () => {
+    const bookmark = SHORTCUTS.find((def) => def.id === "player.bookmark");
+    assert.deepEqual(bookmark?.bindings, [["b"]]);
+    assert.equal(bookmark?.scope, "player");
+    assert.equal(resolveKey("b", IDLE_SEQUENCE, 0, all).def?.id, "player.bookmark");
+    const navSaved = SHORTCUTS.find((def) => def.id === "nav.b");
+    assert.equal(navSaved?.href, "/saved");
+    const first = resolveKey("g", IDLE_SEQUENCE, 1000, all);
+    assert.equal(first.waiting, true);
+    assert.equal(resolveKey("b", first.state, 1100, all).def?.id, "nav.b");
+  });
 });
 
 describe("resolveKey", () => {

@@ -1,5 +1,6 @@
-import { logServerError } from "@/lib/server/logError";
+﻿import { logServerError } from "@/lib/server/logError";
 import {
+  DEVELOPER_ROADMAP_TOPICS,
   developerRoadmapJsonUrl,
   developerRoadmapUrl,
   resolveDeveloperRoadmapSlug,
@@ -149,7 +150,7 @@ export function normalizeDeveloperRoadmapGraph(raw: RawRoadmap, match: RoadmapMa
 
 // roadmap.sh graphs contain a few instructional labels that are page chrome,
 // not curriculum: "Visit Beginner Friendly Version", "Find the detailed
-// version…", the legend link, etc. They would waste prompt tokens and could
+// versionâ€¦", the legend link, etc. They would waste prompt tokens and could
 // leak into a week title, so drop the obvious ones.
 const NON_CONCEPT_LABEL = [
   /^find the detailed version/i,
@@ -228,4 +229,22 @@ export async function getRoadmapReference(
   const graph = await fetchDeveloperRoadmapBySlug(match.slug);
   if (!graph) return null;
   return { match, graph, concepts: roadmapDiagramConcepts(graph) };
+}
+
+/** Explicit-slug reference: looks up a roadmap.sh topic the student picked
+ *  (IR5 `referenceSlug`); returns null when the slug is unknown/unavailable. */
+export async function getRoadmapReferenceBySlug(
+  slug: string,
+): Promise<RoadmapReference | null> {
+  const clean = String(slug ?? "").trim();
+  if (!clean) return null;
+  const topic = DEVELOPER_ROADMAP_TOPICS.find((item) => item.slug === clean);
+  if (!topic) return null;
+  const graph = await fetchDeveloperRoadmapBySlug(topic.slug);
+  if (!graph) return null;
+  return {
+    match: { slug: topic.slug, label: topic.label },
+    graph,
+    concepts: roadmapDiagramConcepts(graph),
+  };
 }

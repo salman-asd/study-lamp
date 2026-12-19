@@ -10,6 +10,14 @@ export interface PlayerController {
   seekBy(deltaSeconds: number): void;
   /** 0 = start, 0.5 = middle. */
   seekToFraction(fraction: number): void;
+  /**
+   * Jump to an absolute second in the video (video moments, v13.2 BK1).
+   * Returns false only when the player cannot seek right now; the bookmark row
+   * then falls back to actually calling seekBy(delta) itself.
+   */
+  seekTo?(seconds: number): boolean;
+  /** Current playback position in seconds, or null when the player cannot report it yet. */
+  getCurrentTime?(): number | null;
   /** Change volume by a number of percentage points. */
   changeVolume(delta: number): void;
   toggleMute(): void;

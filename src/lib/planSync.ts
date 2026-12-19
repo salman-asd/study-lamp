@@ -12,6 +12,7 @@ import { stepMatchesLink } from "@/lib/roadmapModel";
 import type { PlanData } from "@/lib/planState";
 import type {
   Goal,
+  GoalChecklistItem,
   LearningRoadmap,
   RoadmapLevel,
   RoadmapProgress,
@@ -25,11 +26,14 @@ export type PlanAction =
   | { type: "add-interest"; categoryId: string; level?: RoadmapLevel | null; subtopics?: string[] }
   | { type: "remove-interest"; categoryId: string }
   | { type: "set-interest-level"; categoryId: string; level: RoadmapLevel }
+  | { type: "set-interest-reference-slug"; categoryId: string; referenceSlug: string | null }
   | { type: "set-interest-subtopics"; categoryId: string; subtopics: string[] }
+  | { type: "cleanup-link-steps" }
+  | { type: "set-roadmap-node-status"; roadmapId: string; nodeId: string; status: RoadmapStepStatus }
   | { type: "archive-roadmap"; roadmapId: string }
   | { type: "restore-roadmap"; roadmapId: string }
-  | { type: "generate-roadmap"; categoryId: string; level: RoadmapLevel; categoryName?: string; subtopics?: string[]; language?: string }
-  | { type: "regenerate-roadmap"; roadmapId: string; categoryId: string; level: RoadmapLevel; categoryName?: string; subtopics?: string[]; language?: string }
+  | { type: "generate-roadmap"; categoryId: string; level: RoadmapLevel; categoryName?: string; subtopics?: string[]; referenceSlug?: string | null; language?: string }
+  | { type: "regenerate-roadmap"; roadmapId: string; categoryId: string; level: RoadmapLevel; categoryName?: string; subtopics?: string[]; referenceSlug?: string | null; language?: string }
   | { type: "add-subtopic-to-roadmap"; categoryId: string; subtopic: string }
   | { type: "mark-subtopic-skipped"; categoryId: string; subtopic: string }
   | { type: "set-step-status"; roadmapId: string; stepOrder: number; status: RoadmapStepStatus }
@@ -42,6 +46,7 @@ export type PlanAction =
       priority?: "high" | "medium" | "low" | null;
       linkedPlaylists?: { id: string; title: string }[];
       linkedVideos?: { id: string; playlistId: string; playlistTitle: string; title: string }[];
+      checklist?: GoalChecklistItem[];
     } }
   | { type: "update-goal"; goalId: string; patch: {
       title?: string;
@@ -50,6 +55,7 @@ export type PlanAction =
       priority?: "high" | "medium" | "low" | null;
       linkedPlaylists?: { id: string; title: string }[];
       linkedVideos?: { id: string; playlistId: string; playlistTitle: string; title: string }[];
+      checklist?: GoalChecklistItem[];
     } }
   | { type: "complete-goal"; goalId: string; completed: boolean }
   | { type: "delete-goal"; goalId: string }
@@ -245,7 +251,14 @@ export function reducePlan(data: PlanData, event: PlanEvent): Proposal[] {
         kind: "generate-roadmap",
         rule: 1,
         message: `Generate a ${level} roadmap for ${name}?`,
-        apply: [{ type: "generate-roadmap", categoryId: event.categoryId, level, categoryName: name, subtopics: interest?.subtopics ?? [] }],
+        apply: [{
+          type: "generate-roadmap",
+          categoryId: event.categoryId,
+          level,
+          categoryName: name,
+          subtopics: interest?.subtopics ?? [],
+          referenceSlug: interest?.referenceSlug,
+        }],
       }];
     }
 
@@ -278,6 +291,7 @@ export function reducePlan(data: PlanData, event: PlanEvent): Proposal[] {
             level: event.toLevel,
             categoryName: name,
             subtopics: interest?.subtopics ?? [],
+            referenceSlug: interest?.referenceSlug,
           }],
         }];
       }
@@ -357,6 +371,7 @@ export function reducePlan(data: PlanData, event: PlanEvent): Proposal[] {
               categoryId: roadmap.categoryId,
               level: roadmap.level,
               subtopics: interest?.subtopics ?? [],
+              referenceSlug: event.toSlug,
             }],
           };
         });

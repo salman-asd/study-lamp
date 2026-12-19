@@ -18,23 +18,23 @@ import { useAiLanguage } from "@/hooks/useAiLanguage";
 import { TranscriptInput } from "@/components/video/TranscriptInput";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { getPlaylist, listVideos } from "@/lib/firestore/playlists";
 import { getAllUserVideoStates, getUserVideoState, saveProgress, setPriority, setWatchedStatus, toggleFavorite, toggleWatchLater } from "@/lib/firestore/userVideoState";
 import { deleteNote, getNote, getSummary, saveNote, saveSummary } from "@/lib/firestore/notes";
 import { getTranscript, saveTranscript } from "@/lib/firestore/transcripts";
-import { addBookmark, listBookmarks, removeBookmark } from "@/lib/firestore/bookmarks";
 import { generateStarterSummary } from "@/lib/aiSummaryClient";
+import { useVideoMoments } from "@/hooks/useVideoMoments";
+import { VideoMomentsTab } from "@/components/video/VideoMomentsTab";
+import { parseStartSeconds } from "@/lib/bookmarkTime";
+import { addVideoBookmark } from "@/lib/firestore/videoBookmarks";
 import { generateVideoQuizForCurrentVideo, submitQuizAttempt } from "@/lib/quizClient";
 import { getApiErrorCode, getApiErrorMessage } from "@/lib/apiError";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
-import { formatDuration } from "@/lib/utils";
 import { toSummaryHtml } from "@/lib/summaryHtml";
 import { calculateProgress, shouldPersistProgress } from "@/lib/watchProgress";
-import type { Bookmark, PriorityLevel, QuizQuestion, UserVideoState, Video } from "@/types";
-import { Bookmark as BookmarkIcon, Sparkles, Trash2 } from "lucide-react";
+import type { PriorityLevel, QuizQuestion, UserVideoState, Video } from "@/types";
+import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getBackToPlaylistHref } from "@/lib/watchPage";
 import { usePlan } from "@/components/plan/PlanProvider";
@@ -66,7 +66,6 @@ function VideoPageContent() {
   const [note, setNote] = React.useState("");
   const [noteSaving, setNoteSaving] = React.useState(false);
   const [noteDeleting, setNoteDeleting] = React.useState(false);
-  const [bookmarkSaving, setBookmarkSaving] = React.useState(false);
   const [summary, setSummary] = React.useState("");
   const [generatingSummary, setGeneratingSummary] = React.useState(false);
   const [transcript, setTranscript] = React.useState("");
@@ -78,10 +77,11 @@ function VideoPageContent() {
   const [selectedAnswers, setSelectedAnswers] = React.useState<Record<string, string>>({});
   const [quizSubmitted, setQuizSubmitted] = React.useState(false);
   const [quizResult, setQuizResult] = React.useState<{ score: number; total: number } | null>(null);
-  const [bookmarks, setBookmarks] = React.useState<Bookmark[]>([]);
-  const [bookmarkLabel, setBookmarkLabel] = React.useState("");
-  const [bookmarkTime, setBookmarkTime] = React.useState("");
   const [loading, setLoading] = React.useState(true);
+  // ?t=<seconds> from a Saved-page moment: seek there once and keep it out of resume progress.
+  const startAtParam = React.useMemo(() => parseStartSeconds(searchParams.get("t")), [searchParams]);
+  const [seekTarget, setSeekTarget] = React.useState<number | null>(startAtParam);
+  React.useEffect(() => { setSeekTarget(startAtParam); }, [videoId, startAtParam]);
   const [playlistVisible, setPlaylistVisible] = React.useState(true);
   const lastProgressSaveRef = React.useRef(0);
   const previousProgressRef = React.useRef(0);
@@ -116,7 +116,6 @@ function VideoPageContent() {
       getAllUserVideoStates(user.uid),
       getNote(user.uid, videoId),
       getSummary(user.uid, videoId),
-      listBookmarks(user.uid, videoId),
       getTranscript(user.uid, videoId),
     ]);
     } catch (error: any) {
@@ -124,7 +123,7 @@ function VideoPageContent() {
       setLoading(false);
       return;
     }
-    const [p, vids, s, states, n, sm, bm, tr] = results;
+    const [p, vids, s, states, n, sm, tr] = results;
     setPlaylistVideos(vids);
     setPlaylistTitle(p?.title || "Current playlist");
     setVideo(vids.find((v) => v.id === videoId) || null);
@@ -132,7 +131,6 @@ function VideoPageContent() {
     setPlaylistStates(states);
     setNote(n?.content || "");
     setSummary(sm?.content || "");
-    setBookmarks(bm);
     setTranscript(tr?.content || "");
     setLoading(false);
   }, [user, playlistId, videoId]);
@@ -363,18 +361,17 @@ function VideoPageContent() {
     }
   }
 
-  async function handleAddBookmark() {
-    if (!user || !video || !bookmarkLabel.trim()) return;
-    setBookmarkSaving(true);
-    try {
-      const seconds = parseTimeToSeconds(bookmarkTime) ?? Math.round(state?.currentPositionSeconds || 0);
-      await addBookmark(user.uid, video.id, seconds, bookmarkLabel.trim());
-      setBookmarkLabel("");
-      setBookmarkTime("");
-      setBookmarks(await listBookmarks(user.uid, video.id));
-    } finally {
-      setBookmarkSaving(false);
-    }
+  const moments = useVideoMoments({
+    uid: user?.uid,
+    videoId,
+    playlistId,
+    fallbackSeconds: seekTarget ?? state?.currentPositionSeconds ?? 0,
+    durationSeconds: video?.durationSeconds ?? null,
+  });
+
+  async function handleAddMoment(seconds: number, label: string) {
+    if (!user || !video) return;
+    await addVideoBookmark(user.uid, { videoId: video.id, seconds, label, playlistId: playlistId || null });
   }
 
   if (loading || !video) {
@@ -411,7 +408,7 @@ function VideoPageContent() {
           <VideoPlayer
             youtubeVideoId={video.youtubeVideoId}
             videoUrl={video.videoUrl}
-            startSeconds={state?.status === "completed" ? 0 : state?.currentPositionSeconds || 0}
+            startSeconds={seekTarget ?? (state?.status === "completed" ? 0 : state?.currentPositionSeconds || 0)}
             className="max-md:rounded-none xl:max-h-[72vh]"
             onProgress={handleProgress}
             onPause={handleProgress}
@@ -623,40 +620,20 @@ function VideoPageContent() {
             label: "Bookmarks",
             className: "space-y-3",
             content: (
-              <>
-                <div className="flex gap-2">
-                  <Input value={bookmarkTime} onChange={(e) => setBookmarkTime(e.target.value)} placeholder="mm:ss (optional)" className="w-32" />
-                  <Input value={bookmarkLabel} onChange={(e) => setBookmarkLabel(e.target.value)} placeholder="What's here?" className="flex-1" />
-                  <Button onClick={handleAddBookmark} disabled={!bookmarkLabel.trim()} loading={bookmarkSaving} loadingText="Adding…">
-                    <BookmarkIcon className="h-4 w-4" /> Add
-                  </Button>
-                </div>
-                <div className="space-y-1.5">
-                  {bookmarks.length === 0 && <p className="text-sm text-muted-foreground">No bookmarks yet.</p>}
-                  {bookmarks.map((b) => (
-                    <div key={b.id} className="flex items-center gap-2 rounded-md border border-border p-2">
-                      <Badge variant="secondary" className="font-mono">{formatDuration(b.timestampSeconds)}</Badge>
-                      <span className="flex-1 text-sm">{b.label}</span>
-                      <Button variant="ghost" size="icon" aria-label={`Remove bookmark: ${b.label}`} onClick={async () => { await removeBookmark(user!.uid, video.id, b.id); setBookmarks(await listBookmarks(user!.uid, video.id)); }}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <VideoMomentsTab
+                moments={moments.moments}
+                saving={moments.saving}
+                justAddedId={moments.justAddedId}
+                fallbackHrefFor={(seconds) => `/video/${video.id}?playlist=${encodeURIComponent(playlistId)}&t=${seconds}`}
+                onBookmarkNow={() => { void moments.bookmarkNow(); }}
+                onAddManual={handleAddMoment}
+                onRename={moments.rename}
+                onRemove={(id) => { void moments.remove(id); }}
+              />
             ),
           },
         ]}
       />
     </AppShell>
   );
-}
-
-function parseTimeToSeconds(input: string): number | null {
-  if (!input.trim()) return null;
-  const parts = input.split(":").map((p) => parseInt(p, 10));
-  if (parts.some(isNaN)) return null;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0];
 }

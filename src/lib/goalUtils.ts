@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from "date-fns";
-import type { Goal } from "@/types";
+import type { Goal, GoalChecklistItem } from "@/types";
 
 export type DueStatus = "none" | "overdue" | "today" | "soon" | "upcoming";
 
@@ -41,6 +41,62 @@ export function isGoalOverdue(
 ): boolean {
   if (goal.completed || !goal.targetDate) return false;
   return describeDueDate(goal.targetDate, false, now).status === "overdue";
+}
+
+export const MAX_GOAL_CHECKLIST_ITEMS = 20;
+export const MAX_GOAL_CHECKLIST_TEXT_LENGTH = 200;
+
+/** Cleans untrusted checklist input: max 20 items, text <= 200, unique ids. */
+export function sanitizeGoalChecklist(input: unknown): GoalChecklistItem[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const result: GoalChecklistItem[] = [];
+  for (let index = 0; index < input.length && result.length < MAX_GOAL_CHECKLIST_ITEMS; index += 1) {
+    const raw = input[index];
+    if (!raw || typeof raw !== "object") continue;
+    const record = raw as Record<string, unknown>;
+    if (typeof record.text !== "string") continue;
+    const text = record.text.trim().slice(0, MAX_GOAL_CHECKLIST_TEXT_LENGTH);
+    if (!text) continue;
+    let id = typeof record.id === "string" ? record.id.trim().slice(0, 64) : "";
+    if (!id || seen.has(id)) id = `check-${index + 1}`;
+    while (seen.has(id)) id = `${id}-x`;
+    seen.add(id);
+    result.push({ id, text, done: record.done === true });
+  }
+  return result;
+}
+
+export function newGoalChecklistItem(text: string): GoalChecklistItem {
+  const clean = text.trim().slice(0, MAX_GOAL_CHECKLIST_TEXT_LENGTH);
+  return {
+    id: `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    text: clean,
+    done: false,
+  };
+}
+
+/** True when a non-completed goal is due today (calendar day). */
+export function isGoalDueToday(
+  goal: { targetDate?: string | null; completed: boolean },
+  now: Date = new Date()
+): boolean {
+  if (goal.completed || !goal.targetDate) return false;
+  const due = parseISO(goal.targetDate);
+  if (Number.isNaN(due.getTime())) return false;
+  return differenceInCalendarDays(due, now) === 0;
+}
+
+/** True when a non-completed goal is due within the next 7 calendar days (inclusive). */
+export function isGoalDueThisWeek(
+  goal: { targetDate?: string | null; completed: boolean },
+  now: Date = new Date()
+): boolean {
+  if (goal.completed || !goal.targetDate) return false;
+  const due = parseISO(goal.targetDate);
+  if (Number.isNaN(due.getTime())) return false;
+  const days = differenceInCalendarDays(due, now);
+  return days >= 0 && days <= 7;
 }
 
 export interface LinkedPlaylistRef {
@@ -93,6 +149,40 @@ export function calculateGoalProgress(
 
   const matched = allVideos.filter((v) => !!v.playlistId && (playlistIds.has(v.playlistId) || videoIds.has(v.id)) || videoIds.has(v.id));
   return { watched: matched.filter((v) => (v.status ?? "not_started") === "completed").length, total: matched.length };
+}
+
+export interface GoalProgressSummary {
+  /** Linked video/playlist progress only. */
+  videosWatched: number;
+  videosTotal: number;
+  /** Checklist progress only. */
+  checklistDone: number;
+  checklistTotal: number;
+  /** Combined progress used by the goal card and the 100% completion hint. */
+  watched: number;
+  total: number;
+  percent: number;
+}
+
+/** Combined progress = linked videos + checklist items. */
+export function goalProgress(
+  goal: Pick<Goal, "linkedPlaylists" | "linkedPlaylistId" | "linkedPlaylistTitle" | "linkedVideos" | "checklist">,
+  allVideos: Array<{ id: string; playlistId?: string | null; status?: string | null }>
+): GoalProgressSummary {
+  const videos = calculateGoalProgress(goal, allVideos);
+  const checklist = Array.isArray(goal.checklist) ? goal.checklist : [];
+  const checklistDone = checklist.filter((item) => item.done).length;
+  const watched = videos.watched + checklistDone;
+  const total = videos.total + checklist.length;
+  return {
+    videosWatched: videos.watched,
+    videosTotal: videos.total,
+    checklistDone,
+    checklistTotal: checklist.length,
+    watched,
+    total,
+    percent: total > 0 ? Math.round((watched / total) * 100) : 0,
+  };
 }
 
 export interface DailyPaceSummary {

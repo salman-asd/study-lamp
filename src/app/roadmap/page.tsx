@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import Link from "next/link";
@@ -42,27 +42,32 @@ import { TourChip } from "@/components/tour/TourChip";
 import { usePlan } from "@/components/plan/PlanProvider";
 import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 import { PlanHealthBadge } from "@/components/plan/PlanHealth";
-import { createCategory, listCategories } from "@/lib/firestore/categoriesTags";
+import { listCategories } from "@/lib/firestore/categoriesTags";
 import { newGoalId } from "@/lib/firestore/goals";
 import { offerCalendarReview, offerTasksReview } from "@/lib/calendarGoalHook";
 import { parseOnboardingRoadmapOffer, defaultGoalTargetDateForStep } from "@/lib/roadmapGoalUtils";
 import {
   estimateFinish,
   hoursLeft,
+  MAX_ROADMAP_STEPS,
+  newRoadmapStepId,
   phaseProgress,
   resolveStepStatus,
   stepKey,
   stepMatchesLink,
 } from "@/lib/roadmapModel";
 import { reconcileRoadmapProgress } from "@/lib/roadmapGoalUtils";
+import { moveStepToWeek } from "@/lib/roadmapTimeline";
 import { developerRoadmapUrl } from "@/lib/roadmapReference";
 import type { Category, Goal, LearningRoadmap, RoadmapLevel, RoadmapStep, RoadmapStepStatus } from "@/types";
 import { FocusEditor } from "./components/FocusEditor";
 import { OnboardingOfferCard } from "./components/OnboardingOfferCard";
-import { ClarifyInterestOptions } from "./components/ClarifyInterestOptions";
+import { AddInterestDialog } from "@/components/interests/AddInterestDialog";
 import { RoadmapEditor } from "./components/RoadmapEditor";
 import { RoadmapPathView } from "./components/RoadmapPathView";
 import { RoadmapMapView } from "./components/RoadmapMapView";
+import { RoadmapTimelineView } from "./components/RoadmapTimelineView";
+import { RoadmapReferenceView } from "./components/RoadmapReferenceView";
 import { StepDrawer } from "./components/StepDrawer";
 import { ProgressRing } from "./components/ProgressRing";
 import { PromptBuilderPanel } from "./components/PromptBuilderPanel";
@@ -221,22 +226,61 @@ function RoadmapContent() {
   const [editing, setEditing] = React.useState(false);
   const [openStepKey, setOpenStepKey] = React.useState<string | null>(null);
   const [pendingStepKey, setPendingStepKey] = React.useState<string | null>(null);
+  // Deep link from a saved link's step chip: /roadmap?step=<stepKey> opens that step's drawer and selects its interest.
+  const stepParam = searchParams.get("step");
+  const deepLinkHandledRef = React.useRef<string | null>(null);
+  const deepLinkedStep = React.useMemo(() => {
+    if (!stepParam) return null;
+    for (const roadmap of plan.data.roadmaps) {
+      if (roadmap.archivedAt) continue;
+      const step = roadmap.steps.find((item) => stepKey(item) === stepParam);
+      if (step) return { roadmap, step };
+    }
+    return null;
+  }, [stepParam, plan.data.roadmaps]);
+  React.useEffect(() => {
+    if (!stepParam) {
+      deepLinkHandledRef.current = null;
+      return;
+    }
+    if (!deepLinkedStep || deepLinkHandledRef.current === stepParam) return;
+    deepLinkHandledRef.current = stepParam;
+    setSelectedCategoryId((current) => current || deepLinkedStep.roadmap.categoryId);
+    setOpenStepKey(stepParam);
+  }, [stepParam, deepLinkedStep]);
+  const drawerRoadmap = React.useMemo(() => {
+    if (activeRoadmap?.steps.some((step) => stepKey(step) === openStepKey)) return activeRoadmap;
+    if (!openStepKey) return activeRoadmap;
+    // A deep link may point at another level's roadmap (e.g. a link attached before a level change).
+    if (deepLinkedStep && deepLinkedStep.roadmap.steps.some((step) => stepKey(step) === openStepKey)) return deepLinkedStep.roadmap;
+    return activeRoadmap;
+  }, [activeRoadmap, openStepKey, deepLinkedStep]);
   const drawerStep =
-    activeRoadmap?.steps.find((step) => stepKey(step) === openStepKey) ?? null;
+    drawerRoadmap?.steps.find((step) => stepKey(step) === openStepKey) ?? null;
   const drawerStepIndex = drawerStep
-    ? activeRoadmap?.steps.findIndex((step) => stepKey(step) === openStepKey) ?? null
+    ? drawerRoadmap?.steps.findIndex((step) => stepKey(step) === openStepKey) ?? null
     : null;
   const drawerGroup = React.useMemo(() => {
-    if (!activeRoadmap || !drawerStep) return undefined;
-    const phases = activeRoadmap.phases ?? [];
+    if (!drawerRoadmap || !drawerStep) return undefined;
+    const phases = drawerRoadmap.phases ?? [];
     if (phases.length === 0) return "Plan";
     return phases.find((phase) => phase.id === drawerStep.phaseId)?.title ?? "Plan";
-  }, [activeRoadmap, drawerStep]);
+  }, [drawerRoadmap, drawerStep]);
 
   // Prompt dialog
   const [promptOpen, setPromptOpen] = React.useState(false);
   const [promptText, setPromptText] = React.useState<string | null>(null);
   const [promptLoading, setPromptLoading] = React.useState(false);
+
+  // IR14 regenerate-with-keep: steps the AI dropped are reported and the
+  // student chooses Keep (re-add them with their statuses) or Drop.
+  const [removedReview, setRemovedReview] = React.useState<{
+    roadmapId: string;
+    categoryId: string;
+    level: RoadmapLevel;
+    steps: RoadmapStep[];
+    linkedGoals: number;
+  } | null>(null);
 
   async function generateOrRegenerate(
     categoryId: string,
@@ -246,6 +290,8 @@ function RoadmapContent() {
     if (!languageReady) return false;
     const category = categories.find((item) => item.id === categoryId);
     const matchedInterest = interests.find((item) => item.categoryId === categoryId);
+    const previousSteps = roadmap?.steps ?? [];
+    const referenceSlug = matchedInterest?.referenceSlug;
     const action = roadmap
       ? {
           type: "regenerate-roadmap" as const,
@@ -254,6 +300,7 @@ function RoadmapContent() {
           level,
           categoryName: category?.name || "Learning topic",
           subtopics: matchedInterest?.subtopics ?? [],
+          ...(referenceSlug !== undefined ? { referenceSlug } : {}),
           language: languageForRequest,
         }
       : {
@@ -262,17 +309,85 @@ function RoadmapContent() {
           level,
           categoryName: category?.name || "Learning topic",
           subtopics: matchedInterest?.subtopics ?? [],
+          ...(referenceSlug !== undefined ? { referenceSlug } : {}),
           language: languageForRequest,
         };
-    const ok = await plan.apply(action);
-    if (ok) {
-      toast.success(
-        roadmap
-          ? "Roadmap regenerated."
-          : `${level[0].toUpperCase()}${level.slice(1)} roadmap generated.`
-      );
+    const result = await plan.applyWithResult(action);
+    if (!result.ok) return false;
+    const generation = result.generations[0];
+    if (roadmap && generation && generation.removedSteps.length > 0) {
+      const remainingOld = new Set<RoadmapStep>();
+      const matchedSteps: RoadmapStep[] = [];
+      for (const removed of generation.removedSteps) {
+        const oldStep =
+          previousSteps.find((step) => removed.id && (step.id === removed.id || stepKey(step) === removed.id)) ??
+          previousSteps.find(
+            (step) => step.title.trim().toLowerCase() === removed.title.trim().toLowerCase()
+          ) ??
+          previousSteps.find((step) => step.order === removed.order);
+        if (oldStep && !remainingOld.has(oldStep)) {
+          remainingOld.add(oldStep);
+          matchedSteps.push(oldStep);
+        }
+      }
+      if (matchedSteps.length > 0) {
+        const removedMatchesGoal = (goal: Goal) =>
+          goal.roadmapId === roadmap.id &&
+          goal.roadmapStepId != null &&
+          matchedSteps.some((step) => stepMatchesLink(step, goal.roadmapStepId));
+        const linkedGoals = plan.data.goals.filter(removedMatchesGoal).length;
+        setRemovedReview({
+          roadmapId: generation.roadmapId ?? roadmap.id,
+          categoryId,
+          level,
+          steps: matchedSteps,
+          linkedGoals,
+        });
+        toast.info(
+          `Removed from plan: ${matchedSteps.length} step${matchedSteps.length === 1 ? "" : "s"}` +
+            (linkedGoals > 0 ? ` (goals still linked: ${linkedGoals})` : "")
+        );
+        return true;
+      }
     }
-    return ok;
+    toast.success(
+      roadmap
+        ? "Roadmap regenerated."
+        : `${level[0].toUpperCase()}${level.slice(1)} roadmap generated.`
+    );
+    return true;
+  }
+
+  async function keepRemovedSteps() {
+    if (!removedReview) return;
+    const current = plan.data.roadmaps.find((item) => item.id === removedReview.roadmapId);
+    if (!current) {
+      setRemovedReview(null);
+      return;
+    }
+    const existingIds = new Set(current.steps.map((step) => stepKey(step)));
+    const existingTitles = new Set(current.steps.map((step) => step.title.trim().toLowerCase()));
+    const phaseIds = new Set((current.phases ?? []).map((phase) => phase.id));
+    const toAdd = removedReview.steps
+      .filter((step) => !existingIds.has(stepKey(step)) && !existingTitles.has(step.title.trim().toLowerCase()))
+      .map((step) => {
+        const next: RoadmapStep = { ...step };
+        if (next.phaseId && !phaseIds.has(next.phaseId)) delete next.phaseId;
+        return next;
+      });
+    if (toAdd.length === 0) {
+      setRemovedReview(null);
+      return;
+    }
+    const ok = await plan.apply({
+      type: "update-roadmap-steps",
+      roadmapId: current.id,
+      steps: [...current.steps, ...toAdd],
+    });
+    if (ok) {
+      setRemovedReview(null);
+      toast.success(`Kept ${toAdd.length} removed step${toAdd.length === 1 ? "" : "s"} in your plan.`);
+    }
   }
 
   async function acceptOnboardingOffer() {
@@ -354,6 +469,53 @@ function RoadmapContent() {
     await saveRoadmapSteps(selectedId, selectedLevel, activeRoadmap, steps, false);
   }
 
+  async function moveStepWeek(step: RoadmapStep, week: number | null): Promise<boolean> {
+    if (!activeRoadmap || !selectedId) return false;
+    const nextSteps = moveStepToWeek(activeRoadmap.steps, stepKey(step), week);
+    if (nextSteps === activeRoadmap.steps) return true;
+    const ok = await saveRoadmapSteps(selectedId, selectedLevel, activeRoadmap, nextSteps, false);
+    if (ok) {
+      toast.success(week === null ? "Step unscheduled." : `Moved to week ${week}.`);
+    }
+    return ok;
+  }
+
+  async function moveGoalDate(goal: Goal, targetDate: string): Promise<boolean> {
+    const ok = await plan.apply({
+      type: "update-goal",
+      goalId: goal.id,
+      patch: { targetDate },
+    });
+    if (ok) plan.emit({ type: "goal-due-date-changed", goalId: goal.id, targetDate });
+    return ok;
+  }
+
+  async function addTopicToPlan(concept: string): Promise<boolean> {
+    if (!activeRoadmap || !selectedId) return false;
+    const title = concept.trim().slice(0, 200);
+    if (!title) return false;
+    if (activeRoadmap.steps.length >= MAX_ROADMAP_STEPS) {
+      toast.error(`Plan limit reached (${MAX_ROADMAP_STEPS} steps).`);
+      return false;
+    }
+    if (activeRoadmap.steps.some((step) => step.title.trim().toLowerCase() === title.toLowerCase())) {
+      toast.info("That topic is already a step in your plan.");
+      return false;
+    }
+    const phases = activeRoadmap.phases ?? [];
+    const currentPhase = phases.find((phase) => phase.id === nextStep?.phaseId) ?? phases[0];
+    const step: RoadmapStep = {
+      id: newRoadmapStepId(activeRoadmap.steps.map(stepKey)),
+      title,
+      description: "",
+      order: activeRoadmap.steps.length,
+      kind: "learn",
+      ...(currentPhase ? { phaseId: currentPhase.id } : {}),
+      ...(typeof nextStep?.week === "number" && nextStep.week >= 1 ? { week: nextStep.week } : {}),
+    };
+    return saveRoadmapSteps(selectedId, selectedLevel, activeRoadmap, [...activeRoadmap.steps, step], false);
+  }
+
   async function createGoalFromStep(
     step: RoadmapStep,
     index: number,
@@ -403,48 +565,7 @@ function RoadmapContent() {
     toast.success("Focus updated.");
   }
 
-  const [clarifyOptions, setClarifyOptions] = React.useState<{ label: string; description: string }[] | null>(null);
-  const [clarifyPendingName, setClarifyPendingName] = React.useState("");
-  const [newInterestName, setNewInterestName] = React.useState("");
-
-  async function addInterestFromName(nextName: string) {
-    if (!user || !nextName.trim()) return;
-    const trimmed = nextName.trim();
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch("/api/ai/roadmap/clarify", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed, kind: "topic", language: languageForRequest }),
-      });
-      const result = await res.json().catch(() => ({ ambiguous: false }));
-      if (res.ok && result?.ambiguous && result.options?.length) {
-        setClarifyOptions(result.options);
-        setClarifyPendingName(trimmed);
-        return;
-      }
-    } catch {
-      // best-effort — fall through to creating the interest as typed
-    }
-    await createInterest(trimmed, trimmed);
-  }
-
-  async function createInterest(displayName: string, categoryName: string) {
-    if (!user) return;
-    try {
-      const categoryId = await createCategory(displayName, user.uid);
-      const ok = await plan.apply({ type: "add-interest", categoryId, level: null });
-      if (!ok) return;
-      setClarifyOptions(null);
-      setClarifyPendingName("");
-      setNewInterestName("");
-      setSelectedCategoryId(categoryId);
-      toast.success("Interest added to your roadmap.");
-      plan.emit({ type: "interest-added", categoryId, level: null, categoryName });
-    } catch (error: unknown) {
-      toast.error(errorMessage(error, "Unable to add this interest."));
-    }
-  }
+  const [addInterestOpen, setAddInterestOpen] = React.useState(false);
 
   async function openPrompt() {
     if (!user || !selectedId) return;
@@ -480,7 +601,7 @@ function RoadmapContent() {
       await navigator.clipboard.writeText(promptText);
       toast.success("Prompt copied.");
     } catch {
-      toast.error("Couldn't copy automatically — select and copy the text manually.");
+      toast.error("Couldn't copy automatically â€” select and copy the text manually.");
     }
   }
 
@@ -520,7 +641,7 @@ function RoadmapContent() {
                 <span className="block truncate font-medium">{entry.categoryName}</span>
                 <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                   <span className="capitalize">{entry.interest.level ?? "no level"}</span>
-                  <span aria-hidden>·</span>
+                  <span aria-hidden>Â·</span>
                   <span>{entry.percent}%</span>
                 </span>
               </span>
@@ -537,47 +658,21 @@ function RoadmapContent() {
         <div className="space-y-1">
           <h2 className="font-display text-xl font-semibold">What do you want to learn?</h2>
           <p className="text-sm text-muted-foreground">
-            Add a topic to build a roadmap, or pick a starter below.
+            Add a topic to build a roadmap.
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            value={newInterestName}
-            onChange={(event) => setNewInterestName(event.target.value)}
-            placeholder="e.g. Product design"
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void addInterestFromName(newInterestName);
-            }}
-          />
-          <Button onClick={() => void addInterestFromName(newInterestName)} disabled={!newInterestName.trim()}>
-            Add interest
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setAddInterestOpen(true)}>Add interest</Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/interests">Manage interests</Link>
           </Button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {categories.slice(0, 10).map((category) => (
-            <Button
-              key={category.id}
-              variant="outline"
-              size="sm"
-              onClick={() => void addInterestFromName(category.name)}
-            >
-              {category.name}
-            </Button>
-          ))}
-        </div>
-        {clarifyOptions && (
-          <ClarifyInterestOptions
-            options={clarifyOptions}
-            pendingName={clarifyPendingName}
-            onPick={(name) => void createInterest(name, name)}
-          />
-        )}
         <p className="text-xs text-muted-foreground">
-          You can also manage everything from{" "}
+          Use the same dialog as{" "}
           <Link href="/settings/interests" className="font-medium text-accent hover:underline">
-            Settings → Interests
-          </Link>
-          .
+            {"Settings \u2192 Interests"}
+          </Link>{" "}
+          to add a topic; its level, subtopics and matched roadmap.sh topic are managed there.
         </p>
       </CardContent>
     </Card>
@@ -591,7 +686,7 @@ function RoadmapContent() {
             <p className="text-sm font-medium uppercase tracking-[0.2em] text-accent">Roadmap</p>
             <h1 className="font-display text-3xl font-semibold">Your learning path</h1>
             <p className="text-sm text-muted-foreground">
-              One plan per interest and level — track real statuses across every view.
+              One plan per interest and level â€” track real statuses across every view.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -618,7 +713,7 @@ function RoadmapContent() {
         )}
 
         {loading ? (
-          <p className="text-sm text-muted-foreground">Loading roadmap data…</p>
+          <p className="text-sm text-muted-foreground">Loading roadmap dataâ€¦</p>
         ) : interests.length === 0 ? (
           emptyInterestState
         ) : (
@@ -635,8 +730,8 @@ function RoadmapContent() {
                     </Link>
                   </div>
                   {renderInterestRail(false)}
-                  <Button asChild size="sm" variant="outline" className="w-full">
-                    <Link href="/settings/interests">Add interest</Link>
+                  <Button size="sm" variant="outline" className="w-full" onClick={() => setAddInterestOpen(true)}>
+                    Add interest
                   </Button>
                 </div>
               </aside>
@@ -802,6 +897,37 @@ function RoadmapContent() {
                   </div>
                 </div>
 
+                {removedReview && (
+                  <Card className="border-accent/50 bg-accent/5">
+                    <CardContent className="flex flex-wrap items-start justify-between gap-3 p-3">
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-medium">
+                          Removed from plan: {removedReview.steps.length} step
+                          {removedReview.steps.length === 1 ? "" : "s"}
+                          {removedReview.linkedGoals > 0
+                            ? ` (goals still linked: ${removedReview.linkedGoals})`
+                            : ""}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {removedReview.steps.map((step) => step.title).join(", ")}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Keep puts them back at the end of your plan with their saved progress; Drop
+                          accepts the new plan. Goals and links keep working either way.
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <Button size="sm" variant="outline" onClick={() => void keepRemovedSteps()}>
+                          Keep steps
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setRemovedReview(null)}>
+                          Drop
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
                 {editing ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
@@ -901,17 +1027,27 @@ function RoadmapContent() {
                         onOpenStep={(step) => setOpenStepKey(stepKey(step))}
                         onShowOutline={() => setView("path")}
                       />
+                    ) : view === "timeline" ? (
+                      <RoadmapTimelineView
+                        key={activeRoadmap.id}
+                        roadmap={activeRoadmap}
+                        progress={activeProgress}
+                        goals={roadmapGoals}
+                        today={today}
+                        pendingKey={pendingStepKey}
+                        onSetStatus={(step, status) => changeStepStatus(activeRoadmap, step, status)}
+                        onOpenStep={(step) => setOpenStepKey(stepKey(step))}
+                        onMoveStepToWeek={moveStepWeek}
+                        onMoveGoalDate={moveGoalDate}
+                      />
                     ) : (
-                      <Card>
-                        <CardContent className="space-y-1.5 p-6">
-                          <h3 className="font-display text-lg font-semibold capitalize">{view} view</h3>
-                          <p className="text-sm text-muted-foreground">
-                            {view === "timeline"
-                              ? "The week timeline will appear here in the next roadmap step."
-                              : "The roadmap.sh reference with coverage check will appear here in the next roadmap step."}
-                          </p>
-                        </CardContent>
-                      </Card>
+                      <RoadmapReferenceView
+                        categoryName={selectedCategory?.name ?? selectedName}
+                        subtopics={selectedInterest?.subtopics ?? []}
+                        roadmap={activeRoadmap}
+                        progress={activeProgress}
+                        onAddTopic={addTopicToPlan}
+                      />
                     )}
                   </>
                 )}
@@ -932,27 +1068,27 @@ function RoadmapContent() {
         onOpenChange={(open) => {
           if (!open) setOpenStepKey(null);
         }}
-        roadmap={activeRoadmap}
+        roadmap={drawerRoadmap}
         step={drawerStep}
         stepIndex={drawerStepIndex}
         phaseTitle={drawerGroup}
         status={drawerStep ? resolveStepStatus(drawerStep, effectiveProgress) : "todo"}
         linkedGoals={
-          drawerStep && activeRoadmap
-            ? roadmapGoals.filter((goal) => stepMatchesLink(drawerStep, goal.roadmapStepId))
+          drawerStep && drawerRoadmap
+            ? plan.data.goals.filter((goal) => goal.roadmapId === drawerRoadmap.id && stepMatchesLink(drawerStep, goal.roadmapStepId))
             : []
         }
         linkedStepGoalCount={
-          drawerStep && activeRoadmap
-            ? roadmapGoals.filter((goal) => stepMatchesLink(drawerStep, goal.roadmapStepId)).length
+          drawerStep && drawerRoadmap
+            ? plan.data.goals.filter((goal) => goal.roadmapId === drawerRoadmap.id && stepMatchesLink(drawerStep, goal.roadmapStepId)).length
             : 0
         }
         completedStepCount={summary.done}
         totalStepCount={summary.total}
         busy={!!drawerStep && pendingStepKey === stepKey(drawerStep)}
         onSetStatus={async (status) => {
-          if (!drawerStep || !activeRoadmap) return;
-          await changeStepStatus(activeRoadmap, drawerStep, status);
+          if (!drawerStep || !drawerRoadmap) return;
+          await changeStepStatus(drawerRoadmap, drawerStep, status);
         }}
         onCreateGoal={async (linkedPlaylists) => {
           if (!drawerStep || drawerStepIndex === null) return;
@@ -974,6 +1110,17 @@ function RoadmapContent() {
           />
         </DialogContent>
       </Dialog>
+
+      <AddInterestDialog
+        open={addInterestOpen}
+        onOpenChange={setAddInterestOpen}
+        categories={categories}
+        onCreated={(categoryId) => {
+          setSelectedCategoryId(categoryId);
+          setOpenStepKey(null);
+          setEditing(false);
+        }}
+      />
     </AppShell>
   );
 }

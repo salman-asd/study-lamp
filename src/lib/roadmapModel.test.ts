@@ -1,12 +1,14 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  applyFocusSubtopics,
   ensureStepIds,
   estimateFinish,
   groupByPhase,
   hoursLeft,
   mergeRegenerated,
+  migrateRoadmapToV2,
   phaseProgress,
   stepChildren,
   validateRoadmapV2,
@@ -336,5 +338,83 @@ describe("mergeRegenerated", () => {
     const result = mergeRegenerated({ steps: old }, { steps: next });
     assert.equal(result.steps[0].id, "old-parent");
     assert.equal(result.steps[1].parentId, "old-parent");
+  });
+});
+
+describe("migrateRoadmapToV2", () => {
+  it("turns a legacy flat roadmap into one Plan phase with ids and kinds", () => {
+    const legacy = {
+      steps: [
+        step({ title: "HTML", order: 0 }),
+        step({ title: "CSS", order: 1, parentId: "missing" }),
+      ],
+    };
+    const result = migrateRoadmapToV2(legacy, () => "id-fixed");
+    assert.deepEqual(result.phases.map((p) => ({ id: p.id, title: p.title, order: p.order })), [
+      { id: "plan", title: "Plan", order: 0 },
+    ]);
+    assert.equal(result.steps.length, 2);
+    assert.ok(result.steps.every((s) => s.phaseId === "plan" && s.kind === "learn"));
+    assert.ok(result.steps.every((s) => typeof s.id === "string" && s.id.length > 0));
+    assert.equal(result.steps[1].parentId, undefined, "invalid parent link is dropped");
+  });
+
+  it("keeps valid phases and parents, and moves a child into its parent's phase", () => {
+    const roadmap = {
+      phases: [
+        phase("p1", "Foundations", 0),
+        phase("p2", "Core", 1),
+      ],
+      steps: [
+        step({ id: "parent", title: "React", order: 0, phaseId: "p1", kind: "learn" }),
+        step({ id: "child", title: "Hooks", order: 1, phaseId: "p2", parentId: "parent" }),
+        step({ id: "orphan", title: "Other", order: 2, phaseId: "unknown" }),
+        step({ id: "nested", title: "Deep", order: 3, phaseId: "p1", parentId: "child" }),
+      ],
+    };
+    const result = migrateRoadmapToV2(roadmap);
+    assert.deepEqual(result.phases.map((p) => p.id), ["p1", "p2"]);
+    const child = result.steps.find((s) => s.id === "child");
+    const orphan = result.steps.find((s) => s.id === "orphan");
+    const nested = result.steps.find((s) => s.id === "nested");
+    assert.equal(child?.phaseId, "p1");
+    assert.equal(child?.parentId, "parent");
+    assert.equal(orphan?.phaseId, "p1");
+    assert.equal(nested?.parentId, undefined, "only one level of nesting is kept");
+  });
+});
+
+describe("applyFocusSubtopics", () => {
+  const phases = [phase("p1", "Foundations", 0)];
+  const baseSteps = [
+    step({ id: "react", title: "React", description: "Components", order: 0, phaseId: "p1" }),
+    step({ id: "css", title: "CSS", description: "Layout", order: 1, phaseId: "p1" }),
+  ];
+
+  it("attaches a matching subtopic under the step that covers it", () => {
+    const result = applyFocusSubtopics(phases, baseSteps, ["React Hooks", "React"], () => "new-id");
+    assert.deepEqual(result.phases.map((p) => p.id), ["p1"]);
+    const added = result.steps.find((s) => s.title === "React Hooks");
+    assert.equal(added?.parentId, "react");
+    assert.equal(added?.phaseId, "p1");
+    assert.ok(result.steps.every((s) => typeof s.id === "string" && s.id.length > 0));
+  });
+
+  it("adds a Your focus phase when no step matches and skips covered subtopics", () => {
+    const result = applyFocusSubtopics(phases, baseSteps, ["Design systems", "CSS", "Design systems"], () => "new-id");
+    const focus = result.phases.find((p) => p.title === "Your focus");
+    assert.ok(focus, "creates a Your focus phase");
+    const ds = result.steps.filter((s) => s.title === "Design systems");
+    assert.equal(ds.length, 1, "duplicate subtopics are ignored");
+    assert.equal(ds[0].phaseId, focus?.id);
+    assert.equal(ds[0].parentId, undefined);
+  });
+
+  it("respects the 60-step cap", () => {
+    const many = Array.from({ length: 59 }, (_, i) =>
+      step({ title: `Topic ${i}`, order: i, phaseId: "p1" })
+    );
+    const result = applyFocusSubtopics(phases, many, ["One", "Two", "Three"]);
+    assert.equal(result.steps.length, 60);
   });
 });

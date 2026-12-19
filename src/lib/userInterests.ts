@@ -4,6 +4,8 @@ export interface UserInterest {
   categoryId: string;
   level: UserInterestLevel;
   subtopics?: string[];
+  /** Chosen roadmap.sh topic slug; null = AI only, undefined = auto-match. */
+  referenceSlug?: string | null;
 }
 
 export interface InterestSuggestionResult {
@@ -22,13 +24,19 @@ export function normalizeUserInterests(input: Array<Partial<UserInterest> | null
     const categoryId = String(item.categoryId ?? "").trim();
     if (!categoryId || seen.has(categoryId)) continue;
     seen.add(categoryId);
-    next.push({
+    const interest: UserInterest = {
       categoryId,
       level: item.level === "basic" || item.level === "intermediate" || item.level === "advanced" ? item.level : null,
-      ...(Array.isArray(item.subtopics)
-        ? { subtopics: Array.from(new Set(item.subtopics.map((topic) => String(topic ?? "").trim()).filter(Boolean))) }
-        : {}),
-    });
+    };
+    if (Array.isArray(item.subtopics)) {
+      interest.subtopics = Array.from(new Set(item.subtopics.map((topic) => String(topic ?? "").trim()).filter(Boolean)));
+    }
+    if (item.referenceSlug === null) {
+      interest.referenceSlug = null;
+    } else if (typeof item.referenceSlug === "string" && item.referenceSlug.trim()) {
+      interest.referenceSlug = item.referenceSlug.trim();
+    }
+    next.push(interest);
   }
 
   return next;
@@ -142,6 +150,28 @@ export function setUserInterestSubtopics(
     : interest);
 }
 
+export function setUserInterestReferenceSlug(
+  input: Array<Partial<UserInterest> | null | undefined>,
+  categoryId: string,
+  referenceSlug: string | null | undefined,
+): UserInterest[] {
+  const cleanCategoryId = String(categoryId ?? "").trim();
+  if (!cleanCategoryId) return normalizeUserInterests(input);
+  const cleanSlug = referenceSlug === null
+    ? null
+    : typeof referenceSlug === "string" && referenceSlug.trim()
+      ? referenceSlug.trim()
+      : undefined;
+
+  return normalizeUserInterests(input).map((interest) => {
+    if (interest.categoryId !== cleanCategoryId) return interest;
+    const next: UserInterest = { ...interest };
+    if (cleanSlug === undefined) delete next.referenceSlug;
+    else next.referenceSlug = cleanSlug;
+    return next;
+  });
+}
+
 export function hasCompletedInterestSelection(profileLike: { interests?: Array<Partial<UserInterest> | null | undefined> | null } | null | undefined): boolean {
   const interests = normalizeUserInterests(profileLike?.interests ?? []);
   return interests.length > 0;
@@ -161,7 +191,8 @@ export function hasCompletedInterestSelection(profileLike: { interests?: Array<P
 export function mergeInterestSelection(
   existingLevels: Record<string, UserInterestLevel>,
   selectedIds: string[],
-  subtopicsById: Record<string, string[]>
+  subtopicsById: Record<string, string[]>,
+  referenceSlugsById: Record<string, string | null | undefined> = {}
 ): UserInterest[] {
   const seen = new Set<string>();
   const next: UserInterest[] = [];
@@ -169,13 +200,17 @@ export function mergeInterestSelection(
   for (const categoryId of selectedIds ?? []) {
     if (!categoryId || seen.has(categoryId)) continue;
     seen.add(categoryId);
-    next.push({
+    const interest: UserInterest = {
       categoryId,
       level: existingLevels[categoryId] ?? null,
       ...(Array.isArray(subtopicsById[categoryId])
         ? { subtopics: Array.from(new Set(subtopicsById[categoryId].map((topic) => String(topic ?? "").trim()).filter(Boolean))) }
         : {}),
-    });
+    };
+    const ref = referenceSlugsById[categoryId];
+    if (ref === null) interest.referenceSlug = null;
+    else if (typeof ref === "string" && ref.trim()) interest.referenceSlug = ref.trim();
+    next.push(interest);
   }
 
   return next;

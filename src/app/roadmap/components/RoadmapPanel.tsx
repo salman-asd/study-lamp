@@ -72,8 +72,8 @@ export function RoadmapPanel({
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload?.error || "Unable to build the prompt.");
       setPromptText(payload.prompt as string);
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to build the prompt.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Unable to build the prompt.");
       setPromptOpen(false);
     } finally {
       setPromptLoading(false);

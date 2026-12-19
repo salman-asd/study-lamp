@@ -111,6 +111,24 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || data[key] is timestamp;
     }
 
+    // v13.2 links: optional `tags` is a list of at most 5 strings, each <= 30 chars
+    // (checked up to the full cap so an oversized tag can never slip through).
+    function linkTagOk(data, i) {
+      return data.tags[i] is string && data.tags[i].size() <= 30 && data.tags[i].size() > 0;
+    }
+
+    function validLinkTags(data) {
+      return !('tags' in data) || data.tags == null || (
+        data.tags is list &&
+        data.tags.size() <= 5 &&
+        (data.tags.size() < 1 || linkTagOk(data, 0)) &&
+        (data.tags.size() < 2 || linkTagOk(data, 1)) &&
+        (data.tags.size() < 3 || linkTagOk(data, 2)) &&
+        (data.tags.size() < 4 || linkTagOk(data, 3)) &&
+        (data.tags.size() < 5 || linkTagOk(data, 4))
+      );
+    }
+
     // ── Note Light (v11.2) ─────────────────────────────────────────────
     function notePageKeys() {
       return ['parentId', 'order', 'depth', 'titleCiphertext', 'tagsCiphertext', 'excerptCiphertext',
@@ -270,15 +288,76 @@ service cloud.firestore {
 
       match /bookmarks/{videoId}/items/{bookmarkId} {
         allow read: if isSelf(uid) || isAdmin();
-        // Bookmarks are create-once/delete (addBookmark/removeBookmark —
-        // no update path), so the shape can be required outright rather
-        // than optionally.
+        // Legacy video bookmarks (before v13.2). New moments are written to
+        // /videoBookmarks; this block stays readable until the migration script
+        // has copied them (and deletes stay allowed so a moment can be removed).
         allow create: if (isSelf(uid) || isAdmin()) &&
           request.resource.data.videoId is string &&
           request.resource.data.timestampSeconds is number &&
           request.resource.data.timestampSeconds >= 0 &&
           request.resource.data.label is string &&
           request.resource.data.label.size() <= 500;
+        allow delete: if isSelf(uid) || isAdmin();
+      }
+
+      // Video moments (v13.2 BK3): one flat collection so the Saved page can list
+      // every moment at once. Update may change only `label` (rename inline).
+      match /videoBookmarks/{bookmarkId} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if (isSelf(uid) || isAdmin()) &&
+          request.resource.data.videoId is string &&
+          request.resource.data.videoId.size() <= 200 &&
+          request.resource.data.seconds is number &&
+          request.resource.data.seconds >= 0 &&
+          request.resource.data.seconds <= 172800 &&
+          request.resource.data.label is string &&
+          request.resource.data.label.size() <= 200 &&
+          optionalString(request.resource.data, 'playlistId', 200) &&
+          optionalTimestamp(request.resource.data, 'createdAt') &&
+          optionalTimestamp(request.resource.data, 'updatedAt');
+        allow update: if (isSelf(uid) || isAdmin()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'updatedAt']) &&
+          request.resource.data.label is string &&
+          request.resource.data.label.size() <= 200 &&
+          optionalTimestamp(request.resource.data, 'updatedAt');
+        allow delete: if isSelf(uid) || isAdmin();
+      }
+
+      // Saved links (v13.2 BK4): a web page the student wants to keep. `url` and
+      // `urlKey` are immutable after create (delete and re-add to change them);
+      // only the editable keys may change. http(s) only.
+      match /links/{linkId} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if (isSelf(uid) || isAdmin()) &&
+          request.resource.data.url is string &&
+          request.resource.data.url.size() <= 2048 &&
+          request.resource.data.url.matches('^https?://.*') &&
+          request.resource.data.urlKey is string &&
+          request.resource.data.urlKey.size() <= 2048 &&
+          request.resource.data.title is string &&
+          request.resource.data.title.size() <= 200 &&
+          optionalString(request.resource.data, 'note', 500) &&
+          validLinkTags(request.resource.data) &&
+          optionalString(request.resource.data, 'folder', 40) &&
+          optionalString(request.resource.data, 'categoryId', 200) &&
+          optionalString(request.resource.data, 'roadmapId', 200) &&
+          optionalString(request.resource.data, 'stepId', 200) &&
+          request.resource.data.source in ['manual', 'extension', 'import'] &&
+          optionalTimestamp(request.resource.data, 'createdAt') &&
+          optionalTimestamp(request.resource.data, 'updatedAt');
+        allow update: if (isSelf(uid) || isAdmin()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'note', 'tags', 'folder', 'categoryId', 'roadmapId', 'stepId', 'updatedAt'
+          ]) &&
+          request.resource.data.title is string &&
+          request.resource.data.title.size() <= 200 &&
+          optionalString(request.resource.data, 'note', 500) &&
+          validLinkTags(request.resource.data) &&
+          optionalString(request.resource.data, 'folder', 40) &&
+          optionalString(request.resource.data, 'categoryId', 200) &&
+          optionalString(request.resource.data, 'roadmapId', 200) &&
+          optionalString(request.resource.data, 'stepId', 200) &&
+          optionalTimestamp(request.resource.data, 'updatedAt');
         allow delete: if isSelf(uid) || isAdmin();
       }
 

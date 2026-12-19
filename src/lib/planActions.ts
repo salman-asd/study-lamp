@@ -12,17 +12,24 @@
  */
 
 import { applyRoadmapStepStatus, createInitialRoadmapProgress, reconcileRoadmapProgress } from "@/lib/roadmapGoalUtils";
+import { applyNodeStatus } from "@/lib/roadmapNodes";
+import { cleanupLinkStepRefs } from "@/lib/linkStepRef";
+import { sanitizeGoalChecklist } from "@/lib/goalUtils";
 import { renumberSteps } from "@/lib/roadmapUtils";
 import {
   normalizeUserInterests,
   setUserInterestLevel,
+  setUserInterestReferenceSlug,
   setUserInterestSubtopics,
 } from "@/lib/userInterests";
 import type { PlanData } from "@/lib/planState";
 import type { PlanAction } from "@/lib/planSync";
 import type {
   Goal,
+  GoalChecklistItem,
   LearningRoadmap,
+  LinkBookmark,
+  RoadmapLevel,
   RoadmapProgress,
   RoadmapStep,
   RoadmapStepStatus,
@@ -39,6 +46,30 @@ export type PlanWriteOp =
   | { op: "delete"; path: string };
 
 export type RemotePlanAction = Extract<PlanAction, { type: "generate-roadmap" | "regenerate-roadmap" }>;
+
+export interface GenerationRemovedStep {
+  id: string | null;
+  title: string;
+  order: number;
+  phaseId: string | null;
+  kind: string;
+}
+
+/** Payload returned by /api/ai/roadmap/generate for one remote action. */
+export interface GenerationResult {
+  categoryId: string;
+  categoryName: string;
+  level: RoadmapLevel;
+  roadmapId: string | null;
+  removedSteps: GenerationRemovedStep[];
+  referenceSlug: string | null;
+  referenceTitle: string | null;
+}
+
+export interface ApplyPlanResult {
+  ok: boolean;
+  generations: GenerationResult[];
+}
 
 export interface PlanMutationPlan {
   ops: PlanWriteOp[];
@@ -71,10 +102,20 @@ function cloneData(data: PlanData): PlanData {
     progressByRoadmap: Object.fromEntries(
       Object.entries(data.progressByRoadmap).map(([id, progress]) => [
         id,
-        { ...progress, steps: progress.steps.map((entry) => ({ ...entry })) },
+        {
+          ...progress,
+          steps: progress.steps.map((entry) => ({ ...entry })),
+          ...(progress.nodes ? { nodes: { ...progress.nodes } } : {}),
+        },
       ])
     ),
-    goals: data.goals.map((goal) => ({ ...goal })),
+    goals: data.goals.map((goal) => ({
+      ...goal,
+      ...(goal.checklist ? { checklist: goal.checklist.map((item) => ({ ...item })) } : {}),
+    })),
+    ...(data.links
+      ? { links: data.links.map((link) => ({ ...link, ...(link.tags ? { tags: [...link.tags] } : {}) })) }
+      : {}),
     ...(data.hiddenSuggestions ? { hiddenSuggestions: [...data.hiddenSuggestions] } : {}),
   };
 }
@@ -230,6 +271,31 @@ export function buildPlanMutations(
     ops.update(userPath, { interests: working.interests });
   };
 
+  // BK7: clears dangling link step references after a roadmap changes; links
+  // themselves are never deleted.
+  const cleanupLinks = () => {
+    if (!working.links || working.links.length === 0) return;
+    const cleaned = cleanupLinkStepRefs(working.links, working.roadmaps);
+    if (cleaned.updates.length === 0) return;
+    for (const update of cleaned.updates) {
+      ops.update(`users/${uid}/links/${update.id}`, { stepId: update.stepId, updatedAt: PLAN_SERVER_TIMESTAMP });
+    }
+    working.links = cleaned.links;
+  };
+
+  const setNodeStatus = (roadmap: LearningRoadmap, nodeId: string, status: RoadmapStepStatus) => {
+    const stored = working.progressByRoadmap[roadmap.id] ?? null;
+    const current = stored
+      ? reconcileRoadmapProgress(roadmap, stored, now)
+      : createInitialRoadmapProgress(roadmap, now);
+    const next: RoadmapProgress = {
+      ...current,
+      nodes: applyNodeStatus(current.nodes, nodeId, status),
+      updatedAt: nowIso,
+    };
+    upsertProgress(ops, uid, working, roadmap, next);
+  };
+
   const setStepStatus = (roadmap: LearningRoadmap, stepOrder: number, status: RoadmapStepStatus) => {
     const stored = working.progressByRoadmap[roadmap.id] ?? null;
     const current = stored
@@ -270,6 +336,20 @@ export function buildPlanMutations(
       }
       case "set-interest-subtopics": {
         setInterests(setUserInterestSubtopics(working.interests, action.categoryId, action.subtopics));
+        break;
+      }
+      case "set-interest-reference-slug": {
+        setInterests(setUserInterestReferenceSlug(working.interests, action.categoryId, action.referenceSlug));
+        break;
+      }
+      case "cleanup-link-steps": {
+        cleanupLinks();
+        break;
+      }
+      case "set-roadmap-node-status": {
+        const roadmap = findRoadmap(action.roadmapId);
+        if (!roadmap) break;
+        setNodeStatus(roadmap, action.nodeId, action.status);
         break;
       }
       case "archive-roadmap": {
@@ -337,6 +417,7 @@ export function buildPlanMutations(
           const next = reconcileRoadmapProgress(updated, storedProgress, now);
           upsertProgress(ops, uid, working, updated, next);
         }
+        cleanupLinks();
         break;
       }
       case "add-subtopic-to-roadmap": {
@@ -373,6 +454,7 @@ export function buildPlanMutations(
         const linked = action.withStepLink || action.roadmapId != null;
         const roadmapId = linked ? action.roadmapId ?? null : null;
         const roadmapStepId = linked && action.roadmapStepId != null ? String(action.roadmapStepId) : null;
+        const checklist = sanitizeGoalChecklist(action.input.checklist ?? []);
         const doc = {
           title: action.input.title,
           notes: action.input.notes || "",
@@ -380,6 +462,7 @@ export function buildPlanMutations(
           priority: action.input.priority ?? null,
           linkedPlaylists: action.input.linkedPlaylists || [],
           linkedVideos: action.input.linkedVideos || [],
+          checklist,
           completed: false,
           completedAt: null,
           ...(linked ? { roadmapId, roadmapStepId } : {}),
@@ -395,6 +478,7 @@ export function buildPlanMutations(
           priority: action.input.priority ?? null,
           linkedPlaylists: action.input.linkedPlaylists || [],
           linkedVideos: action.input.linkedVideos || [],
+          checklist,
           completed: false,
           ...(linked ? { roadmapId, roadmapStepId } : {}),
           createdAt: null,
@@ -406,7 +490,9 @@ export function buildPlanMutations(
       case "update-goal": {
         const goal = working.goals.find((item) => item.id === action.goalId);
         if (!goal) break;
-        const patch = cleanPatch(action.patch as Record<string, unknown>);
+        const rawPatch: Record<string, unknown> = { ...action.patch };
+        if ("checklist" in rawPatch) rawPatch.checklist = sanitizeGoalChecklist(rawPatch.checklist);
+        const patch = cleanPatch(rawPatch);
         ops.update(`users/${uid}/goals/${goal.id}`, { ...patch, updatedAt: PLAN_SERVER_TIMESTAMP });
         working.goals = working.goals.map((item) =>
           item.id === goal.id ? ({ ...item, ...patch } as Goal) : item

@@ -14,6 +14,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { StepResources } from "@/components/roadmap/StepResources";
 import type { Goal, LearningRoadmap, RoadmapStep, RoadmapStepStatus } from "@/types";
 import { GoalFromStepForm } from "./GoalFromStepForm";
 import { StepPlaylistSuggestions } from "./StepPlaylistSuggestions";
@@ -75,6 +77,7 @@ export function StepDrawer({
 }) {
   const [goalFormStep, setGoalFormStep] = React.useState<string | null>(null);
   const [creatingGoal, setCreatingGoal] = React.useState(false);
+  const { user } = useAuth();
   const stepIdentity = step ? `${roadmap?.id ?? ""}:${step.id ?? ""}:${step.order}` : "";
   const goalFormOpen = goalFormStep === stepIdentity;
   const setGoalFormOpen = (open: boolean) => setGoalFormStep(open ? stepIdentity : null);
@@ -236,6 +239,12 @@ export function StepDrawer({
             </Button>
           </div>
           <StepPlaylistSuggestions step={step} categoryName={categoryName ?? roadmap.categoryId} />
+          <div className="space-y-1.5 pt-1">
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <ExternalLink className="h-3.5 w-3.5" /> Saved links
+            </h4>
+            <StepResources key={step.id || String(step.order)} uid={user?.uid} roadmap={roadmap} step={step} />
+          </div>
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">

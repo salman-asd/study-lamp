@@ -13,6 +13,7 @@ import { selectPlanHealth, type PlanHealthIssue } from "@/lib/planHealth";
 import type {
   Goal,
   LearningRoadmap,
+  LinkBookmark,
   RoadmapLevel,
   RoadmapProgress,
   RoadmapStep,
@@ -25,6 +26,9 @@ export interface PlanData {
   roadmaps: LearningRoadmap[];
   progressByRoadmap: Record<string, RoadmapProgress>;
   goals: Goal[];
+  /** Saved link bookmarks (loaded for BK7 step-reference cleanup). Optional so
+   *  pure tests/fixtures without links keep working. */
+  links?: LinkBookmark[];
   /** Proposal ids hidden by the user (rule 12 only). Optional for tests; the
    *  provider merges generalPrefs.hiddenSuggestions in before reducing. */
   hiddenSuggestions?: string[];

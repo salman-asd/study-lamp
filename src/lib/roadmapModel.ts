@@ -331,6 +331,25 @@ function defaultStepId(): string {
   return id;
 }
 
+/** Generates a unique 8-character step id not present in `used`. */
+export function newRoadmapStepId(
+  used: Iterable<string> = [],
+  makeId: () => string = defaultStepId
+): string {
+  const taken = new Set<string>(used);
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const candidate = makeId();
+    if (candidate && !taken.has(candidate)) return candidate;
+  }
+  let counter = 0;
+  let next = "";
+  do {
+    counter += 1;
+    next = `s${String(counter).padStart(7, "0")}`;
+  } while (taken.has(next));
+  return next;
+}
+
 /** Gives every step a unique 8-character id without mutating the input. */
 export function ensureStepIds(
   steps: RoadmapStep[],

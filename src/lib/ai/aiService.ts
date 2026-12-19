@@ -15,8 +15,9 @@ import type {
   QuizVideoInput,
   VideoSummaryInput,
 } from "./types";
-import type { RoadmapLevel, RoadmapStep } from "@/types";
+import type { RoadmapLevel, RoadmapPhase, RoadmapStep, RoadmapStepKind } from "@/types";
 import { sanitizeRoadmapStepDetails, sanitizeRoadmapSteps } from "@/lib/roadmapUtils";
+import { migrateRoadmapToV2, ROADMAP_STEP_KINDS, validateRoadmapV2 } from "@/lib/roadmapModel";
 
 /**
  * Application-facing AI API. This is the ONLY module that video/summary
@@ -212,6 +213,203 @@ export async function generateRoadmapStepsForLevel(
   const prompt = buildRoadmapStepsPrompt(input);
   const raw = await generateAiText(connection, prompt, AI_OPTIONS.roadmapSteps);
   return parseRoadmapStepsFromText(raw);
+}
+
+export interface RoadmapV2Plan {
+  phases: RoadmapPhase[];
+  steps: RoadmapStep[];
+}
+
+/** v2 prompt (IR14): phases with typed steps + hours, grounded in an optional
+ *  roadmap.sh reference (names only; no copying roadmap.sh text). */
+export function buildRoadmapV2Prompt(input: {
+  categoryName: string;
+  level: RoadmapLevel;
+  subtopics: string[];
+  reference?: RoadmapPromptReference;
+}): string {
+  const { categoryName, level, subtopics, reference } = input;
+  const focus = subtopics.length > 0 ? subtopics.join(", ") : "all core sub-skills of this topic";
+  const referenceBlock = reference
+    ? [
+        "",
+        `Reference topic names (from roadmap.sh's "${reference.title}" roadmap - ${reference.sourceUrl}; names only):`,
+        ...reference.concepts.map((concept, index) => `${index + 1}. ${concept}`),
+        "",
+        "Use these reference names to decide what to cover, but write every title and description in your own words.",
+      ].join("\n")
+    : "";
+
+  return `You are an expert curriculum designer creating a phased learning plan.
+
+Topic: "${categoryName}"
+Learner level: ${level}
+Specific focus areas requested by the learner: ${focus}
+${referenceBlock}
+
+Design a ${level}-level plan as 4 to 6 ordered PHASES (e.g. Foundations, Core skills, Tools, Practice, Projects, Specialize).
+Place 6 to 12 concrete steps in each phase (total at most 40, never more than 60).
+Each step must have a short actionable title, a one-sentence description, and 2 to 4 concrete detail bullets (at least one with an "e.g." worked example).
+Include a realistic estimated time in hours (0.5 to 80) for every step.
+Kinds: "learn", "practice", "project", "checkpoint". Use at most ONE checkpoint per phase and at most TWO project steps overall. Mark optional extras with "optional": true.
+Loosely follow the reference order where relevant; skip reference items for other levels.
+
+Return JSON only - no prose, no markdown fences - in this exact shape:
+{
+  "phases": [
+    { "id": "p1", "title": "string", "summary": "one sentence", "order": 0 }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "string",
+      "description": "one sentence",
+      "details": ["concrete action", "another action, e.g. a short worked example"],
+      "phaseId": "p1",
+      "kind": "learn",
+      "estHours": 2,
+      "optional": false,
+      "order": 0
+    }
+  ]
+}`;
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => item.length > 0);
+}
+
+/** Parses + validates a v2 generated plan. Throws AiServiceError when invalid. */
+export function parseRoadmapV2FromText(raw: string): RoadmapV2Plan {
+  const text = (raw ?? "").trim();
+  if (!text) throw new AiServiceError("invalid_request", "Invalid roadmap response.");
+  const payloadText = extractJsonPayloadText(text, "object");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payloadText);
+  } catch {
+    throw new AiServiceError("invalid_request", "Invalid roadmap response.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new AiServiceError("invalid_request", "Invalid roadmap response.");
+  }
+  const record = parsed as Record<string, unknown>;
+  if (!Array.isArray(record.phases) || !Array.isArray(record.steps)) {
+    throw new AiServiceError("invalid_request", "Invalid roadmap response.");
+  }
+
+  const rawPhases = record.phases as unknown[];
+  const rawSteps = record.steps as unknown[];
+  const phaseIds = rawPhases.map((phase, index) => {
+    const item = phase && typeof phase === "object" ? (phase as Record<string, unknown>) : {};
+    const id = asString(item.id) || `p${index + 1}`;
+    return id;
+  });
+  const phaseById = new Map<string, string>();
+  rawPhases.forEach((phase, index) => {
+    const item = phase && typeof phase === "object" ? (phase as Record<string, unknown>) : {};
+    const title = asString(item.title);
+    if (title) phaseById.set(title.toLowerCase(), phaseIds[index]);
+  });
+
+  const phases = rawPhases.map((phase, index) => {
+    const item = phase && typeof phase === "object" ? (phase as Record<string, unknown>) : {};
+    const summary = asString(item.summary);
+    return {
+      id: phaseIds[index],
+      title: asString(item.title) || `Phase ${index + 1}`,
+      order: typeof item.order === "number" && Number.isFinite(item.order) ? item.order : index,
+      ...(summary ? { summary } : {}),
+    };
+  });
+
+  const steps = rawSteps.map((step, index) => {
+    const item = step && typeof step === "object" ? (step as Record<string, unknown>) : {};
+    const id = asString(item.id) || `s${index + 1}`;
+    let phaseId = asString(item.phaseId);
+    if (!phaseId && typeof item.phase === "string") {
+      phaseId = phaseById.get(item.phase.trim().toLowerCase()) ?? "";
+    }
+    if (!phaseId && typeof item.phaseIndex === "number" && Number.isFinite(item.phaseIndex)) {
+      phaseId = phaseIds[Math.max(0, Math.min(phaseIds.length - 1, Math.floor(item.phaseIndex)))] ?? "";
+    }
+    if (!phaseId) phaseId = phaseIds[0] ?? "plan";
+    const kindRaw = asString(item.kind);
+    const kind: RoadmapStepKind = (ROADMAP_STEP_KINDS as readonly string[]).includes(kindRaw)
+      ? (kindRaw as RoadmapStepKind)
+      : "learn";
+    const estRaw = typeof item.estHours === "number" ? item.estHours : Number(item.estHours);
+    const estHours = Number.isFinite(estRaw) && estRaw >= 0.5 && estRaw <= 80 ? estRaw : undefined;
+    const details = sanitizeRoadmapStepDetails(asStringArray(item.details));
+    const weekRaw = typeof item.week === "number" ? item.week : Number(item.week);
+    const week = Number.isFinite(weekRaw) && weekRaw >= 1 ? Math.floor(weekRaw) : undefined;
+    const parentId = asString(item.parentId);
+    const targetDate = asString(item.targetDate);
+    const out: Record<string, unknown> = {
+      id,
+      title: asString(item.title),
+      description: asString(item.description),
+      phaseId,
+      kind,
+      order: typeof item.order === "number" && Number.isFinite(item.order) ? item.order : index,
+      ...(details ? { details } : {}),
+      ...(estHours !== undefined ? { estHours } : {}),
+      ...(item.optional === true ? { optional: true } : {}),
+      ...(typeof item.optional === "boolean" ? { optional: item.optional } : {}),
+      ...(week !== undefined ? { week } : {}),
+      ...(parentId ? { parentId } : {}),
+      ...(targetDate ? { targetDate } : {}),
+    };
+    return out;
+  });
+
+  const result = validateRoadmapV2({ phases, steps });
+  if (!result.ok) {
+    throw new AiServiceError(
+      "invalid_request",
+      `Invalid roadmap response: ${result.errors[0] ?? "validation failed"}`,
+    );
+  }
+  return { phases: result.phases, steps: result.steps };
+}
+
+export async function generateRoadmapV2(
+  connection: AiConnectionCredentials,
+  input: { categoryName: string; level: RoadmapLevel; subtopics: string[]; reference?: RoadmapPromptReference },
+): Promise<RoadmapV2Plan> {
+  const prompt = buildRoadmapV2Prompt(input);
+  const raw = await generateAiText(connection, prompt, AI_OPTIONS.roadmapSteps);
+  return parseRoadmapV2FromText(raw);
+}
+
+/**
+ * v2 generation with one retry on an invalid response, then a flat-plan
+ * fallback wrapped into the v2 shape so generation never blocks a student.
+ */
+export async function generateRoadmapV2WithFallback(
+  connection: AiConnectionCredentials,
+  input: { categoryName: string; level: RoadmapLevel; subtopics: string[]; reference?: RoadmapPromptReference },
+): Promise<RoadmapV2Plan> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await generateRoadmapV2(connection, input);
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof AiServiceError) || error.code !== "invalid_request") throw error;
+    }
+  }
+  const flat = await generateRoadmapStepsForLevel(connection, input);
+  if (flat.length === 0) throw lastError;
+  const migrated = migrateRoadmapToV2({ steps: flat });
+  return { phases: migrated.phases, steps: migrated.steps };
 }
 
 export interface TopicClarification {
