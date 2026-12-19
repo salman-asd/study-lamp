@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { withAuthedRoute } from "@/lib/server/routeHelpers";
-import { fetchDeveloperRoadmapBySlug, getRoadmapReference } from "@/lib/server/developerRoadmap";
+import {
+  fetchDeveloperRoadmapBySlug,
+  getRoadmapReference,
+  roadmapDiagramConcepts,
+} from "@/lib/server/developerRoadmap";
 import { DEVELOPER_ROADMAP_TOPICS, resolveDeveloperRoadmapSlug } from "@/lib/roadmapReference";
 
 // Returns the roadmap.sh graph for a category (or an explicit slug). The
@@ -26,7 +30,7 @@ export const GET = withAuthedRoute(async ({ req }) => {
       return NextResponse.json({ matched: false, reason: "unavailable" }, { headers: { "Cache-Control": "private, max-age=300" } });
     }
     return NextResponse.json(
-      { matched: true, ...graph },
+      { matched: true, ...graph, concepts: roadmapDiagramConcepts(graph) },
       { headers: { "Cache-Control": "private, max-age=3600" } },
     );
   }
@@ -45,7 +49,7 @@ export const GET = withAuthedRoute(async ({ req }) => {
   }
 
   return NextResponse.json(
-    { matched: true, ...reference.graph },
+    { matched: true, ...reference.graph, concepts: reference.concepts },
     { headers: { "Cache-Control": "private, max-age=3600" } },
   );
 }, { scope: "roadmap-reference", limit: 40 });

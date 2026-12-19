@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { describeDueDate, isGoalOverdue, getGoalLinkedPlaylists, calculateGoalProgress, computeDailyPace } from "./goalUtils";
+import {
+  describeDueDate,
+  isGoalOverdue,
+  getGoalLinkedPlaylists,
+  calculateGoalProgress,
+  computeDailyPace,
+  goalProgress,
+  isGoalDueToday,
+  isGoalDueThisWeek,
+  sanitizeGoalChecklist,
+} from "./goalUtils";
 
 const REFERENCE = new Date("2026-08-30T12:00:00Z");
 
@@ -144,5 +154,105 @@ describe("computeDailyPace", () => {
     const result = computeDailyPace(goal, [{ id: "v1", playlistId: "p1", status: "not_started" }], ref);
     assert.equal(result.status, "on-track");
     assert.equal(result.videosPerDayNeeded, 1);
+  });
+});
+
+describe("goalProgress", () => {
+  const videos = [
+    { id: "v1", playlistId: "p1", status: "completed" },
+    { id: "v2", playlistId: "p1", status: "in_progress" },
+    { id: "v3", playlistId: "p2", status: "completed" },
+  ];
+
+  it("counts linked videos only", () => {
+    const result = goalProgress({ linkedPlaylists: [{ id: "p1", title: "React" }] }, videos);
+    assert.equal(result.videosWatched, 1);
+    assert.equal(result.videosTotal, 2);
+    assert.equal(result.checklistDone, 0);
+    assert.equal(result.checklistTotal, 0);
+    assert.equal(result.watched, 1);
+    assert.equal(result.total, 2);
+    assert.equal(result.percent, 50);
+  });
+
+  it("counts checklist items only", () => {
+    const result = goalProgress({
+      checklist: [
+        { id: "c1", text: "Notes", done: true },
+        { id: "c2", text: "Quiz", done: false },
+      ],
+    }, videos);
+    assert.equal(result.videosTotal, 0);
+    assert.equal(result.checklistDone, 1);
+    assert.equal(result.checklistTotal, 2);
+    assert.equal(result.watched, 1);
+    assert.equal(result.total, 2);
+    assert.equal(result.percent, 50);
+  });
+
+  it("combines videos and checklist", () => {
+    const result = goalProgress({
+      linkedVideos: [{ id: "v3", playlistId: "p2", playlistTitle: "Other", title: "Three" }],
+      checklist: [{ id: "c1", text: "Done item", done: true }],
+    }, videos);
+    assert.equal(result.watched, 2);
+    assert.equal(result.total, 2);
+    assert.equal(result.percent, 100);
+  });
+
+  it("returns zero percent for an empty goal", () => {
+    const result = goalProgress({}, videos);
+    assert.equal(result.watched, 0);
+    assert.equal(result.total, 0);
+    assert.equal(result.percent, 0);
+  });
+});
+
+describe("isGoalDueToday / isGoalDueThisWeek", () => {
+  it("matches only the same calendar day for today", () => {
+    assert.equal(isGoalDueToday({ targetDate: "2026-08-30", completed: false }, REFERENCE), true);
+    assert.equal(isGoalDueToday({ targetDate: "2026-08-31", completed: false }, REFERENCE), false);
+    assert.equal(isGoalDueToday({ targetDate: "2026-08-30", completed: true }, REFERENCE), false);
+    assert.equal(isGoalDueToday({ targetDate: null, completed: false }, REFERENCE), false);
+  });
+
+  it("includes today through seven days ahead inclusive", () => {
+    assert.equal(isGoalDueThisWeek({ targetDate: "2026-08-30", completed: false }, REFERENCE), true);
+    assert.equal(isGoalDueThisWeek({ targetDate: "2026-09-06", completed: false }, REFERENCE), true);
+    assert.equal(isGoalDueThisWeek({ targetDate: "2026-09-07", completed: false }, REFERENCE), false);
+    assert.equal(isGoalDueThisWeek({ targetDate: "2026-08-29", completed: false }, REFERENCE), false);
+    assert.equal(isGoalDueThisWeek({ targetDate: "2026-09-06", completed: true }, REFERENCE), false);
+  });
+});
+
+describe("sanitizeGoalChecklist", () => {
+  it("keeps at most 20 items, trims text, and drops empty/invalid rows", () => {
+    const input = Array.from({ length: 25 }, (_, index) => ({
+      id: `c${index}`,
+      text: ` Item ${index} `,
+      done: index % 2 === 0,
+    }));
+    const result = sanitizeGoalChecklist([...input, { id: "x", text: "   ", done: false }, null, { text: "Bad", done: "yes" }]);
+    assert.equal(result.length, 20);
+    assert.equal(result[0].text, "Item 0");
+    assert.equal(result[0].done, true);
+    assert.equal(result[1].done, false);
+    assert.equal(result.every((item) => item.done === false || item.done === true), true);
+  });
+
+  it("deduplicates ids and clips long text", () => {
+    const longText = "x".repeat(250);
+    const result = sanitizeGoalChecklist([
+      { id: "same", text: longText, done: false },
+      { id: "same", text: "Second", done: true },
+    ]);
+    assert.equal(result.length, 2);
+    assert.equal(result[0].text.length, 200);
+    assert.notEqual(result[0].id, result[1].id);
+  });
+
+  it("returns an empty list for non-array input", () => {
+    assert.deepEqual(sanitizeGoalChecklist(undefined), []);
+    assert.deepEqual(sanitizeGoalChecklist("nope"), []);
   });
 });

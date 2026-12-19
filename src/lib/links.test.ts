@@ -1,0 +1,184 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  MAX_FOLDER_LENGTH, MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH,
+  cleanTags, domainOf, findDuplicate, groupLinks, isHttpUrl, letterAvatar, normalizeUrl, parseTagList,
+  sanitizeUrl, searchLinks, sortLinks, uniqueFolders, uniqueTags, validateLinkInput,
+} from "./links";
+
+describe("links: scheme safety", () => {
+  it("rejects javascript:, data: and file: URLs", () => {
+    for (const bad of ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<h1>x</h1>", "file:///C:/secret.txt", "vbscript:msgbox(1)", "blob:https://example.com/1"]) {
+      assert.equal(isHttpUrl(bad), false, bad);
+      assert.equal(sanitizeUrl(bad), null, bad);
+    }
+  });
+  it("accepts only absolute http(s) URLs", () => {
+    assert.equal(isHttpUrl("https://example.com/page"), true);
+    assert.equal(isHttpUrl("http://example.com"), true);
+    assert.equal(isHttpUrl("example.com/page"), false);
+    assert.equal(isHttpUrl("ftp://example.com"), false);
+    assert.equal(isHttpUrl("mailto:a@b.c"), false);
+    assert.equal(isHttpUrl(""), false);
+    assert.equal(isHttpUrl(`https://example.com/${"a".repeat(MAX_URL_LENGTH)}`), false);
+  });
+  it("rejects a javascript: URL smuggled with whitespace", () => {
+    assert.equal(sanitizeUrl("  javascript:alert(1)  "), null);
+  });
+});
+
+describe("links: normalizeUrl", () => {
+  it("lower-cases the host and strips the fragment, trailing slash and tracking params", () => {
+    assert.equal(
+      normalizeUrl("https://Example.COM/Path/To/Page/?utm_source=x&utm_medium=y&id=5#section"),
+      "https://example.com/Path/To/Page?id=5",
+    );
+    assert.equal(normalizeUrl("https://example.com/"), "https://example.com/");
+    assert.equal(normalizeUrl("https://example.com"), "https://example.com/");
+    assert.equal(normalizeUrl("https://example.com/a?fbclid=1&gclid=2"), "https://example.com/a");
+  });
+  it("keeps non-tracking query params and sorts them for a stable key", () => {
+    assert.equal(normalizeUrl("https://example.com/search?b=2&a=1"), normalizeUrl("https://example.com/search?a=1&b=2"));
+    assert.equal(normalizeUrl("https://example.com/search?a=1&b=2"), "https://example.com/search?a=1&b=2");
+  });
+  it("drops default ports and returns '' for unsafe input", () => {
+    assert.equal(normalizeUrl("https://example.com:443/x"), "https://example.com/x");
+    assert.equal(normalizeUrl("http://example.com:80/"), "http://example.com/");
+    assert.equal(normalizeUrl("javascript:alert(1)"), "");
+  });
+  it("never strips a meaningful path segment", () => {
+    assert.equal(normalizeUrl("https://en.wikipedia.org/wiki/JavaScript"), "https://en.wikipedia.org/wiki/JavaScript");
+  });
+});
+
+describe("links: domain helpers", () => {
+  it("removes a leading www and builds a letter avatar", () => {
+    assert.equal(domainOf("https://www.example.com/a"), "example.com");
+    assert.equal(domainOf("not a url"), "");
+    assert.equal(letterAvatar("https://www.example.com"), "E");
+    assert.equal(letterAvatar("https://docs.python.org"), "D");
+    assert.equal(letterAvatar("nonsense"), "?");
+    assert.equal(letterAvatar(""), "?");
+  });
+});
+
+describe("links: tags", () => {
+  it("cleans tags: trims, removes '#', de-duplicates case-insensitively, caps to 5 x 30", () => {
+    assert.deepEqual(cleanTags([" react ", "#hooks", "React", "a".repeat(50), "b", "c", "d"]), ["react", "hooks", "a".repeat(30), "b", "c"]);
+    assert.equal(cleanTags(["x", "y", "z", "w", "v", "u"]).length, MAX_TAGS);
+    assert.equal(parseTagList("react, hooks, #web").length, 3);
+    assert.equal(parseTagList(" , , ").length, 0);
+    assert.ok(parseTagList("a".repeat(40))[0].length === MAX_TAG_LENGTH);
+  });
+});
+
+describe("links: validateLinkInput", () => {
+  it("normalizes a valid input", () => {
+    const result = validateLinkInput({ url: "https://example.com/a", title: "  Title  ", note: " note ", tags: ["x"], folder: " Reading " });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.value.title, "Title");
+    assert.equal(result.value.note, "note");
+    assert.equal(result.value.folder, "Reading");
+    assert.deepEqual(result.value.tags, ["x"]);
+  });
+  it("rejects bad schemes, empty title (manual) and over-length fields", () => {
+    assert.equal(validateLinkInput({ url: "javascript:alert(1)", title: "x" }).ok, false);
+    assert.equal(validateLinkInput({ url: "https://example.com", title: "   " }).ok, false);
+    assert.equal(validateLinkInput({ url: "https://example.com", title: "x".repeat(MAX_TITLE_LENGTH + 1) }).ok, false);
+    assert.equal(validateLinkInput({ url: "https://example.com", title: "x", note: "n".repeat(MAX_NOTE_LENGTH + 1) }).ok, false);
+    assert.equal(validateLinkInput({ url: "https://example.com", title: "x", folder: "f".repeat(MAX_FOLDER_LENGTH + 5) }).ok, true);
+  });
+  it("truncates the folder to 40 chars instead of failing", () => {
+    const result = validateLinkInput({ url: "https://example.com", title: "x", folder: "f".repeat(100) });
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.value.folder.length, MAX_FOLDER_LENGTH);
+  });
+  it("allows an empty title for imports (requireTitle: false) and falls back to the URL later", () => {
+    const result = validateLinkInput({ url: "https://example.com" }, { requireTitle: false });
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.value.title, "");
+  });
+  it("collects every error for a completely wrong input", () => {
+    const result = validateLinkInput({ url: "nope", title: "x".repeat(300), note: "n".repeat(600) });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.ok(result.errors.length >= 3);
+  });
+});
+
+interface FakeLink {
+  id: string;
+  url: string;
+  urlKey: string;
+  title: string;
+  note?: string | null;
+  tags?: string[];
+  folder?: string | null;
+  createdAt: Date | null;
+}
+
+function link(partial: Partial<FakeLink> & { url: string }): FakeLink {
+  return {
+    id: partial.id ?? partial.url,
+    url: partial.url,
+    urlKey: partial.urlKey ?? normalizeUrl(partial.url),
+    title: partial.title ?? partial.url,
+    note: partial.note ?? null,
+    tags: partial.tags ?? [],
+    folder: partial.folder ?? null,
+    createdAt: partial.createdAt ?? null,
+  };
+}
+
+describe("links: duplicates", () => {
+  it("finds a duplicate with the same normalized URL", () => {
+    const existing = [link({ url: "https://Example.com/Article/" }), link({ url: "https://other.com" })];
+    const duplicate = findDuplicate(existing, "https://example.com/Article?utm_source=x");
+    assert.ok(duplicate);
+    assert.equal(duplicate?.url, "https://Example.com/Article/");
+    assert.equal(findDuplicate(existing, "https://example.com/new"), null);
+    assert.equal(findDuplicate(existing, "javascript:alert(1)"), null);
+  });
+});
+
+describe("links: search and sort", () => {
+  const all = [
+    link({ id: "1", url: "https://react.dev/learn", title: "React docs", tags: ["react"], createdAt: new Date("2026-01-02") }),
+    link({ id: "2", url: "https://docs.python.org/hooks", title: "Python guide", note: "explains hooks", createdAt: new Date("2026-03-04") }),
+    link({ id: "3", url: "https://zed.dev", title: "Zed editor", tags: ["tools"] }),
+  ];
+  it("searches title, note, tags and domain (all words must match)", () => {
+    assert.deepEqual(searchLinks(all, "react").map((item) => item.id), ["1"]);
+    assert.deepEqual(searchLinks(all, "hooks").map((item) => item.id), ["2"]);
+    assert.deepEqual(searchLinks(all, "python hooks").map((item) => item.id), ["2"]);
+    assert.deepEqual(searchLinks(all, "zed.dev").map((item) => item.id), ["3"]);
+    assert.equal(searchLinks(all, "  ").length, 3);
+    assert.equal(searchLinks(all, "nothing-here").length, 0);
+  });
+  it("sorts by newest, title and domain", () => {
+    assert.deepEqual(sortLinks(all, "title").map((item) => item.id), ["2", "1", "3"]);
+    assert.deepEqual(sortLinks(all, "domain").map((item) => item.id), ["2", "1", "3"]);
+    assert.deepEqual(sortLinks(all, "newest").map((item) => item.id), ["2", "1", "3"]);
+  });
+});
+
+describe("links: grouping and facets", () => {
+  const all = [
+    link({ id: "1", url: "https://a.com/1", folder: "Reading", tags: ["react", "web"], createdAt: new Date("2026-03-04") }),
+    link({ id: "2", url: "https://b.com/2", folder: null, tags: ["web"], createdAt: null }),
+  ];
+  it("groups by folder, tag, domain and day", () => {
+    assert.deepEqual(groupLinks(all, "folder").map((group) => [group.label, group.items.length]), [["No folder", 1], ["Reading", 1]]);
+    assert.deepEqual(groupLinks(all, "tag").map((group) => [group.label, group.items.length]), [["react", 1], ["web", 2]]);
+    assert.deepEqual(groupLinks(all, "domain").map((group) => [group.label, group.items.length]), [["a.com", 1], ["b.com", 1]]);
+    const byDay = groupLinks(all, "day");
+    assert.equal(byDay.length, 2);
+    // Newest day first; links without a date are last.
+    assert.equal(byDay[0].label.includes("2026"), true);
+    assert.equal(byDay[1].label, "Unknown date");
+  });
+  it("lists unique folders and tags", () => {
+    assert.deepEqual(uniqueFolders(all), ["Reading"]);
+    assert.deepEqual(uniqueTags(all), ["react", "web"]);
+  });
+});

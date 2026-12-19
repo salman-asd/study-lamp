@@ -11,7 +11,7 @@ import {
 import { ShortcutsHelpDialog } from "./ShortcutsHelpDialog";
 
 /** Actions that a page or the header provides. Everything else (player, navigation, help) is built in. */
-export type HandlerId = "app.addVideo" | "app.addPlaylist" | "app.focusSearch" | "video.next" | "video.prev";
+export type HandlerId = "app.addVideo" | "app.addPlaylist" | "app.focusSearch" | "video.next" | "video.prev" | "player.bookmark";
 
 const STORAGE_KEY = "sl:shortcuts:enabled";
 
@@ -124,6 +124,7 @@ export function ShortcutsProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     function isAvailable(def: ShortcutDef): boolean {
+      if (def.id === "player.bookmark") return getActivePlayer() !== null && handlers.current.has("player.bookmark");
       if (def.id.startsWith("player.")) return getActivePlayer() !== null;
       if (def.id.startsWith("nav.")) return signedInRef.current;
       if (def.id === "app.help") return true;
@@ -146,6 +147,7 @@ export function ShortcutsProvider({ children }: { children: React.ReactNode }) {
           case "player.fullscreen": player.toggleFullscreen(); break;
           case "player.speedDown": player.changeSpeed(-1); break;
           case "player.speedUp": player.changeSpeed(1); break;
+          case "player.bookmark": handlers.current.get("player.bookmark")?.(); break;
           default:
             if (def.id.startsWith("player.percent") && def.arg !== undefined) player.seekToFraction(def.arg / 10);
         }

@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, ListVideo, Library, GraduationCap, BookOpenCheck, Share2,
   ShieldCheck, Users, FolderKanban, Tags, Target, Compass, X, Settings, ChevronDown, Sparkles,
-  FileText, DatabaseBackup, CalendarRange, Database, SlidersHorizontal, NotebookPen,
+  FileText, DatabaseBackup, CalendarRange, Database, SlidersHorizontal, NotebookPen, Bookmark,
   PanelLeftClose, PanelLeftOpen, type LucideIcon,
 } from "lucide-react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
@@ -23,6 +23,7 @@ const studentNav = [
   { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
+  { href: "/saved", label: "Saved", icon: Bookmark, tour: "nav-saved" },
 ];
 
 const adminNav = [

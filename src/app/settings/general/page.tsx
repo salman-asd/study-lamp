@@ -11,9 +11,11 @@ import { useAiLanguageContext } from "@/components/ai/AiLanguageProvider";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { useTour } from "@/components/tour/TourProvider";
 import { useShortcuts } from "@/components/shortcuts/ShortcutsProvider";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { updateAiPreferences } from "@/lib/aiPreferencesClient";
 import { VIEWER_COPY, VIEWER_LABELS, type ViewerPrefKey } from "@/lib/documentViewer";
@@ -118,6 +120,7 @@ function GeneralSettingsContent() {
   const { defaultLanguage, setDefaultLanguage } = useAiLanguageContext();
   const { startTour, resetAll } = useTour();
   const { enabled: shortcutsEnabled, setEnabled: setShortcutsEnabled, openHelp } = useShortcuts();
+  const pwa = usePwaInstall();
   const [mounted, setMounted] = React.useState(false);
   const [languageSaving, setLanguageSaving] = React.useState(false);
   // One-time hydration flag: the controls that depend on it must not render before mount.
@@ -288,6 +291,22 @@ function GeneralSettingsContent() {
         <ViewerRow prefKey="viewerGoogleSheet" title="Google Sheets" previewKind="google-preview" previewLabel={VIEWER_LABELS["google-preview"]} />
         <ViewerRow prefKey="viewerOffice" title="Word and Excel files" previewKind="drive-preview" previewLabel={VIEWER_LABELS["drive-preview"]} />
         <p className="text-xs text-muted-foreground">PowerPoint files always open in the Drive preview.</p>
+      </Section>
+
+      <Section title="App" description="Install Study Lamp for a full-screen app experience. Offline mode keeps the shell and previously visited pages available; live content still needs a connection.">
+        {pwa.isStandalone ? (
+          <Row label="Installation status" hint="This app is running from its installed window.">
+            <Badge variant="secondary">Installed</Badge>
+          </Row>
+        ) : pwa.canInstall ? (
+          <Row label="Install Study Lamp" hint="Available in supported Chromium browsers.">
+            <Button type="button" size="sm" onClick={() => void pwa.promptInstall()}>Install app</Button>
+          </Row>
+        ) : (
+          <Row label="Install Study Lamp" hint="On iPhone or iPad: open Share, then Add to Home Screen.">
+            <Badge variant="outline">Use browser menu</Badge>
+          </Row>
+        )}
       </Section>
 
       <Section title="Help" description="Guided tours and hints.">

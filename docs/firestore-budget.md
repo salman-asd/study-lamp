@@ -79,3 +79,16 @@ the first load are a page open and the one-per-session key fetch.
 - Notes, summaries and transcripts over 20 KB: Firestore keeps `{content: preview, blobKind, blobKey, bytes, preview}`; full text is in Drive. Without Drive and under 50,000 characters the text is written inline instead.
 - Not moved: quiz JSON (shared playlist quizzes are not one user's data; a quiz is capped at 50 questions by rules).
 - `/settings/storage`: health page = 12 count aggregations (about 12 reads); each cleanup preview = 1 count (+200 index reads for the keep-newest rules); thumbnails scan up to 3,000 ids.
+
+## Video moments and saved links (v13.2)
+
+The numbers below come from the code paths; no live browser session has been measured for these collections yet.
+
+| Action | Firestore reads | Firestore writes | Notes |
+|---|---|---|---|
+| Open `/saved` | 1 list read for the visible tab: ≤ 500 small documents (`videoBookmarks` or `links`), cached in memory after the first load | 0 | Only the shown tab queries. Video titles/platforms for moments reuse the shared video cache. Tabbing back does not re-read. The Links tab also resolves roadmap category names through the 10-minute cached `listCategories` (≤ 500 tiny docs, 0 reads when already cached by another page). |
+| Open a video page (moments) | ≤ 500 `videoBookmarks` for that video (`where videoId ==`, limit 500) + ≤ 100 legacy `bookmarks/{videoId}/items` | 0 | Both lists are read and merged in memory; the legacy read is capped at 100 docs. |
+| Bookmark a moment (`b` or button), rename or remove it | 0 | 1 write or 1 delete per moment | New moments write one `videoBookmarks` document; rename updates that one document. Deleting a legacy moment removes one legacy document; deleting a new one removes one `videoBookmarks` document. |
+| Save, edit, link to a step, move folder, tag or delete a link | 0 | 1 write or 1 delete per link | One `links` document per action; bulk move/tag writes each selected link once in `writeBatch` chunks of ≤ 400 (no re-read of the list). Undo delete re-adds one link (plus one update only when it had a step link). |
+| Import browser bookmarks | 0 extra reads | 1 write per imported link, batched at ≤ 400 per `writeBatch` | Preview counts and invalid/duplicate filtering happen in the browser; hard cap 500 saved links. |
+| Open a roadmap step drawer (Resources) | 1 `links` query (≤ 500 small docs) | 0 | Adding a new link writes 1 link document; attaching an existing link updates that one link document. |

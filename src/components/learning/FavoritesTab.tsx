@@ -6,6 +6,7 @@ import { VideoGrid } from "@/components/video/VideoGrid";
 import { toggleFavoriteAny, toggleWatchLaterAny, setPriorityAny, setWatchedAny, updateVideoStateOptimistically } from "@/lib/videoActions";
 import type { PriorityLevel, VideoWithState } from "@/types";
 import { toast } from "sonner";
+import { usePlan } from "@/components/plan/PlanProvider";
 
 function nowMs(): number {
   return Date.now();
@@ -13,6 +14,7 @@ function nowMs(): number {
 
 export function FavoritesTab() {
   const { user } = useAuth();
+  const plan = usePlan();
   const { loading, videos, patchVideo } = useAllVideos(user?.uid);
   const favorites = videos.filter((v) => v.state?.isFavorite);
 
@@ -51,6 +53,7 @@ export function FavoritesTab() {
         watchedPercentage: watched ? 100 : 0,
         completedAt: watched ? video.state?.completedAt || null : null,
       }, patchVideo, () => setWatchedAny(user.uid, video, watched));
+      if (watched) plan.emit({ type: "video-completed", categoryId: video.categoryId ?? undefined, videoId: video.id, videoTitle: video.title });
     } catch {
       toast.error("Couldn't update watched status.");
     }

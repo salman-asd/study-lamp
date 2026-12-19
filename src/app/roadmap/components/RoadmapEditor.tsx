@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SortableList } from "@/components/dnd/SortableList";
-import { addGoal } from "@/lib/firestore/goals";
+import { newGoalId } from "@/lib/firestore/goals";
+import { usePlan } from "@/components/plan/PlanProvider";
 import { offerCalendarReview, offerTasksReview } from "@/lib/calendarGoalHook";
 import { useRouter } from "next/navigation";
 import { goalDraftTargetDate, parseImportedRoadmapText } from "@/lib/roadmapUtils";
@@ -35,6 +36,7 @@ export function RoadmapEditor({
   onCreateGoal: (step: RoadmapStep, index: number, linkedPlaylists: { id: string; title: string }[]) => Promise<void>;
 }) {
   const { user } = useAuth();
+  const plan = usePlan();
   const router = useRouter();
   const steps = roadmap?.steps ?? [];
   // "Suggest goals" has its own picker: it starts on the saved default and overrides only this generation.
@@ -118,8 +120,8 @@ export function RoadmapEditor({
         steps: steps.map((step) => ({ title: step.title, description: step.description })),
       });
       setGoalSuggestions(suggestions);
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to suggest goals right now.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Unable to suggest goals right now.");
     } finally {
       setGoalsLoading(false);
     }
@@ -127,20 +129,22 @@ export function RoadmapEditor({
 
   async function acceptGoal(suggestion: GoalSuggestion) {
     if (!user) return;
-    try {
-      const newGoalId = await addGoal(user.uid, {
+    const goalId = newGoalId(user.uid);
+    const ok = await plan.apply({
+      type: "create-goal",
+      goalId,
+      input: {
         title: suggestion.title,
         notes: suggestion.notes,
         targetDate: goalDraftTargetDate(suggestion.daysFromNow),
         linkedPlaylists: addedPlaylists.length > 0 ? addedPlaylists : undefined,
-      });
-      setGoalSuggestions((prev) => (prev ? prev.filter((item) => item !== suggestion) : prev));
-      toast.success(`Added "${suggestion.title}" to your Goals.`);
-      void offerCalendarReview(user, newGoalId, () => router.push("/goals?calendarReview=1"));
-      void offerTasksReview(user, newGoalId, () => router.push("/goals?tasksReview=1"));
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to add this goal.");
-    }
+      },
+    });
+    if (!ok) return;
+    setGoalSuggestions((prev) => (prev ? prev.filter((item) => item !== suggestion) : prev));
+    toast.success(`Added "${suggestion.title}" to your Goals.`);
+    void offerCalendarReview(user, goalId, () => router.push("/goals?calendarReview=1"));
+    void offerTasksReview(user, goalId, () => router.push("/goals?tasksReview=1"));
   }
 
   function dismissGoal(suggestion: GoalSuggestion) {

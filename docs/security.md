@@ -78,7 +78,13 @@ Every Google write (Calendar, Tasks, Docs, Sheets) goes through preview -> confi
 
 `next.config.js` sends the CSP as **Report-Only** until `CSP_MODE=enforce` is set at build time. See `docs/deploy.md` for the switch-over checklist.
 
-## 6b. Google preview viewer (viewer choice)
+## 6b. PWA service worker
+
+`public/sw.js` is allowed to cache only static shell assets and `/offline`; it must never cache `/api/*`, `/__/auth/*`, Firebase endpoints, Google APIs, Google/Facebook/YouTube media, Drive streams or thumbnails. Navigation uses network-first and falls back only to `/offline`. API and auth methods are not intercepted. The worker is registered only in production.
+
+PWA sign-in uses popup in normal browser tabs and redirect in a detected standalone window. Firebase auth domains and redirect authorization must be configured for each canonical installation origin.
+
+## 6c. Google preview viewer (viewer choice)
 
 The optional Drive / Docs / Sheets preview shows a file inside the person's **own browser session** (an iframe of `drive.google.com` or `docs.google.com`). Study Lamp never sends a signed Study Lamp URL to any Google viewer service and never uses `docs.google.com/viewer?url=`; the preview URLs are built only from a validated Drive file id (a test enforces this). Only `drive.google.com` and `docs.google.com` are in the CSP `frame-src`.
 

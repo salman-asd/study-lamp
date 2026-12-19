@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { buildInterestSuggestion, hasCompletedInterestSelection, normalizeUserInterests, setUserInterestLevel, setUserInterestSubtopics } from "./userInterests";
+import { buildInterestSuggestion, hasCompletedInterestSelection, mergeInterestSelection, normalizeUserInterests, setUserInterestLevel, setUserInterestSubtopics } from "./userInterests";
+import type { UserInterestLevel } from "./userInterests";
 
 describe("hasCompletedInterestSelection", () => {
   it("treats an empty or missing interest list as not yet onboarded", () => {
@@ -61,6 +62,61 @@ describe("buildInterestSuggestion", () => {
     assert.equal(result.matchingCategoryId, "cat-1");
     assert.equal(result.matchingCategoryName, "Programming");
     assert.equal(result.isDuplicate, true);
+  });
+});
+
+describe("mergeInterestSelection", () => {
+  it("preserves existing levels for selected interests", () => {
+    const existingLevels: Record<string, UserInterestLevel> = { "cat-1": "advanced", "cat-2": "basic" };
+    const selectedIds = ["cat-1", "cat-2"];
+    const subtopicsById = { "cat-1": ["React"], "cat-2": ["CSS"] };
+
+    const result = mergeInterestSelection(existingLevels, selectedIds, subtopicsById);
+
+    assert.deepEqual(result, [
+      { categoryId: "cat-1", level: "advanced", subtopics: ["React"] },
+      { categoryId: "cat-2", level: "basic", subtopics: ["CSS"] },
+    ]);
+  });
+
+  it("gives null level to newly selected interests", () => {
+    const existingLevels: Record<string, UserInterestLevel> = { "cat-1": "advanced" };
+    const selectedIds = ["cat-1", "cat-2"];
+    const subtopicsById = { "cat-1": ["React"], "cat-2": ["CSS"] };
+
+    const result = mergeInterestSelection(existingLevels, selectedIds, subtopicsById);
+
+    assert.deepEqual(result, [
+      { categoryId: "cat-1", level: "advanced", subtopics: ["React"] },
+      { categoryId: "cat-2", level: null, subtopics: ["CSS"] },
+    ]);
+  });
+
+  it("removes interests that are no longer selected", () => {
+    const existingLevels: Record<string, UserInterestLevel> = { "cat-1": "advanced", "cat-2": "basic" };
+    const selectedIds = ["cat-1"];
+    const subtopicsById = { "cat-1": ["React"] };
+
+    const result = mergeInterestSelection(existingLevels, selectedIds, subtopicsById);
+
+    assert.deepEqual(result, [
+      { categoryId: "cat-1", level: "advanced", subtopics: ["React"] },
+    ]);
+  });
+
+  it("preserves the order of selectedIds", () => {
+    const existingLevels: Record<string, UserInterestLevel> = { "cat-1": "advanced", "cat-2": "basic", "cat-3": "intermediate" };
+    const selectedIds = ["cat-3", "cat-1", "cat-2"];
+    const subtopicsById = { "cat-1": [], "cat-2": [], "cat-3": [] };
+
+    const result = mergeInterestSelection(existingLevels, selectedIds, subtopicsById);
+
+    assert.deepEqual(result.map((r) => r.categoryId), ["cat-3", "cat-1", "cat-2"]);
+  });
+
+  it("handles empty inputs", () => {
+    const result = mergeInterestSelection({}, [], {});
+    assert.deepEqual(result, []);
   });
 });
 

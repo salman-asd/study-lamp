@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  DEFAULT_GENERAL_PREFS, generalPrefsSize, MAX_GENERAL_PREFS_BYTES, mergeGeneralPrefs, sanitizeGeneralPrefs, sanitizePartialPrefs,
+  DEFAULT_GENERAL_PREFS, generalPrefsSize, MAX_GENERAL_PREFS_BYTES, MAX_HIDDEN_SUGGESTIONS, mergeGeneralPrefs,
+  sanitizeGeneralPrefs, sanitizeHiddenSuggestions, sanitizePartialPrefs,
 } from "./generalPrefs";
 
 describe("generalPrefs", () => {
@@ -43,5 +44,34 @@ describe("generalPrefs", () => {
     assert.equal(DEFAULT_GENERAL_PREFS.noteBg, "paper");
     assert.deepEqual(sanitizePartialPrefs({ noteBg: "neon" }), {});
     assert.deepEqual(sanitizePartialPrefs({ noteBg: "sage" }), { noteBg: "sage" });
+  });
+  it("sanitizes hiddenSuggestions: trims, dedupes, caps at 20, drops bad entries", () => {
+    assert.equal(sanitizeHiddenSuggestions("nope"), undefined);
+    assert.deepEqual(sanitizeHiddenSuggestions([" a ", "a", 1, "", "b"]), ["a", "b"]);
+    const many = Array.from({ length: 30 }, (_, i) => `video-step:r:${i}:v`);
+    assert.equal(sanitizeHiddenSuggestions(many)?.length, MAX_HIDDEN_SUGGESTIONS);
+    const long = "x".repeat(161);
+    assert.deepEqual(sanitizeHiddenSuggestions([long, "ok"]), ["ok"]);
+  });
+  it("round-trips sanitized hiddenSuggestions through sanitizePartialPrefs and merge", () => {
+    const partial = sanitizePartialPrefs({ hiddenSuggestions: ["one", "two", "one"], studyViewMode: "list" });
+    assert.deepEqual(partial, { studyViewMode: "list", hiddenSuggestions: ["one", "two"] });
+    const merged = mergeGeneralPrefs({ studyViewMode: "grid" }, { hiddenSuggestions: ["three"] });
+    assert.deepEqual(merged.hiddenSuggestions, ["three"]);
+    assert.equal(merged.studyViewMode, "grid");
+  });
+  it("fits all 20 max-length hidden suggestion ids under the cap", () => {
+    const hiddenSuggestions = Array.from({ length: MAX_HIDDEN_SUGGESTIONS }, (_, i) =>
+      `${i}`.padEnd(160, "x")
+    );
+    const biggest = sanitizeGeneralPrefs({
+      studyViewMode: "list", studySort: "title", studyDock: "bottom", readerZoom: "fit-page",
+      viewerPdf: "drive-preview", viewerGoogleDoc: "google-preview", viewerGoogleSheet: "google-preview",
+      viewerOffice: "drive-preview", notesLargeBodies: "keep", noteBg: "blush", noteFont: "serif",
+      noteWidth: "narrow", hiddenSuggestions,
+    });
+    assert.equal(biggest.hiddenSuggestions.length, MAX_HIDDEN_SUGGESTIONS);
+    assert.ok(generalPrefsSize(biggest) < MAX_GENERAL_PREFS_BYTES);
+    assert.ok(generalPrefsSize(biggest) > 3000);
   });
 });

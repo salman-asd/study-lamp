@@ -22,13 +22,19 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addGoal, listGoals, removeGoal, toggleGoal, updateGoal, type GoalInput } from "@/lib/firestore/goals";
-import { listPersonalPlaylists, listAllPersonalVideos } from "@/lib/firestore/personalPlaylists";
+import { newGoalId } from "@/lib/firestore/goals";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
+import { describeGoalLink } from "@/lib/planState";
+import { listPersonalPlaylists } from "@/lib/firestore/personalPlaylists";
+import { useAllVideos } from "@/hooks/useAllVideos";
 import {
-  describeDueDate, isGoalOverdue, getGoalLinkedPlaylists, getGoalLinkedVideos, calculateGoalProgress, computeDailyPace,
+  describeDueDate, isGoalOverdue, isGoalDueToday, isGoalDueThisWeek,
+  getGoalLinkedPlaylists, getGoalLinkedVideos, goalProgress, computeDailyPace,
+  newGoalChecklistItem, sanitizeGoalChecklist,
 } from "@/lib/goalUtils";
 import { cn, todayKey } from "@/lib/utils";
-import type { Goal, PersonalPlaylist, PersonalVideo, PriorityLevel } from "@/types";
+import type { Goal, GoalChecklistItem, PersonalPlaylist, PriorityLevel } from "@/types";
 import {
   Target, Trash2, Pencil, Plus, ListVideo, CalendarClock, CheckCircle2, Flag, Search, X, PlayCircle,
 } from "lucide-react";
@@ -39,13 +45,13 @@ import { useCalendarSync } from "@/components/sync/useCalendarSync";
 import { TasksSyncBanner, TasksSyncReview } from "@/components/sync/TasksSyncReview";
 import { useTasksSync } from "@/components/sync/useTasksSync";
 
-type FilterTab = "all" | "active" | "completed" | "overdue";
+type FilterTab = "all" | "today" | "week" | "active" | "completed" | "overdue";
 type SortMode = "dueDate" | "priority" | "newest" | "oldest" | "alphabetical";
 type PriorityFormValue = "none" | "high" | "medium" | "low";
-type AllPersonalVideo = PersonalVideo & { playlistTitle: string };
-
 const FILTER_LABELS: Record<FilterTab, string> = {
   all: "All",
+  today: "Today",
+  week: "This week",
   active: "Active",
   completed: "Completed",
   overdue: "Overdue",
@@ -68,6 +74,7 @@ const emptyForm = {
   priority: "none" as PriorityFormValue,
   linkedPlaylistIds: [] as string[],
   linkedVideoIds: [] as string[],
+  checklist: [] as GoalChecklistItem[],
 };
 
 export default function GoalsPage() {
@@ -80,6 +87,8 @@ export default function GoalsPage() {
 
 function GoalsContent() {
   const { user } = useAuth();
+  const plan = usePlan();
+  const goals = plan.data.goals;
   const confirm = useConfirm();
   const searchParams = useSearchParams();
   // A goal-pace notification links to /goals?goal=<id>. Highlighting the
@@ -87,16 +96,10 @@ function GoalsContent() {
   // into an undifferentiated list of every goal they have.
   const highlightedGoalId = searchParams.get("goal");
   const highlightRef = React.useRef<HTMLDivElement | null>(null);
-  const [goals, setGoals] = React.useState<Goal[]>([]);
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
-  // Every personal video across every playlist, fetched once. Goal progress
-  // for *any* combination of linked playlists/videos is then just a filter
-  // over this single list (see calculateGoalProgress) — far cheaper than
-  // fetching per-goal, per-linked-playlist, and it's what makes de-duping
-  // a video that's both individually linked and inside a linked playlist
-  // basically free (it can only appear once in this array to begin with).
-  const [allVideos, setAllVideos] = React.useState<AllPersonalVideo[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const allVideosCache = useAllVideos(user?.uid);
+  const allVideos = allVideosCache.videos;
+  const loading = allVideosCache.loading || plan.loading || !plan.ready;
 
   const [filterTab, setFilterTab] = React.useState<FilterTab>("all");
   const [sortMode, setSortMode] = React.useState<SortMode>("dueDate");
@@ -105,29 +108,31 @@ function GoalsContent() {
   const [editingGoal, setEditingGoal] = React.useState<Goal | null>(null);
   const [form, setForm] = React.useState(emptyForm);
   const [videoSearch, setVideoSearch] = React.useState("");
+  const [checklistText, setChecklistText] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  const refresh = React.useCallback(async () => {
+  // Goals come from PlanProvider; this page loads playlists for the dialog.
+  // Video data uses AllVideosProvider, so visits do not re-read the library.
+  // After external (Calendar/Tasks) sync writes we refresh the shared snapshot.
+  React.useEffect(() => {
     if (!user) return;
-    setLoading(true);
-    const [gs, pls, vids] = await Promise.all([
-      listGoals(user.uid),
-      listPersonalPlaylists(user.uid),
-      listAllPersonalVideos(user.uid),
-    ]);
-    setGoals(gs);
-    setPlaylists(pls);
-    setAllVideos(vids);
-    setLoading(false);
+    let cancelled = false;
+    listPersonalPlaylists(user.uid)
+      .then((pls) => {
+        if (cancelled) return;
+        setPlaylists(pls);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) toast.error(error instanceof Error && error.message ? error.message : "Unable to load your playlists.");
+      });
+    return () => { cancelled = true; };
   }, [user]);
 
-  React.useEffect(() => { refresh(); }, [refresh]);
-
   // Google Calendar sync. Every call here is a READ-ONLY check; nothing is written until the user confirms in the review dialog.
-  // After changes are applied the list is reloaded (this page reads goals once, so a pulled change would otherwise stay hidden).
-  const sync = useCalendarSync({ autoCheck: true, onApplied: () => { void refresh(); } });
+  // After changes are applied the shared plan snapshot is reloaded so pulled changes appear everywhere.
+  const sync = useCalendarSync({ autoCheck: true, onApplied: () => { void plan.refresh(); } });
   // Google Tasks sync: the same rule. Read-only look at a goal after it changes; the review dialog is the only way to write.
-  const tasksSync = useTasksSync({ detectEnabled: true, onApplied: () => { void refresh(); } });
+  const tasksSync = useTasksSync({ detectEnabled: true, onApplied: () => { void plan.refresh(); } });
   const tasksReviewRequested = searchParams.get("tasksReview") === "1";
   const tasksReviewOpenedRef = React.useRef(false);
   React.useEffect(() => {
@@ -148,9 +153,6 @@ function GoalsContent() {
   // A highlighted goal may be filtered out of view or sorted to the bottom,
   // which would make the notification's link silently do nothing. Reset to
   // "All" so the goal the user was sent to is guaranteed to be rendered.
-  React.useEffect(() => {
-    if (highlightedGoalId) setFilterTab("all");
-  }, [highlightedGoalId]);
 
   const highlightVisible = React.useMemo(
     () => !!highlightedGoalId && goals.some((goal) => goal.id === highlightedGoalId),
@@ -177,7 +179,9 @@ function GoalsContent() {
 
   const visibleGoals = React.useMemo(() => {
     let list = [...goals];
-    if (filterTab === "active") list = list.filter((g) => !g.completed);
+    if (filterTab === "today") list = list.filter((g) => isGoalDueToday(g, new Date(`${today}T12:00:00`)));
+    else if (filterTab === "week") list = list.filter((g) => isGoalDueThisWeek(g, new Date(`${today}T12:00:00`)));
+    else if (filterTab === "active") list = list.filter((g) => !g.completed);
     else if (filterTab === "completed") list = list.filter((g) => g.completed);
     else if (filterTab === "overdue") list = list.filter((g) => isGoalOverdue(g));
 
@@ -203,12 +207,13 @@ function GoalsContent() {
       return tsMillis(b.createdAt) - tsMillis(a.createdAt);
     });
     return list;
-  }, [goals, filterTab, sortMode, highlightedGoalId]);
+  }, [goals, filterTab, sortMode, highlightedGoalId, today]);
 
   function openAddDialog() {
     setEditingGoal(null);
     setForm(emptyForm);
     setVideoSearch("");
+    setChecklistText("");
     setDialogOpen(true);
   }
 
@@ -221,8 +226,10 @@ function GoalsContent() {
       priority: (goal.priority || "none") as PriorityFormValue,
       linkedPlaylistIds: getGoalLinkedPlaylists(goal).map((p) => p.id),
       linkedVideoIds: getGoalLinkedVideos(goal).map((v) => v.id),
+      checklist: sanitizeGoalChecklist(goal.checklist),
     });
     setVideoSearch("");
+    setChecklistText("");
     setDialogOpen(true);
   }
 
@@ -244,6 +251,24 @@ function GoalsContent() {
     }));
   }
 
+  function addChecklistItem() {
+    const item = newGoalChecklistItem(checklistText);
+    if (!item.text) return;
+    setForm((f) => ({ ...f, checklist: [...f.checklist, item].slice(0, 20) }));
+    setChecklistText("");
+  }
+
+  function toggleChecklistItem(id: string) {
+    setForm((f) => ({
+      ...f,
+      checklist: f.checklist.map((item) => item.id === id ? { ...item, done: !item.done } : item),
+    }));
+  }
+
+  function removeChecklistItem(id: string) {
+    setForm((f) => ({ ...f, checklist: f.checklist.filter((item) => item.id !== id) }));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !form.title.trim()) return;
@@ -256,31 +281,42 @@ function GoalsContent() {
 
       const linkedVideos = form.linkedVideoIds
         .map((id) => allVideos.find((v) => v.id === id))
-        .filter((v): v is AllPersonalVideo => !!v)
-        .map((v) => ({ id: v.id, playlistId: v.playlistId, playlistTitle: v.playlistTitle, title: v.title }));
+        .filter((v) => !!v)
+        .map((v) => ({
+          id: v!.id,
+          playlistId: v!.playlistId ?? "",
+          playlistTitle: v!.playlistTitle ?? "Personal video",
+          title: v!.title,
+        }));
 
-      const input: GoalInput = {
+      const input = {
         title: form.title.trim(),
         notes: form.notes.trim(),
         targetDate: form.targetDate || null,
         priority: (form.priority === "none" ? null : form.priority) as PriorityLevel,
         linkedPlaylists,
         linkedVideos,
+        checklist: sanitizeGoalChecklist(form.checklist),
       };
 
       if (editingGoal) {
-        await updateGoal(user.uid, editingGoal.id, input);
+        const ok = await plan.apply({ type: "update-goal", goalId: editingGoal.id, patch: input });
+        if (!ok) return;
         toast.success("Goal updated");
+        if ((editingGoal.targetDate ?? null) !== (input.targetDate ?? null)) {
+          plan.emit({ type: "goal-due-date-changed", goalId: editingGoal.id, targetDate: input.targetDate });
+        }
         void sync.checkGoal(editingGoal.id);
         void tasksSync.checkGoal(editingGoal.id);
       } else {
-        const newGoalId = await addGoal(user.uid, input);
+        const goalId = newGoalId(user.uid);
+        const ok = await plan.apply({ type: "create-goal", goalId, input });
+        if (!ok) return;
         toast.success("Goal added");
-        void sync.checkGoal(newGoalId);
-        void tasksSync.checkGoal(newGoalId);
+        void sync.checkGoal(goalId);
+        void tasksSync.checkGoal(goalId);
       }
       setDialogOpen(false);
-      refresh();
     } finally {
       setSaving(false);
     }
@@ -288,12 +324,15 @@ function GoalsContent() {
 
   async function handleToggle(goal: Goal, completed: boolean) {
     if (!user) return;
-    setGoals((current) => current.map((g) => (g.id === goal.id ? { ...g, completed } : g)));
-    await toggleGoal(user.uid, goal.id, completed);
+    const ok = await plan.apply({ type: "complete-goal", goalId: goal.id, completed });
+    if (!ok) return;
     void sync.checkGoal(goal.id);
     void tasksSync.checkGoal(goal.id);
-    if (completed) void trackLearningEvent(user.uid, "goal_completed", { goalId: goal.id });
-    if (completed) toast.success("Nice work! Goal marked complete.");
+    if (completed) {
+      void trackLearningEvent(user.uid, "goal_completed", { goalId: goal.id });
+      toast.success("Nice work! Goal marked complete.");
+      plan.emit({ type: "goal-completed", goalId: goal.id, goalTitle: goal.title });
+    }
   }
 
   const [deletingGoalId, setDeletingGoalId] = React.useState<string | null>(null);
@@ -308,9 +347,10 @@ function GoalsContent() {
     }))) return;
     setDeletingGoalId(goal.id);
     try {
-      await removeGoal(user.uid, goal.id);
+      const ok = await plan.apply({ type: "delete-goal", goalId: goal.id });
+      if (!ok) return;
       toast.success("Goal deleted");
-      refresh();
+      plan.emit({ type: "goal-deleted", goalId: goal.id, goalTitle: goal.title });
     } finally {
       setDeletingGoalId(null);
     }
@@ -338,6 +378,7 @@ function GoalsContent() {
 
         <CalendarSyncBanner sync={sync} />
         <TasksSyncBanner sync={tasksSync} />
+        <PlanSuggestions />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-tour="g-stats">
           <StatTile icon={Target} label="Total" value={stats.total} loading={loading} />
@@ -385,8 +426,8 @@ function GoalsContent() {
               const due = describeDueDate(g.targetDate, g.completed, new Date(`${today}T12:00:00`));
               const linkedPlaylists = getGoalLinkedPlaylists(g);
               const linkedVideos = getGoalLinkedVideos(g);
-              const progress = calculateGoalProgress(g, allVideos);
-              const progressPercent = progress.total > 0 ? Math.round((progress.watched / progress.total) * 100) : 0;
+              const progress = goalProgress(g, allVideos);
+              const progressPercent = progress.percent;
               const pace = computeDailyPace(g, allVideos, new Date(`${today}T12:00:00`));
               const hasLinkedContent = linkedPlaylists.length > 0 || linkedVideos.length > 0;
 
@@ -422,6 +463,15 @@ function GoalsContent() {
                               {due.label}
                             </Badge>
                           )}
+                          {(() => {
+                            const link = describeGoalLink(g, plan.data);
+                            if (!link.label) return null;
+                            return (
+                              <Link href="/roadmap" title={link.roadmap ? `${link.roadmap.level} roadmap` : undefined}>
+                                <Badge variant="outline" className="font-normal hover:bg-secondary">{link.label}</Badge>
+                              </Link>
+                            );
+                          })()}
                         </div>
                         {g.notes && <p className="text-xs text-muted-foreground">{g.notes}</p>}
 
@@ -449,7 +499,7 @@ function GoalsContent() {
                             )}
                             <div className="flex items-center justify-between text-xs text-muted-foreground">
                               <span>Progress</span>
-                              <span>{progress.watched} of {progress.total} watched ({progressPercent}%)</span>
+                              <span>{progress.watched} of {progress.total} complete ({progressPercent}%)</span>
                             </div>
                             <Progress value={progressPercent} className="h-1.5" />
                             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
@@ -460,6 +510,35 @@ function GoalsContent() {
                               </span>
                             </div>
                           </div>
+                        )}
+                        {progress.total > 0 && !hasLinkedContent && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between text-xs text-muted-foreground">
+                              <span>Progress</span>
+                              <span>{progress.watched} of {progress.total} complete ({progressPercent}%)</span>
+                            </div>
+                            <Progress value={progressPercent} className="h-1.5" />
+                          </div>
+                        )}
+                        {!g.completed && progressPercent === 100 && progress.total > 0 && (
+                          <Button size="sm" variant="outline" className="mt-1" onClick={() => handleToggle(g, true)}>
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Mark complete
+                          </Button>
+                        )}
+                        {g.checklist && g.checklist.length > 0 && (
+                          <details className="pt-1">
+                            <summary className="cursor-pointer text-xs text-muted-foreground">
+                              Checklist · {progress.checklistDone}/{progress.checklistTotal}
+                            </summary>
+                            <div className="mt-1.5 space-y-1">
+                              {g.checklist.map((item) => (
+                                <div key={item.id} className="flex items-center gap-2 text-xs">
+                                  <Checkbox checked={item.done} disabled aria-label={item.text} />
+                                  <span className={cn(item.done && "text-muted-foreground line-through")}>{item.text}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
                         )}
                       </div>
                       <div className="flex shrink-0 gap-1">
@@ -613,6 +692,41 @@ function GoalsContent() {
                 <p className="text-xs text-muted-foreground">
                   A video counted through a linked playlist above won&apos;t be counted twice even if you also pick it here.
                 </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Checklist ({form.checklist.length}/20)</Label>
+                <div className="flex gap-2">
+                  <Input
+                    value={checklistText}
+                    onChange={(e) => setChecklistText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addChecklistItem();
+                      }
+                    }}
+                    placeholder="Add a milestone"
+                    className="h-9"
+                    maxLength={200}
+                  />
+                  <Button type="button" variant="outline" onClick={addChecklistItem} disabled={!checklistText.trim() || form.checklist.length >= 20}>
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+                {form.checklist.length > 0 && (
+                  <div className="space-y-1 rounded-md border border-input p-1.5">
+                    {form.checklist.map((item) => (
+                      <div key={item.id} className="flex items-center gap-2 rounded px-1.5 py-1">
+                        <Checkbox checked={item.done} onCheckedChange={() => toggleChecklistItem(item.id)} aria-label={`Mark ${item.text} ${item.done ? "not done" : "done"}`} />
+                        <span className={cn("min-w-0 flex-1 text-sm", item.done && "text-muted-foreground line-through")}>{item.text}</span>
+                        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeChecklistItem(item.id)} aria-label={`Remove ${item.text}`}>
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

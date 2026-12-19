@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
-import type { Category, LearningRoadmap, RoadmapLevel, RoadmapStep } from "@/types";
+import type { Category, LearningRoadmap, RoadmapLevel, RoadmapStep, RoadmapProgress, RoadmapStepStatus } from "@/types";
 import { Sparkles, PencilLine, Copy, Eye, List, Network } from "lucide-react";
 import { toast } from "sonner";
 import type { AiLanguage } from "@/lib/ai/types";
@@ -20,18 +20,22 @@ export function RoadmapPanel({
   language,
   subtopics,
   roadmap,
+  progress,
   onGenerateOrRegenerate,
   onSaveSteps,
   onCreateGoal,
+  onSetStepStatus,
 }: {
   category: Category;
   level: RoadmapLevel;
   language: AiLanguage | undefined;
   subtopics: string[];
   roadmap: LearningRoadmap | undefined;
+  progress: RoadmapProgress | undefined;
   onGenerateOrRegenerate: () => Promise<void>;
   onSaveSteps: (steps: RoadmapStep[]) => void;
   onCreateGoal: (step: RoadmapStep, index: number, linkedPlaylists: { id: string; title: string }[]) => Promise<void>;
+  onSetStepStatus?: (roadmap: LearningRoadmap, step: RoadmapStep, status: RoadmapStepStatus) => Promise<void>;
 }) {
   const { user } = useAuth();
   const [mode, setMode] = React.useState<"view" | "customize">("view");
@@ -68,8 +72,8 @@ export function RoadmapPanel({
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload?.error || "Unable to build the prompt.");
       setPromptText(payload.prompt as string);
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to build the prompt.");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Unable to build the prompt.");
       setPromptOpen(false);
     } finally {
       setPromptLoading(false);
@@ -145,7 +149,16 @@ export function RoadmapPanel({
         hasSteps && display === "diagram" ? (
           <RoadmapDiagram categoryName={category.name} subtopics={subtopics} roadmap={roadmap} />
         ) : (
-          <RoadmapView roadmap={roadmap} categoryName={category.name} onCreateGoal={onCreateGoal} />
+          <RoadmapView
+            roadmap={roadmap}
+            categoryName={category.name}
+            progress={progress}
+            onCreateGoal={onCreateGoal}
+            onSetStepStatus={async (step, status) => {
+              if (!roadmap || !onSetStepStatus) return;
+              await onSetStepStatus(roadmap, step, status);
+            }}
+          />
         )
       ) : (
         <RoadmapEditor

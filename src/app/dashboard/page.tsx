@@ -12,9 +12,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listPersonalPlaylists } from "@/lib/firestore/personalPlaylists";
 import { listQuizAttempts } from "@/lib/firestore/quizAttempts";
-import { listGoals } from "@/lib/firestore/goals";
-import { listLearningRoadmaps } from "@/lib/firestore/roadmaps";
 import { listCategories } from "@/lib/firestore/categoriesTags";
+import { usePlan } from "@/components/plan/PlanProvider";
+import { PlanHealthList } from "@/components/plan/PlanHealth";
 import { getTopCategoryMastery } from "@/lib/masteryUtils";
 import {
   buildCategoryNameMap, buildRoadmapFocusRows, buildGoalPaceRows, buildWeeklyActivity,
@@ -38,7 +38,7 @@ import { formatWatchTime } from "@/lib/utils";
 import { getVideoWatchHref } from "@/lib/videoRoutes";
 import { VideoCard } from "@/components/video/VideoCard";
 import { toggleFavoriteAny, toggleWatchLaterAny, setPriorityAny, setWatchedAny, updateVideoStateOptimistically } from "@/lib/videoActions";
-import type { Goal, LearningRoadmap, PersonalPlaylist, PriorityLevel, QuizAttempt, VideoWithState } from "@/types";
+import type { PersonalPlaylist, PriorityLevel, QuizAttempt, VideoWithState } from "@/types";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import {
@@ -55,35 +55,42 @@ export default function DashboardPage() {
 
 function DashboardContent() {
   const { user, profile } = useAuth();
+  const plan = usePlan();
   const { loading, videos, patchVideo } = useAllVideos(user?.uid);
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
-  const [goals, setGoals] = React.useState<Goal[]>([]);
-  const [roadmaps, setRoadmaps] = React.useState<LearningRoadmap[]>([]);
   const [categoryNames, setCategoryNames] = React.useState<Map<string, string>>(new Map());
   const [quizAttempts, setQuizAttempts] = React.useState<QuizAttempt[]>([]);
 
+  const goals = plan.data.goals;
+  const interests = plan.data.interests;
+  const roadmaps = React.useMemo(
+    () => plan.data.roadmaps.filter((roadmap) => !roadmap.archivedAt),
+    [plan.data.roadmaps]
+  );
+  const roadmapProgress = React.useMemo(
+    () => Object.values(plan.data.progressByRoadmap),
+    [plan.data.progressByRoadmap]
+  );
+
   React.useEffect(() => {
     if (!user?.uid) return;
+    let cancelled = false;
     Promise.all([
       listPersonalPlaylists(user.uid),
-      listGoals(user.uid),
-      listLearningRoadmaps(user.uid),
       // Categories were never loaded here before, which is exactly why the
       // roadmap/coach cards showed raw category ids as titles. They're needed
       // to render a topic *name*, so they're part of the same load.
       listCategories(user.uid).catch(() => []),
     ])
-      .then(([nextPlaylists, nextGoals, nextRoadmaps, nextCategories]) => {
+      .then(([nextPlaylists, nextCategories]) => {
+        if (cancelled) return;
         setPlaylists(nextPlaylists);
-        setGoals(nextGoals);
-        setRoadmaps(nextRoadmaps);
         setCategoryNames(buildCategoryNameMap(nextCategories));
       })
       .catch(() => {
-        setPlaylists([]);
-        setGoals([]);
-        setRoadmaps([]);
+        if (!cancelled) setPlaylists([]);
       });
+    return () => { cancelled = true; };
   }, [user?.uid]);
 
   React.useEffect(() => {
@@ -111,13 +118,11 @@ function DashboardContent() {
 
   // ── Focus areas (Phase D + the title fix) ──
   // One row per interest that has a roadmap, with the real topic NAME and the
-  // real current step. Previously the title was `interest.categoryId` (a raw
-  // Firestore id) and "next step" was indexed with a count derived from a
-  // different total than the progress bar — so label and bar disagreed.
-  const focusRows = React.useMemo(
-    () => buildRoadmapFocusRows(profile?.interests ?? [], roadmaps, videos as any, categoryNames),
-    [profile?.interests, roadmaps, videos, categoryNames]
-  );
+  // real current step. Now uses RoadmapProgress (step statuses) for real progress.
+  const focusRows = React.useMemo(() => {
+    const progressMap = new Map(roadmapProgress.map((p) => [p.roadmapId, p]));
+    return buildRoadmapFocusRows(interests, roadmaps, progressMap, categoryNames);
+  }, [interests, roadmaps, roadmapProgress, categoryNames]);
   const primaryFocus = React.useMemo(() => pickPrimaryFocus(focusRows), [focusRows]);
 
   const continueWatching = React.useMemo(() => {
@@ -137,8 +142,17 @@ function DashboardContent() {
   // A smarter filter over the user's own library, not a discovery system.
   // Empty when nothing matches — rendered as nothing, per spec.
   const recommendations = React.useMemo(
-    () => buildRecommendations({ videos, interests: profile?.interests ?? [], roadmaps, limit: 4 }),
-    [videos, profile?.interests, roadmaps]
+    () => {
+      const progressMap = new Map(roadmapProgress.map((p) => [p.roadmapId, p]));
+      return buildRecommendations({
+        videos,
+        interests,
+        roadmaps,
+        roadmapProgress: progressMap,
+        limit: 4,
+      });
+    },
+    [videos, interests, roadmaps, roadmapProgress]
   );
 
   // ── Phase C4: behind-pace check, run on dashboard visit ──
@@ -205,12 +219,12 @@ function DashboardContent() {
       unwatched: videos.filter((v) => v.state?.status !== "completed").length,
       favorites: videos.filter((v) => v.state?.isFavorite).length,
       watchLater: videos.filter((v) => v.state?.isWatchLater).length,
-      focusTopics: profile?.interests?.length ?? 0,
+      focusTopics: interests.length,
       activeGoals: activeGoals.length,
       dueSoon,
       studyMinutes: Math.round(completed.reduce((sum, video) => sum + (Number(video.durationSeconds || 0) || 0), 0) / 60),
     };
-  }, [videos, playlists, goals, profile?.interests]);
+  }, [videos, playlists, goals, interests]);
 
   const goalRows = React.useMemo(() => buildGoalPaceRows(goals, videos as any), [goals, videos]);
 
@@ -218,8 +232,8 @@ function DashboardContent() {
   const completedThisWeek = React.useMemo(() => weeklyActivity.reduce((sum, day) => sum + day.count, 0), [weeklyActivity]);
 
   const brandNew = React.useMemo(
-    () => !loading && isBrandNewUser(profile?.interests ?? [], roadmaps, goals, videos.length),
-    [loading, profile?.interests, roadmaps, goals, videos.length]
+    () => !loading && isBrandNewUser(interests, roadmaps, goals, videos.length),
+    [loading, interests, roadmaps, goals, videos.length]
   );
 
   const coachingCards = React.useMemo(() => {
@@ -337,6 +351,14 @@ function DashboardContent() {
         watchedPercentage: watched ? 100 : 0,
         completedAt: watched ? v.state?.completedAt || null : null,
       }, patchVideo, () => setWatchedAny(user.uid, v, watched));
+      if (watched) {
+        plan.emit({
+          type: "video-completed",
+          categoryId: v.categoryId ?? undefined,
+          videoId: v.id,
+          videoTitle: v.title,
+        });
+      }
     } catch {
       toast.error("Couldn't update watched status.");
     }
@@ -348,7 +370,7 @@ function DashboardContent() {
         {!loading && user?.uid && (
           <InterestsBanner
             uid={user.uid}
-            interests={profile?.interests}
+            interests={interests}
             permanentlyDismissed={profile?.interestsBannerDismissed === true}
           />
         )}
@@ -420,6 +442,15 @@ function DashboardContent() {
         {/* Phase D: goals with pace status. */}
         {goalRows.length > 0 && <ActiveGoalsSection rows={goalRows} />}
 
+        {plan.state.issues.length > 0 && (
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+              Plan health
+            </h2>
+            <PlanHealthList limit={3} />
+          </section>
+        )}
+
         {/* Phase D: charts. Real data only — each renders only when it has
             something to say, so a new user never sees an empty axis. */}
         {(weeklyActivity.some((day) => day.count > 0) || quizMastery.length > 0 || videos.length > 0) && (
@@ -465,13 +496,13 @@ function DashboardContent() {
                   <BarChart
                     data={focusRows.map((row) => ({
                       label: row.categoryName,
-                      value: row.completedVideos,
+                      value: row.completedSteps,
                       total: row.stepCount,
                     }))}
-                    ariaLabel="Completed videos per focus topic against roadmap step count"
+                    ariaLabel="Completed roadmap steps per focus topic against roadmap step count"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Bar shows completed videos; the lighter track is that topic&apos;s roadmap step count.
+                    Bar shows completed steps; the lighter track is that topic&apos;s roadmap step count.
                   </p>
                 </div>
               )}

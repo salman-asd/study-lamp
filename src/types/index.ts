@@ -127,6 +127,8 @@ export interface UserInterest {
   categoryId: string;
   level: InterestLevel;
   subtopics?: string[];
+  /** Chosen roadmap.sh topic slug; null = AI only, undefined = auto-match. */
+  referenceSlug?: string | null;
 }
 
 export interface UserProfile {
@@ -181,7 +183,20 @@ export interface Category {
 
 export type RoadmapLevel = "basic" | "intermediate" | "advanced";
 
+/** A phase groups steps in a roadmap v2 plan (e.g. Foundations, Core skills). */
+export interface RoadmapPhase {
+  id: string;
+  title: string;
+  order: number;
+  summary?: string;
+}
+
+/** What a step asks the student to do. Project/checkpoint steps are milestones. */
+export type RoadmapStepKind = "learn" | "practice" | "project" | "checkpoint";
+
 export interface RoadmapStep {
+  /** Stable 8-character step id (optional on legacy roadmaps). */
+  id?: string;
   title: string;
   description: string;
   /** Optional bullet points that break the step into concrete actions/checkpoints.
@@ -190,6 +205,21 @@ export interface RoadmapStep {
   details?: string[];
   order: number;
   week?: number;
+  /** Phase this step belongs to (roadmap data model v2; optional on legacy flat plans). */
+  phaseId?: string;
+  kind?: RoadmapStepKind;
+  /** Estimated learning hours, between 0.5 and 80. */
+  estHours?: number;
+  /** Optional steps are side branches and excluded from progress percentages. */
+  optional?: boolean;
+  /** Sub-topic of another step; one level only (a parent cannot itself have a parentId). */
+  parentId?: string;
+  /** Date derived from a linked goal (YYYY-MM-DD); goals remain the source of truth. */
+  targetDate?: string | null;
+  /** Per-user runtime status (not stored on the roadmap itself). */
+  status?: RoadmapStepStatus;
+  /** ISO timestamp when the user marked this step done. */
+  doneAt?: string | null;
 }
 
 export interface RoadmapTemplate {
@@ -204,8 +234,14 @@ export interface LearningRoadmap {
   id: string;
   categoryId: string;
   level: RoadmapLevel;
+  /** Ordered phases of a v2 plan (3–6 typical, capped at 6 by rules). Legacy
+   *  flat roadmaps omit this and are grouped on read. */
+  phases?: RoadmapPhase[];
   steps: RoadmapStep[];
   source?: "template" | "generated" | "imported";
+  /** Set when the interest was removed. Archived roadmaps stay in Firestore
+   *  (never deleted) and come back when the interest is re-added. */
+  archivedAt?: string | null;
   /** Set when generation was grounded in a roadmap.sh / developer-roadmap
    *  topic. Stored so the diagram can reopen the exact same reference graph
    *  and the UI can credit the source. Older roadmaps simply lack these. */
@@ -214,6 +250,36 @@ export interface LearningRoadmap {
   adoptedFromTemplateAt: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+/** Per-step status for a user's progress through a roadmap. */
+export type RoadmapStepStatus = "todo" | "learning" | "done" | "skipped";
+
+/** Status of a single roadmap step for a specific user. Stored in users/{uid}/roadmapProgress/{roadmapId}. */
+export interface RoadmapStepStatusEntry {
+  stepId: string; // matches RoadmapStep.order
+  /** Step title at the time of the last progress write. Used to carry statuses
+   *  across a regenerate when a step keeps its title but changes order. */
+  title?: string;
+  status: RoadmapStepStatus;
+  /** ISO timestamp when the step was marked done. */
+  doneAt: string | null;
+  updatedAt: string; // ISO timestamp
+}
+
+/** Aggregate progress for a user on a specific roadmap. users/{uid}/roadmapProgress/{roadmapId} */
+export interface RoadmapProgress {
+  roadmapId: string;
+  categoryId: string;
+  level: RoadmapLevel;
+  steps: RoadmapStepStatusEntry[];
+  /** Index of the current step (0-based), derived from steps statuses. */
+  currentStepIndex: number;
+  /** Total completed steps count. */
+  completedSteps: number;
+  /** Interactive diagram node statuses by roadmap.sh node id (max 200). */
+  nodes?: Record<string, RoadmapStepStatus>;
+  updatedAt: string; // ISO timestamp
 }
 
 export interface Tag {
@@ -416,6 +482,48 @@ export interface Bookmark {
   timestampSeconds: number;
   label: string;
   createdAt: Timestamp | null;
+}
+
+/**
+ * Video moment (v13.2 BK-D1): users/{uid}/videoBookmarks/{id}.
+ * A point in a video the student wants to jump back to. Separate from link
+ * bookmarks (a web page), which live in users/{uid}/links.
+ * `seconds` is the player time; `playlistId` lets the Saved page reopen a
+ * personal-playlist video at that time.
+ */
+export interface VideoBookmark {
+  id: string;
+  videoId: string;
+  playlistId?: string | null;
+  seconds: number;
+  label: string;
+  createdAt: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+/** Where a link bookmark came from. */
+export type LinkSource = "manual" | "extension" | "import";
+export const LINK_SOURCES: LinkSource[] = ["manual", "extension", "import"];
+
+/**
+ * Link bookmark (v13.2 BK-D1): users/{uid}/links/{id}. Stands alone and may
+ * optionally point at an interest or a roadmap step (shown as a Resource).
+ * `url` is immutable after create; `urlKey` is the normalized duplicate key.
+ */
+export interface LinkBookmark {
+  id: string;
+  url: string;
+  urlKey: string;
+  title: string;
+  note?: string | null;
+  tags?: string[];
+  folder?: string | null;
+  categoryId?: string | null;
+  roadmapId?: string | null;
+  stepId?: string | null;
+  source: LinkSource;
+  createdAt: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 /**
@@ -768,6 +876,12 @@ export interface AppNotification {
   createdAt: Timestamp | null;
 }
 
+export interface GoalChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface Goal {
   id: string;
   title: string;
@@ -803,6 +917,13 @@ export interface Goal {
    *  calculation de-duplicates by id rather than double-counting it — see
    *  goalUtils.getGoalVideoIds. */
   linkedVideos?: { id: string; playlistId: string; playlistTitle: string; title: string }[];
+  /** When this goal was created from a roadmap step, the link is stored
+   *  here (once, on the goal) — the step's goal chip is derived from goals. */
+  roadmapId?: string | null;
+  /** The `RoadmapStep.order` of the linked step (string form). */
+  roadmapStepId?: string | null;
+  /** Optional checklist items (max 20, each text <= 200 chars). */
+  checklist?: GoalChecklistItem[];
   createdAt: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

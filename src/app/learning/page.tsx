@@ -16,6 +16,7 @@ import { PriorityTab } from "@/components/learning/PriorityTab";
 import { FavoritesTab } from "@/components/learning/FavoritesTab";
 import { LEARNING_TAB_COPY, LEARNING_TAB_ORDER, learningTabHref, parseLearningTab, type LearningTab } from "@/lib/learningTabs";
 import { isResumeEligible } from "@/lib/watchProgress";
+import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 
 const TAB_ICONS: Record<LearningTab, LucideIcon> = {
   continue: PlayCircle,
@@ -70,6 +71,7 @@ function LearningContent() {
           <h1 className="font-display text-2xl font-semibold">{copy.title}</h1>
           <p className="text-sm text-muted-foreground">{copy.description}</p>
         </div>
+        <PlanSuggestions max={1} />
         <Tabs value={activeTab} onValueChange={handleTabChange}>
           <TabsList aria-label="My Learning sections" className="max-w-full justify-start overflow-x-auto">
             {LEARNING_TAB_ORDER.map((tab) => {

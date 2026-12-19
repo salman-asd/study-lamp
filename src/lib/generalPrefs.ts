@@ -29,6 +29,9 @@ export interface GeneralPrefs {
   noteFont: NoteFont;
   /** Note editor column width. */
   noteWidth: NoteWidth;
+  /** Proposal ids the user asked not to see again (only "don't suggest again"
+   *  proposals, currently video-matched step suggestions). Capped at 20 ids. */
+  hiddenSuggestions: string[];
 }
 
 export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
@@ -44,11 +47,31 @@ export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
   noteBg: NOTE_BG_DEFAULT,
   noteFont: "sans",
   noteWidth: "normal",
+  hiddenSuggestions: [],
 };
+
+export const MAX_HIDDEN_SUGGESTIONS = 20;
+const MAX_HIDDEN_SUGGESTION_LENGTH = 160;
+
+/** Keeps at most 20 unique, non-empty suggestion ids. Invalid input -> undefined. */
+export function sanitizeHiddenSuggestions(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const next: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || id.length > MAX_HIDDEN_SUGGESTION_LENGTH || seen.has(id)) continue;
+    seen.add(id);
+    next.push(id);
+    if (next.length >= MAX_HIDDEN_SUGGESTIONS) break;
+  }
+  return next;
+}
 
 export const GENERAL_PREF_KEYS = Object.keys(DEFAULT_GENERAL_PREFS) as Array<keyof GeneralPrefs>;
 
-export const MAX_GENERAL_PREFS_BYTES = 1024;
+export const MAX_GENERAL_PREFS_BYTES = 4096;
 
 const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   studyViewMode: ["grid", "list"],
@@ -63,9 +86,11 @@ const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   noteBg: NOTE_BG_KEYS,
   noteFont: NOTE_FONT_KEYS,
   noteWidth: NOTE_WIDTH_KEYS,
+  hiddenSuggestions: [],
 };
 
 export function isValidGeneralPref<K extends keyof GeneralPrefs>(key: K, value: unknown): value is GeneralPrefs[K] {
+  if (key === "hiddenSuggestions") return Array.isArray(value);
   return ALLOWED[key].includes(value);
 }
 
@@ -86,6 +111,11 @@ export function sanitizePartialPrefs(input: unknown): Partial<GeneralPrefs> {
     if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (key === "notesLargeBodies") {
       const normalized = normalizeNotesLargeBodies(source[key]);
+      if (normalized) result[key] = normalized;
+      continue;
+    }
+    if (key === "hiddenSuggestions") {
+      const normalized = sanitizeHiddenSuggestions(source[key]);
       if (normalized) result[key] = normalized;
       continue;
     }

@@ -8,6 +8,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { getSignedDriveUrls } from "@/lib/driveClient";
 import { registerPlayer } from "@/lib/playerControl";
 import { clampSeek, clampVolume, formatSeekFlash, formatSpeedFlash, seekToFraction, stepSpeed } from "@/lib/shortcuts";
+import { formatTimestamp } from "@/lib/bookmarkTime";
 
 /** A phone or small tablet held sideways: never make the video taller than the screen. */
 const LANDSCAPE_FIT = "max-lg:landscape:max-h-[calc(100dvh-4rem)]";
@@ -155,6 +156,17 @@ function DriveVideoPlayer({
         if (!el) return;
         el.currentTime = seekToFraction(fraction, el.duration);
         flash(`${Math.round(fraction * 100)}%`);
+      },
+      seekTo(seconds) {
+        const el = videoRef.current;
+        if (!el) return false;
+        el.currentTime = clampSeek(0, seconds, el.duration);
+        flash(formatTimestamp(seconds));
+        return true;
+      },
+      getCurrentTime() {
+        const el = videoRef.current;
+        return el ? el.currentTime : null;
       },
       changeVolume(delta) {
         const el = videoRef.current;
@@ -383,6 +395,28 @@ function YouTubeOrEmbedPlayer({ youtubeVideoId, videoUrl, startSeconds = 0, auto
           await player.seekTo(seekToFraction(fraction, duration), true);
           flash(`${Math.round(fraction * 100)}%`);
         });
+      },
+      seekTo(seconds) {
+        const player = playerRef.current;
+        if (!player || !isMountedRef.current) return false;
+        // The seek runs after the click returns; the controller still claims it so the row does not fall back to a new-tab link.
+        void withPlayer(async (target) => {
+          const duration = Number(await target.getDuration());
+          await target.seekTo(clampSeek(0, seconds, duration), true);
+          flash(formatTimestamp(seconds));
+        });
+        return true;
+      },
+      getCurrentTime() {
+        // Synchronous accessor for "Bookmark this moment" (key b): the iframe API keeps its last reading cached.
+        const player = playerRef.current;
+        if (!player || !isMountedRef.current) return null;
+        try {
+          const value = Number(player.getCurrentTime());
+          return Number.isFinite(value) ? value : null;
+        } catch {
+          return null;
+        }
       },
       changeVolume(delta) {
         void withPlayer(async (player) => {

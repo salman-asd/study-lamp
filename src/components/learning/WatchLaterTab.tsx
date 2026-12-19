@@ -11,6 +11,7 @@ import { groupVideosByPlaylist } from "@/lib/groupByPlaylist";
 import { videoKey } from "@/lib/allVideosUtils";
 import type { PriorityLevel, VideoWithState } from "@/types";
 import { toast } from "sonner";
+import { usePlan } from "@/components/plan/PlanProvider";
 
 function nowMs(): number {
   return Date.now();
@@ -18,6 +19,7 @@ function nowMs(): number {
 
 export function WatchLaterTab() {
   const { user } = useAuth();
+  const plan = usePlan();
   const { loading, videos, patchVideo } = useAllVideos(user?.uid);
   const groups = React.useMemo(() => {
     const list = videos
@@ -62,6 +64,7 @@ export function WatchLaterTab() {
         completedAt: next ? v.state?.completedAt || null : null,
       }, patchVideo, () => setWatchedAny(user!.uid, v, next));
       toast.success(next ? "Marked watched" : "Marked unwatched");
+      if (next) plan.emit({ type: "video-completed", categoryId: v.categoryId ?? undefined, videoId: v.id, videoTitle: v.title });
     } catch {
       toast.error("Couldn't update watched status.");
     }
