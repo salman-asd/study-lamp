@@ -160,7 +160,7 @@ export function selectPlanHealth(data: PlanData, now: Date = new Date()): PlanHe
   for (const goal of data.goals) {
     const { roadmap, step } = findGoalStep(goal, data);
     if (!roadmap || !step) continue;
-    const status = getStepStatus(progressOf(data, roadmap), step.order);
+    const status = getStepStatus(progressOf(data, roadmap), step);
     if (status === "done" && !goal.completed) {
       issues.push({
         id: `step-done-goal-open:${goal.id}`,
@@ -279,7 +279,7 @@ export function selectPlanHealth(data: PlanData, now: Date = new Date()): PlanHe
     if (!roadmap || !step) continue;
     if (!isTargetDatePast(goal.targetDate, now)) continue;
     const progress = progressOf(data, roadmap);
-    const status = getStepStatus(progress, step.order);
+    const status = getStepStatus(progress, step);
     if (status !== "todo") continue;
     issues.push({
       id: `goal-overdue-step-not-started:${goal.id}`,

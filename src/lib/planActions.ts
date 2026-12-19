@@ -301,7 +301,9 @@ export function buildPlanMutations(
     const current = stored
       ? reconcileRoadmapProgress(roadmap, stored, now)
       : createInitialRoadmapProgress(roadmap, now);
-    const next = applyRoadmapStepStatus(current, stepOrder, status, now);
+    const step = roadmap.steps.find((candidate) => candidate.order === stepOrder);
+    const stepId = step?.id?.trim() || String(stepOrder);
+    const next = applyRoadmapStepStatus(current, stepId, status, now);
     upsertProgress(ops, uid, working, roadmap, next);
   };
 

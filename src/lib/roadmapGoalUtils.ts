@@ -31,14 +31,15 @@ export function parseOnboardingRoadmapOffer(raw: string | null | undefined): Onb
     const parsed = JSON.parse(decoded);
     if (!parsed || typeof parsed !== "object") return null;
 
-    const categoryId = String((parsed as any).categoryId ?? "").trim();
-    const categoryName = String((parsed as any).categoryName ?? "").trim();
-    const level = (parsed as any).level;
+    const record = parsed as Record<string, unknown>;
+    const categoryId = typeof record.categoryId === "string" ? record.categoryId.trim() : "";
+    const categoryName = typeof record.categoryName === "string" ? record.categoryName.trim() : "";
+    const level = record.level;
 
     if (!categoryId || !categoryName) return null;
-    if (!ROADMAP_LEVELS.includes(level)) return null;
+    if (typeof level !== "string" || !ROADMAP_LEVELS.includes(level as RoadmapLevel)) return null;
 
-    return { categoryId, categoryName, level };
+    return { categoryId, categoryName, level: level as RoadmapLevel };
   } catch {
     return null;
   }
@@ -115,10 +116,18 @@ export function isTargetDatePast(targetDate: string | null | undefined, now: Dat
  * Gets the status of a specific step from RoadmapProgress.
  * Returns "todo" if not found (defensive).
  */
-export function getStepStatus(progress: RoadmapProgress | null, stepOrder: number): RoadmapStepStatus {
+export function getStepStatus(
+  progress: RoadmapProgress | null,
+  step: number | string | Pick<RoadmapStep, "id" | "order">
+): RoadmapStepStatus {
   if (!progress) return "todo";
-  const entry = progress.steps.find((s) => s.stepId === String(stepOrder));
+  const stepId = typeof step === "object" ? stableRoadmapStepId(step) : String(step);
+  const entry = progress.steps.find((s) => s.stepId === stepId);
   return entry?.status ?? "todo";
+}
+
+export function stableRoadmapStepId(step: Pick<RoadmapStep, "id" | "order">): string {
+  return step.id?.trim() || String(step.order);
 }
 
 /**
@@ -137,9 +146,13 @@ export function getRoadmapProgressSummary(
     return { step: steps[0] ?? null, index: 0, completedSteps: 0 };
   }
 
-  const currentStepIndex = progress.currentStepIndex;
+  // Recompute derived values from the authoritative progress entries instead
+  // of trusting denormalized aggregates that may be stale after reorder.
+  const statusById = new Map(progress.steps.map((entry) => [entry.stepId, entry.status]));
+  const statuses = steps.map((step) => statusById.get(stableRoadmapStepId(step)) ?? "todo");
+  const currentStepIndex = computeCurrentStepIndex(statuses.map((status) => ({ status })));
   const currentStep = steps[currentStepIndex] ?? null;
-  const completedSteps = progress.completedSteps;
+  const completedSteps = statuses.filter((status) => status === "done").length;
 
   return { step: currentStep, index: currentStepIndex, completedSteps };
 }
@@ -172,7 +185,7 @@ export function createInitialRoadmapProgress(
 ): RoadmapProgress {
   const updatedAt = now.toISOString();
   const steps = (roadmap.steps ?? []).map((step) => ({
-    stepId: String(step.order),
+    stepId: stableRoadmapStepId(step),
     title: step.title,
     status: "todo" as RoadmapStepStatus,
     doneAt: null,
@@ -196,7 +209,7 @@ export function createInitialRoadmapProgress(
  */
 export function applyRoadmapStepStatus(
   progress: RoadmapProgress,
-  stepOrder: number,
+  stepOrder: number | string,
   status: RoadmapStepStatus,
   now: Date = new Date()
 ): RoadmapProgress {
@@ -244,7 +257,8 @@ export function reconcileRoadmapProgress(
   // First match by id when the title at that id is unchanged (or unknown for
   // documents written before titles were stored).
   const tentative = (roadmap.steps ?? []).map((step) => {
-    const existing = existingById.get(String(step.order));
+    const stableId = stableRoadmapStepId(step);
+    const existing = existingById.get(stableId) ?? existingById.get(String(step.order));
     if (!existing) return null;
     if (existing.title != null && normalizeStepTitle(existing.title) !== normalizeStepTitle(step.title)) {
       return null;
@@ -262,7 +276,7 @@ export function reconcileRoadmapProgress(
   }
 
   const steps: RoadmapStepStatusEntry[] = (roadmap.steps ?? []).map((step, index) => {
-    const stepId = String(step.order);
+    const stepId = stableRoadmapStepId(step);
     let matched: RoadmapStepStatusEntry | null = tentative[index] ?? null;
     if (!matched) {
       const candidates = existingByTitle.get(normalizeStepTitle(step.title)) ?? [];

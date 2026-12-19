@@ -326,7 +326,7 @@ export function reducePlan(data: PlanData, event: PlanEvent): Proposal[] {
       if (!roadmap) return [];
       const step = findStepForTopic(roadmap, subtopic);
       if (!step) return [];
-      const status = getStepStatus(effectiveProgress(data, roadmap), step.order);
+      const status = getStepStatus(effectiveProgress(data, roadmap), step);
       if (status === "skipped") return [];
       return [{
         id: `skip-subtopic:${event.categoryId}:${normalize(subtopic)}`,
@@ -435,7 +435,7 @@ export function reducePlan(data: PlanData, event: PlanEvent): Proposal[] {
       const roadmap = roadmapById(data, goal.roadmapId);
       const step = roadmap?.steps.find((item) => stepMatchesLink(item, goal.roadmapStepId));
       if (!roadmap || !step) return [];
-      const status = getStepStatus(effectiveProgress(data, roadmap), step.order);
+      const status = getStepStatus(effectiveProgress(data, roadmap), step);
       if (status === "done" || status === "skipped") return [];
       return [{
         id: `mark-step-done:${roadmap.id}:${step.order}`,

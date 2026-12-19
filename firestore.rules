@@ -129,6 +129,42 @@ service cloud.firestore {
       );
     }
 
+    function goalChecklistItemOk(data, i) {
+      return data.checklist[i] is map &&
+        data.checklist[i].id is string &&
+        data.checklist[i].id.size() <= 64 &&
+        data.checklist[i].text is string &&
+        data.checklist[i].text.size() <= 200 &&
+        data.checklist[i].done is bool;
+    }
+
+    function validGoalChecklist(data) {
+      return !('checklist' in data) || data.checklist == null || (
+        data.checklist is list &&
+        data.checklist.size() <= 20 &&
+        (data.checklist.size() < 1 || goalChecklistItemOk(data, 0)) &&
+        (data.checklist.size() < 2 || goalChecklistItemOk(data, 1)) &&
+        (data.checklist.size() < 3 || goalChecklistItemOk(data, 2)) &&
+        (data.checklist.size() < 4 || goalChecklistItemOk(data, 3)) &&
+        (data.checklist.size() < 5 || goalChecklistItemOk(data, 4)) &&
+        (data.checklist.size() < 6 || goalChecklistItemOk(data, 5)) &&
+        (data.checklist.size() < 7 || goalChecklistItemOk(data, 6)) &&
+        (data.checklist.size() < 8 || goalChecklistItemOk(data, 7)) &&
+        (data.checklist.size() < 9 || goalChecklistItemOk(data, 8)) &&
+        (data.checklist.size() < 10 || goalChecklistItemOk(data, 9)) &&
+        (data.checklist.size() < 11 || goalChecklistItemOk(data, 10)) &&
+        (data.checklist.size() < 12 || goalChecklistItemOk(data, 11)) &&
+        (data.checklist.size() < 13 || goalChecklistItemOk(data, 12)) &&
+        (data.checklist.size() < 14 || goalChecklistItemOk(data, 13)) &&
+        (data.checklist.size() < 15 || goalChecklistItemOk(data, 14)) &&
+        (data.checklist.size() < 16 || goalChecklistItemOk(data, 15)) &&
+        (data.checklist.size() < 17 || goalChecklistItemOk(data, 16)) &&
+        (data.checklist.size() < 18 || goalChecklistItemOk(data, 17)) &&
+        (data.checklist.size() < 19 || goalChecklistItemOk(data, 18)) &&
+        (data.checklist.size() < 20 || goalChecklistItemOk(data, 19))
+      );
+    }
+
     // ── Note Light (v11.2) ─────────────────────────────────────────────
     function notePageKeys() {
       return ['parentId', 'order', 'depth', 'titleCiphertext', 'tagsCiphertext', 'excerptCiphertext',
@@ -340,8 +376,8 @@ service cloud.firestore {
           validLinkTags(request.resource.data) &&
           optionalString(request.resource.data, 'folder', 40) &&
           optionalString(request.resource.data, 'categoryId', 200) &&
-          optionalString(request.resource.data, 'roadmapId', 200) &&
-          optionalString(request.resource.data, 'stepId', 200) &&
+          optionalString(request.resource.data, 'roadmapId', 40) &&
+          optionalString(request.resource.data, 'stepId', 40) &&
           request.resource.data.source in ['manual', 'extension', 'import'] &&
           optionalTimestamp(request.resource.data, 'createdAt') &&
           optionalTimestamp(request.resource.data, 'updatedAt');
@@ -355,8 +391,8 @@ service cloud.firestore {
           validLinkTags(request.resource.data) &&
           optionalString(request.resource.data, 'folder', 40) &&
           optionalString(request.resource.data, 'categoryId', 200) &&
-          optionalString(request.resource.data, 'roadmapId', 200) &&
-          optionalString(request.resource.data, 'stepId', 200) &&
+          optionalString(request.resource.data, 'roadmapId', 40) &&
+          optionalString(request.resource.data, 'stepId', 40) &&
           optionalTimestamp(request.resource.data, 'updatedAt');
         allow delete: if isSelf(uid) || isAdmin();
       }
@@ -373,7 +409,8 @@ service cloud.firestore {
           optionalNullableEnum(request.resource.data, 'priority', ['high', 'medium', 'low']) &&
           optionalBool(request.resource.data, 'completed') &&
           optionalString(request.resource.data, 'roadmapId', 40) &&
-          optionalString(request.resource.data, 'roadmapStepId', 40);
+          optionalString(request.resource.data, 'roadmapStepId', 40) &&
+          validGoalChecklist(request.resource.data);
       }
 
       // In-app notifications. Trigger-based notifications are written by
@@ -523,6 +560,11 @@ service cloud.firestore {
           request.resource.data.completedSteps is int &&
           request.resource.data.completedSteps >= 0 &&
           request.resource.data.completedSteps <= 200 &&
+          (!('nodes' in request.resource.data) || (
+            request.resource.data.nodes is map &&
+            request.resource.data.nodes.keys().size() <= 200 &&
+            request.resource.data.nodes.values().hasOnly(['todo', 'learning', 'done', 'skipped'])
+          )) &&
           request.resource.data.updatedAt is string &&
           request.resource.data.updatedAt.size() <= 40;
         allow delete: if isSelf(uid) || isAdmin();

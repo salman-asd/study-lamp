@@ -126,7 +126,9 @@ export async function updateRoadmapStepStatus(
   const current = snap.exists()
     ? reconcileRoadmapProgress(roadmap, snap.data() as RoadmapProgress)
     : createInitialRoadmapProgress(roadmap);
-  const next = applyRoadmapStepStatus(current, stepOrder, status);
+  const step = roadmap.steps.find((candidate) => candidate.order === stepOrder);
+  const stableId = step?.id?.trim() || String(stepOrder);
+  const next = applyRoadmapStepStatus(current, stableId, status);
   await setDoc(progressRef, next);
   return next;
 }
