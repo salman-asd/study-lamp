@@ -1,7 +1,8 @@
 import {
-  collection, doc, getDoc, getDocs, limit, orderBy, query,
+  collection, doc, getDoc, limit, orderBy, query,
   serverTimestamp, setDoc, updateDoc,
 } from "@/lib/firestore/instrumented";
+import { readDoc, readDocs } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import {
   MAX_FALLBACK_FIRESTORE_ANNOTATION_BYTES, buildAnnotationsBlob, parseAnnotationsBlob, parseDocumentAnnotations, serializeDocumentAnnotations,
@@ -20,12 +21,12 @@ import { normalizeReaderProgress, type ReaderFileType, type ReaderProgressInput 
 const documentsCol = (ownerId: string) => collection(db, "users", ownerId, "personalDocuments");
 
 export async function listPersonalDocuments(ownerId: string): Promise<PersonalDocument[]> {
-  const snap = await getDocs(query(documentsCol(ownerId), orderBy("createdAt", "desc"), limit(300)));
+  const { data: snap } = await readDocs(query(documentsCol(ownerId), orderBy("createdAt", "desc"), limit(300)));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PersonalDocument, "id">) }));
 }
 
 export async function getPersonalDocumentClient(ownerId: string, documentId: string): Promise<PersonalDocument | null> {
-  const snap = await getDoc(doc(db, "users", ownerId, "personalDocuments", documentId));
+  const { data: snap } = await readDoc(doc(db, "users", ownerId, "personalDocuments", documentId));
   return snap.exists() ? ({ id: snap.id, ...(snap.data() as Omit<PersonalDocument, "id">) }) : null;
 }
 

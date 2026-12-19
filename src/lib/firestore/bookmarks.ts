@@ -1,5 +1,6 @@
-import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp } from "@/lib/firestore/instrumented";
+import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
 import { db } from "@/lib/firebase";
+import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import type { Bookmark } from "@/types";
 
 const bookmarksCol = (uid: string, videoId: string) => collection(db, "users", uid, "bookmarks", videoId, "items");
@@ -11,9 +12,17 @@ export async function listBookmarks(uid: string, videoId: string): Promise<Bookm
 }
 
 export async function addBookmark(uid: string, videoId: string, timestampSeconds: number, label: string) {
-  await addDoc(bookmarksCol(uid, videoId), { videoId, timestampSeconds, label, createdAt: serverTimestamp() });
+  const ref = doc(bookmarksCol(uid, videoId));
+  await awaitFirestoreWrite(
+    setDoc(ref, { videoId, timestampSeconds, label, createdAt: serverTimestamp() }),
+    "Couldn't sync this bookmark. Reconnect and try again.",
+  );
+  return ref.id;
 }
 
 export async function removeBookmark(uid: string, videoId: string, bookmarkId: string) {
-  await deleteDoc(doc(db, "users", uid, "bookmarks", videoId, "items", bookmarkId));
+  await awaitFirestoreWrite(
+    deleteDoc(doc(db, "users", uid, "bookmarks", videoId, "items", bookmarkId)),
+    "Couldn't sync the bookmark deletion. Reconnect and try again.",
+  );
 }

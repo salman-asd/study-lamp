@@ -37,6 +37,7 @@ import { createNoteExtensions } from "@/lib/notes/editorExtensions";
 import { describeStyle, getPainterStorage } from "@/lib/notes/formatPainter";
 import { buildOutline, type OutlineHeading } from "@/lib/notes/outline";
 import { clearDraft, clearStaleDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
+import { FLUSH_DRAFTS_EVENT } from "@/components/pwa/PwaManager";
 import { encodeBody } from "@/lib/notes/crypto";
 import {
   LIMITS,
@@ -119,7 +120,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const [title, setTitle] = React.useState(info?.title ?? "Untitled");
   const [tags, setTags] = React.useState<string[]>(info?.tags ?? []);
   const [tagInput, setTagInput] = React.useState("");
-  const [draftOffer, setDraftOffer] = React.useState<{ json: unknown; savedAt: number } | null>(null);
   const [askOpen, setAskOpen] = React.useState(false);
   const [askInfo, setAskInfo] = React.useState<AskInfo | null>(null);
   const [remember, setRemember] = React.useState(false);
@@ -149,6 +149,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const progressFrameRef = React.useRef<number | null>(null);
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
+  const cloudBodyRef = React.useRef<unknown>(EMPTY_DOC);
+  const recoveredDraftRef = React.useRef<unknown>(null);
   const chosenStoreRef = React.useRef<"drive" | "keep" | null>(null);
   const askDismissedRef = React.useRef(false);
   const driveReadyRef = React.useRef(driveReady);
@@ -194,14 +196,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     },
   });
 
-  // Load the cloud body first; a draft is only offered, never silently applied (B5/F6.3).
+  // Load the cloud body and apply a newer encrypted local draft so it can sync again.
   React.useEffect(() => {
     let active = true;
     // Reset the view state when the route/page changes: this is the load effect itself.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadState({ kind: "loading" });
     setStatus("saved");
-    setDraftOffer(null);
+    recoveredDraftRef.current = null;
     setAskOpen(false);
     setAskInfo(null);
     askDismissedRef.current = false;
@@ -214,8 +216,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         if (!active) return;
         const cloud = body.content ?? EMPTY_DOC;
         const cloudJson = JSON.stringify(cloud);
-        editor?.commands.setContent(asContent(cloud), { emitUpdate: false });
-        editor?.setEditable(true);
+        cloudBodyRef.current = cloud;
         pageBodyKindRef.current = body.store;
         bodyRefRef.current = page?.bodyRef;
         excerptRef.current = plainTextOf(cloud);
@@ -225,8 +226,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           Date.now() - draft!.savedAt <= 30 * 24 * 60 * 60 * 1000 &&
           draft!.savedAt > pageUpdatedAtRef.current &&
           JSON.stringify(draft!.json) !== cloudJson;
-        if (draftFresh) setDraftOffer(draft);
-        else if (draft) void clearDraft(uid, pageId);
+        if (draftFresh) {
+          recoveredDraftRef.current = draft!.json;
+          editor?.commands.setContent(asContent(draft!.json), { emitUpdate: false });
+        } else {
+          editor?.commands.setContent(asContent(cloud), { emitUpdate: false });
+          if (draft) void clearDraft(uid, pageId);
+        }
+        editor?.setEditable(true);
         setLoadState({ kind: "ready", rev: body.rev, store: body.store });
       } catch (error) {
         if (!active) return;
@@ -280,7 +287,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   // The controller exists only after a successful load (B5).
   React.useEffect(() => {
     if (loadState.kind !== "ready" || !editor) return;
-    const initialValue = editor.getJSON();
+    const initialValue = cloudBodyRef.current;
 
     const controller = createSaveController<unknown>(
       {
@@ -333,7 +340,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           if (excerpt !== excerptRef.current || previousKind !== saved.store || now - lastTouchRef.current > 120_000) {
             excerptRef.current = excerpt;
             lastTouchRef.current = now;
-            void touchPage(uid, pageId, { excerpt, bodyRef }).catch(() => {});
+            void touchPage(uid, pageId, { excerpt, bodyRef }).catch((error: unknown) => {
+              toast.error(messageOf(error, "Couldn't sync the note details"));
+            });
           }
           return { rev: saved.rev };
         },
@@ -348,10 +357,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       { value: initialValue, rev: loadState.rev }
     );
 
-    controllerRef.current = controller;
-    // A fresh controller owns a clean document, so start from "saved".
+    // A fresh controller starts clean; recovery below immediately marks it dirty.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus("saved");
+    controllerRef.current = controller;
+    if (recoveredDraftRef.current !== null) {
+      controller.change(recoveredDraftRef.current);
+      recoveredDraftRef.current = null;
+    }
 
     const flushOnHidden = () => {
       if (document.visibilityState === "hidden") void controller.flush();
@@ -363,11 +376,13 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     document.addEventListener("visibilitychange", flushOnHidden);
     window.addEventListener("pagehide", flush);
     window.addEventListener("blur", flush);
+    window.addEventListener(FLUSH_DRAFTS_EVENT, flush);
 
     return () => {
       document.removeEventListener("visibilitychange", flushOnHidden);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("blur", flush);
+      window.removeEventListener(FLUSH_DRAFTS_EVENT, flush);
       controllerRef.current = null;
       void controller.dispose();
     };
@@ -488,7 +503,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   }, [editor, reading]);
 
   const headerPinned =
-    titleFocused || draftOffer !== null || status === "conflict" || status === "local-only";
+    titleFocused || status === "conflict" || status === "local-only";
 
   const handleScroll = React.useCallback(() => {
     if (progressFrameRef.current !== null) return;
@@ -559,20 +574,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 
   const saveNow = () => {
     void controllerRef.current?.flush();
-  };
-
-  const keepDraft = () => {
-    if (!editor || !draftOffer) return;
-    editor.commands.setContent(asContent(draftOffer.json), { emitUpdate: false });
-    editor.setEditable(true);
-    controllerRef.current?.change(draftOffer.json);
-    setDraftOffer(null);
-    toast.info("Recovered unsaved text from this device");
-  };
-
-  const discardDraft = () => {
-    setDraftOffer(null);
-    void clearDraft(uid, pageId);
   };
 
   const connectDrive = () => {
@@ -954,24 +955,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       </div>
       )}
 
-      {draftOffer && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          <span className="flex-1">
-            Recovered unsaved text from this device ({new Date(draftOffer.savedAt).toLocaleString()}).
-          </span>
-          <Button size="sm" variant="outline" onClick={keepDraft}>
-            Keep
-          </Button>
-          <Button size="sm" variant="outline" onClick={discardDraft}>
-            Discard
-          </Button>
-        </div>
-      )}
-
       {status === "conflict" && (
         <div className="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs">
           <span className="flex-1 text-destructive">
-            This page was changed in another tab or device. Nothing has been overwritten.
+            This page changed elsewhere repeatedly. The latest saved version is available to reload or copy.
           </span>
           <Button size="sm" variant="outline" disabled={restoring} onClick={() => void loadNewerVersion()}>
             Load newer version

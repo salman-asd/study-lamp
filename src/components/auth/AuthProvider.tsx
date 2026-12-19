@@ -6,6 +6,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signOut as fbSignOut,
   sendPasswordResetEmail,
@@ -24,13 +25,25 @@ import { hasCompletedOnboarding, normalizeUserInterests } from "@/lib/userIntere
 import { shouldBlockUnverified } from "@/lib/emailVerification";
 import { clearLocalBlobs } from "@/lib/blobClientBrowser";
 import { clearNoteKey } from "@/lib/notes/keyCache";
-import { clearAllDrafts } from "@/lib/notes/drafts";
+import {
+  cacheUserProfile,
+  isAdminFromProfile,
+  readCachedUserProfile,
+} from "@/lib/offline/profileCache";
+import { readDoc } from "@/lib/firestore/readThrough";
+import {
+  shouldKeepOfflineAfterSignout,
+  wipeDeviceData,
+  wipeIfAccountChanged,
+} from "@/lib/offline/wipe";
 import type { UserProfile } from "@/types";
-import { isPwaStandalone } from "@/lib/pwa";
+import { isPwaStandalone, mapAuthErrorCode } from "@/lib/pwa";
+import { toast } from "sonner";
 
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
+  profileFromCache: boolean;
   profileError: string | null;
   loading: boolean;
   isAdmin: boolean;
@@ -91,6 +104,7 @@ const SEED_ADMIN_EMAILS = (process.env.NEXT_PUBLIC_SEED_ADMIN_EMAILS || "")
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<User | null>(null);
   const [profile, setProfile] = React.useState<UserProfile | null>(null);
+  const [profileFromCache, setProfileFromCache] = React.useState(false);
   const [profileError, setProfileError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   // login()/register()/resend briefly hold an unverified session. While one of those runs, the auth
@@ -106,26 +120,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let isMounted = true;
 
+    // O11 / B17: capture any redirect sign-in error instead of silently losing it.
+    void getRedirectResult(auth).catch((error: unknown) => {
+      const code = typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : undefined;
+      if (code && code !== "auth/null-user") {
+        toast.error(mapAuthErrorCode(code));
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!isMounted) return;
 
       if (!fbUser) {
         setUser(null);
         setProfile(null);
+        setProfileFromCache(false);
         setProfileError(null);
         setLoading(false);
         return;
       }
 
+      // O9: never keep a previous account's offline data if a different account signs in.
+      await wipeIfAccountChanged(fbUser.uid).catch(() => {});
+
       try {
         const ref = doc(db, "users", fbUser.uid);
-        const snap = await getDoc(ref);
+        const { data: snap, fromCache } = await readDoc(ref);
 
         // Email-verification gate: a NEW account (no profile yet) must confirm its email before it
         // counts as signed in. We don't create a profile, categories or any data for it, and we treat
         // it as signed out. Existing accounts with a profile are grandfathered (see emailVerification.ts).
-        if (shouldBlockUnverified({ emailVerified: fbUser.emailVerified, hasProfile: !!snap?.exists() })) {
-          if (isMounted) { setUser(null); setProfile(null); setLoading(false); }
+        if (!fromCache && shouldBlockUnverified({ emailVerified: fbUser.emailVerified, hasProfile: !!snap?.exists() })) {
+          if (isMounted) { setUser(null); setProfile(null); setProfileFromCache(false); setLoading(false); }
           if (flowRef.current === 0) await fbSignOut(auth).catch(() => {});
           return;
         }
@@ -134,6 +162,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfileError(null);
 
         if (!snap.exists()) {
+          if (fromCache) {
+            const cached = readCachedUserProfile(fbUser.uid);
+            if (cached && isMounted) {
+              setProfile({
+                uid: cached.uid,
+                email: fbUser.email || "",
+                displayName: cached.displayName,
+                role: cached.role,
+                status: cached.status,
+                interests: cached.interests,
+                onboardingCompletedAt: cached.onboardingCompleted ? (true as unknown as UserProfile["onboardingCompletedAt"]) : undefined,
+                createdAt: null as unknown as UserProfile["createdAt"],
+                lastActiveAt: null as unknown as UserProfile["lastActiveAt"],
+              });
+              setProfileFromCache(true);
+              return;
+            }
+            if (isMounted) {
+              setProfile(null);
+              setProfileFromCache(false);
+              setProfileError("offline-no-profile");
+            }
+            return;
+          }
           // First sign-in: create the profile document. Role is 'admin' only
           // if the email is in the seed list; otherwise 'student'. Real admin
           // promotion afterwards happens via Firestore (admin-only write).
@@ -149,8 +201,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
 
           await setDoc(ref, newProfile);
-          await ensureUserHasDefaultCategories(fbUser.uid).catch(() => {});
-          if (isMounted) setProfile({ uid: fbUser.uid, ...newProfile });
+          void ensureUserHasDefaultCategories(fbUser.uid).catch(() => {});
+          const fullProfile: UserProfile = { uid: fbUser.uid, ...newProfile };
+          cacheUserProfile(fullProfile);
+          if (isMounted) {
+            setProfile(fullProfile);
+            setProfileFromCache(false);
+          }
         } else {
           const data = snap.data() as Omit<UserProfile, "uid">;
           const nextProfile: UserProfile = {
@@ -159,19 +216,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             interests: normalizeUserInterests((data as any).interests ?? []),
           };
 
-          if (isMounted) setProfile(nextProfile);
+          if (!fromCache) {
+            cacheUserProfile(nextProfile);
+          }
+          if (isMounted) {
+            setProfile(nextProfile);
+            setProfileFromCache(fromCache);
+          }
 
-          await ensureUserHasDefaultCategories(fbUser.uid).catch(() => {});
-
-          // Cheap, infrequent write — only touches lastActiveAt, not on every action.
-          await updateDoc(ref, { lastActiveAt: serverTimestamp() }).catch(() => {});
+          // O11: keep startup non-blocking (fire-and-forget only when online/live).
+          if (!fromCache) {
+            void ensureUserHasDefaultCategories(fbUser.uid).catch(() => {});
+            void updateDoc(ref, { lastActiveAt: serverTimestamp() }).catch(() => {});
+          }
         }
       } catch (error) {
         console.error("Failed to sync Firebase auth profile", error);
+        const cached = readCachedUserProfile(fbUser.uid);
+        const isOfflineError =
+          (typeof navigator !== "undefined" && !navigator.onLine) ||
+          (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "unavailable");
+
         if (isMounted) {
           setUser(fbUser);
-          setProfile(null);
-          setProfileError((error as { code?: string })?.code || "profile-sync-failed");
+          if (cached && isOfflineError) {
+            setProfile({
+              uid: cached.uid,
+              email: fbUser.email || "",
+              displayName: cached.displayName,
+              role: cached.role,
+              status: cached.status,
+              interests: cached.interests,
+              onboardingCompletedAt: cached.onboardingCompleted ? (true as unknown as UserProfile["onboardingCompletedAt"]) : undefined,
+              createdAt: null as unknown as UserProfile["createdAt"],
+              lastActiveAt: null as unknown as UserProfile["lastActiveAt"],
+            });
+            setProfileFromCache(true);
+            setProfileError(null);
+          } else {
+            setProfile(null);
+            setProfileFromCache(false);
+            setProfileError(
+              isOfflineError
+                ? "offline-no-profile"
+                : (error as { code?: string })?.code || "profile-sync-failed",
+            );
+          }
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -230,10 +320,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = React.useCallback(async () => {
+    const keepOffline = shouldKeepOfflineAfterSignout();
     await fbSignOut(auth);
     clearNoteKey();
-    await clearLocalBlobs().catch(() => {}); // P4: no document data stays in this browser after sign-out
-    await clearAllDrafts().catch(() => {}); // F10: plaintext note drafts must not survive sign-out
+    await clearLocalBlobs().catch(() => {});
+    await wipeDeviceData({
+      keepPins: keepOffline,
+      keepDrafts: keepOffline,
+      clearFirestore: !keepOffline,
+      reloadAfter: false,
+    }).catch(() => {});
   }, []);
 
   const resetPassword = React.useCallback(async (email: string) => {
@@ -312,9 +408,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value: AuthContextValue = {
     user,
     profile,
+    profileFromCache,
     profileError,
     loading,
-    isAdmin: profile?.role === "admin",
+    isAdmin: isAdminFromProfile({ profile, profileFromCache }),
     needsOnboarding,
     login,
     loginWithGoogle,

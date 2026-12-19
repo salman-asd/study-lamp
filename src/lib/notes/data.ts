@@ -11,6 +11,7 @@ import {
   updateDoc,
   deleteDoc,
   getDoc,
+  getDocFromServer,
   collection,
   query,
   orderBy,
@@ -21,6 +22,8 @@ import {
 } from "@/lib/firestore/instrumented";
 import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
+import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
+import { clearOfflineBody, loadOfflineBody, saveOfflineBody } from "./drafts";
 import { getNoteCryptoKey, getNoteKeyId } from "./keyCache";
 import { encryptString, decryptString, encodeBody, decodeBody, buildAAD, NoteCryptoError } from "./crypto";
 import type { NotePageMeta, NotePageBody, NoteTemplate, NoteSearchHit } from "@/types";
@@ -167,7 +170,10 @@ export async function createPage(
   };
   const { id: _id, ...docData } = meta;
   void _id;
-  await setDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), docData);
+  await awaitFirestoreWrite(
+    setDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), docData),
+    "Couldn't sync the new note. Reconnect and try again.",
+  );
   invalidatePages(uid);
   return meta;
 }
@@ -194,7 +200,10 @@ type PageMetaUpdates = Partial<
 
 /** Structural changes only. `updatedAt` means "last edited text" and is not touched here. */
 export async function updatePageMeta(uid: string, pageId: string, updates: PageMetaUpdates): Promise<void> {
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...updates });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...updates, updatedAt: Timestamp.now() }),
+    "Couldn't sync the note changes. Reconnect and try again.",
+  );
   invalidatePages(uid);
 }
 
@@ -211,7 +220,7 @@ export async function updatePageOrders(
     if (update.depth !== undefined) patch.depth = update.depth;
     batch.update(doc(db, "users", uid, PAGES_COLLECTION, update.id), patch);
   }
-  await batch.commit();
+  await awaitFirestoreWrite(batch.commit(), "Couldn't sync the note order. Reconnect and try again.");
   invalidatePages(uid);
 }
 
@@ -248,7 +257,10 @@ export async function updatePageText(
     );
   }
   const updatedAt = Timestamp.now();
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt }),
+    "Couldn't sync the note details. Reconnect and try again.",
+  );
   invalidatePages(uid);
   return { ...patch, updatedAt };
 }
@@ -271,7 +283,10 @@ export async function touchPage(
   }
   if (fields.bodyRef !== undefined) patch.bodyRef = fields.bodyRef;
   const updatedAt = Timestamp.now();
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt }),
+    "Couldn't sync the note changes. Reconnect and try again.",
+  );
   invalidatePages(uid);
   return { excerptCiphertext: patch.excerptCiphertext as string | undefined, updatedAt };
 }
@@ -281,10 +296,14 @@ export async function deletePage(uid: string, pageId: string, hard = false): Pro
     await deletePagesPermanently(uid, [pageId]);
     return;
   }
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
-    status: "trashed",
-    deletedAt: Timestamp.now(),
-  });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
+      status: "trashed",
+      deletedAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    }),
+    "Couldn't sync the note deletion. Reconnect and try again.",
+  );
   invalidatePages(uid);
 }
 
@@ -296,6 +315,9 @@ export async function deletePagesPermanently(uid: string, pageIds: string[]): Pr
   const client = getBlobClient(uid);
   for (const pageId of pageIds) {
     await client.deleteRemote("page", pageId);
+  }
+  for (const pageId of pageIds) {
+    await clearOfflineBody(uid, pageId);
   }
   for (let start = 0; start < pageIds.length; start += 400) {
     const chunk = pageIds.slice(start, start + 400);
@@ -310,10 +332,14 @@ export async function deletePagesPermanently(uid: string, pageIds: string[]): Pr
 }
 
 export async function restorePage(uid: string, pageId: string): Promise<void> {
-  await updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
-    status: "active",
-    deletedAt: null,
-  });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), {
+      status: "active",
+      deletedAt: null,
+      updatedAt: Timestamp.now(),
+    }),
+    "Couldn't sync the note restore. Reconnect and try again.",
+  );
   invalidatePages(uid);
 }
 
@@ -321,46 +347,58 @@ export async function saveBody(
   uid: string,
   pageId: string,
   content: unknown,
-  opts: { expectedRev: number; store: "inline" | "drive" }
+  opts: { expectedRev: number; store: "inline" | "drive"; queueOffline?: boolean }
 ): Promise<SaveResult> {
   const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const { b, comp } = await encodeBody(content);
   const envelope = await encryptString(key, b, buildAAD(uid, pageId, "b"), keyId);
   const storedBytes = utf8Bytes(envelope);
   const bodyRef = doc(db, "users", uid, BODIES_COLLECTION, pageId);
-  const rev = opts.expectedRev + 1;
+  let expectedRev = opts.expectedRev;
 
-  try {
-    if (opts.store === "drive") {
-      const client = getBlobClient(uid);
-      await client.write("page", pageId, { v: envelope, c: comp, s: 1 });
-      const flushed = await client.flush("page", pageId);
-      if (!flushed) throw new Error("Google Drive did not accept the page");
-      await setDoc(bodyRef, {
-        kind: "drive",
-        key: pageId,
-        version: String(rev),
-        bytes: storedBytes,
-        rev,
-      });
-    } else {
-      await setDoc(bodyRef, { kind: "inline", content: envelope, comp, bytes: storedBytes, rev });
-    }
-  } catch (err) {
-    if (isPermissionDenied(err)) {
-      // The rules reject a wrong rev. Tell a real conflict from a genuine denial.
-      const current = await getDoc(bodyRef).catch(() => null);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const rev = expectedRev + 1;
+    try {
+      if (opts.store === "drive") {
+        const client = getBlobClient(uid);
+        await client.write("page", pageId, { v: envelope, c: comp, s: 1 });
+        const flushed = await client.flush("page", pageId);
+        if (!flushed) throw new Error("Google Drive did not accept the page");
+      }
+
+      const body = opts.store === "drive"
+        ? { kind: "drive" as const, key: pageId, version: String(rev), bytes: storedBytes, rev }
+        : { kind: "inline" as const, content: envelope, comp, bytes: storedBytes, rev };
+      const write = setDoc(bodyRef, body);
+      if (opts.queueOffline && typeof navigator !== "undefined" && !navigator.onLine) {
+        await awaitFirestoreWrite(write, "Couldn't sync this note. Reconnect and try again.");
+      } else {
+        await write;
+      }
+      await saveOfflineBody(uid, pageId, content, rev, opts.store)
+        .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
+      return { rev, store: opts.store, storedBytes };
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err;
+      const current = await getDocFromServer(bodyRef).catch(() => null);
       const currentRev = current?.exists() ? ((current.data().rev as number | undefined) ?? 0) : 0;
-      if (currentRev !== opts.expectedRev) throw new NoteConflictError();
+      if (currentRev <= expectedRev) throw err;
+      expectedRev = currentRev;
     }
-    throw err;
   }
-  return { rev, store: opts.store, storedBytes };
+  throw new NoteConflictError();
 }
 
 export async function loadBody(uid: string, pageId: string): Promise<LoadedBody> {
-  const snap = await getDoc(doc(db, "users", uid, BODIES_COLLECTION, pageId));
-  if (!snap.exists()) return { content: null, rev: 0, store: "inline" };
+  const cached = await loadOfflineBody(uid, pageId);
+  let snap;
+  try {
+    snap = await getDoc(doc(db, "users", uid, BODIES_COLLECTION, pageId));
+  } catch (error) {
+    if (cached) return cached;
+    throw error;
+  }
+  if (!snap.exists()) return cached ?? { content: null, rev: 0, store: "inline" };
 
   const body = snap.data() as NotePageBody;
   const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
@@ -372,27 +410,33 @@ export async function loadBody(uid: string, pageId: string): Promise<LoadedBody>
     }
     try {
       const plain = await decryptString(key, body.content, aad, keyId);
-      return { content: await decodeBody({ b: plain, comp: body.comp }), rev: body.rev, store: "inline" };
+      const content = await decodeBody({ b: plain, comp: body.comp });
+      await saveOfflineBody(uid, pageId, content, body.rev, "inline")
+        .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
+      return { content, rev: body.rev, store: "inline" };
     } catch {
       throw new NoteLoadError("decrypt", "This page could not be decrypted.");
     }
   }
 
-  const result = await getBlobClient(uid).readThrough("page", body.key);
-  if (result.source === "none" || result.source === "error" || !result.json) {
-    throw new NoteLoadError("drive", "Couldn't load this page from Google Drive.");
-  }
-  const blob = result.json as { v?: unknown; c?: "gz" | "none" };
-  if (typeof blob.v !== "string") throw new NoteLoadError("drive", "Drive copy is not a valid page.");
   try {
+    const result = await getBlobClient(uid).readThrough("page", body.key);
+    if (result.source === "none" || result.source === "error" || !result.json) {
+      if (cached) return cached;
+      throw new NoteLoadError("drive", "Couldn't load this page from Google Drive.");
+    }
+    const blob = result.json as { v?: unknown; c?: "gz" | "none" };
+    if (typeof blob.v !== "string") throw new NoteLoadError("drive", "Drive copy is not a valid page.");
     const plain = await decryptString(key, blob.v, aad, keyId);
-    return {
-      content: await decodeBody({ b: plain, comp: blob.c ?? "gz" }),
-      rev: body.rev,
-      store: "drive",
-    };
-  } catch {
-    throw new NoteLoadError("decrypt", "This page could not be decrypted.");
+    const content = await decodeBody({ b: plain, comp: blob.c ?? "gz" });
+    await saveOfflineBody(uid, pageId, content, body.rev, "drive")
+      .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
+    return { content, rev: body.rev, store: "drive" };
+  } catch (error) {
+    if (cached && error instanceof NoteLoadError && error.reason === "drive") return cached;
+    if (cached && (error instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine))) return cached;
+    if (error instanceof NoteCryptoError) throw new NoteLoadError("decrypt", "This page could not be decrypted.");
+    throw error;
   }
 }
 

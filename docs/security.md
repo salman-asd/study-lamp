@@ -80,9 +80,22 @@ Every Google write (Calendar, Tasks, Docs, Sheets) goes through preview -> confi
 
 ## 6b. PWA service worker
 
-`public/sw.js` is allowed to cache only static shell assets and `/offline`; it must never cache `/api/*`, `/__/auth/*`, Firebase endpoints, Google APIs, Google/Facebook/YouTube media, Drive streams or thumbnails. Navigation uses network-first and falls back only to `/offline`. API and auth methods are not intercepted. The worker is registered only in production.
+`public/sw.js` loads its single source of truth routing rules from `public/sw-routing.js` (unit-tested in `src/lib/swRouting.test.ts`). Cache names are automatically versioned per build (`sl-<buildId>-static`, `sl-<buildId>-shell`, `sl-<buildId>-rsc`, `sl-wasm-<buildId>`), with two unversioned buckets (`sl-img` capped at 300 entries, and `sl-pin-v1` for user-pinned/recent Study Material files).
 
-PWA sign-in uses popup in normal browser tabs and redirect in a detected standalone window. Firebase auth domains and redirect authorization must be configured for each canonical installation origin.
+| Request class | Pattern | Strategy | Notes |
+|---|---|---|---|
+| `static` | `/_next/static/*`, `/icons/*`, `/fonts/*`, font files | Cache-first | Versioned cache `sl-<v>-static` |
+| `wasm` | `/wasm/*` | Cache-first | Versioned cache `sl-wasm-<v>` |
+| `image` | `/_next/image?...` | Stale-while-revalidate | `sl-img`, capped at 300, status 200 only |
+| `rsc` | `GET` with `RSC: 1` or `?_rsc=` | Network-first (3 s) → cache | `sl-<v>-rsc`, capped at 80 |
+| `navigation` | `mode === "navigate"` | Network-first (4 s) → cache → `/offline` | `sl-<v>-shell`, capped at 60, static-section fallback only (never cross `[id]`) |
+| `null` | `/api/*`, `/__/auth*`, Firebase, Google, non-GET, cross-origin | Untouched | Never cached or intercepted |
+
+Responses that are opaque, non-200, or include `Set-Cookie` are never cached. Signed Drive URLs are never written to IndexedDB or Cache Storage (pinned files are keyed by `https://<origin>/__pin/<docId>/<rev>`).
+
+**Device storage and wipe policy.** On sign-out (unless "Keep offline data after sign-out" is enabled in Settings → General → Offline) or whenever a different account signs in on the same browser, `wipeDeviceData()` clears the outbox (`study-lamp-outbox`), note key cache, local blobs (`study-lamp-blobs`), encrypted note drafts DB (`study-lamp-note-drafts`, including `deviceKeys` and `offlineSecrets`), pinned files (`sl-pin-v1` + `study-lamp-pins`), shell/RSC/image SW caches, cached profile keys, and Firestore IndexedDB persistence. **Shared-device mode** switches Firestore to `memoryLocalCache()` at boot and disables persistent outbox and pins.
+
+PWA sign-in uses popup in normal browser tabs and redirect in a detected standalone window; `getRedirectResult(auth)` surfaces redirect errors consistently. Cached profiles (`sl.profile.<uid>`) omit email and never grant admin access.
 
 ## 6c. Google preview viewer (viewer choice)
 
@@ -128,7 +141,7 @@ AAD binds each value to its owner, page and field: `${uid}|${pageId}|${field}`, 
 
 **What stays plaintext (structure only):** page ids, `parentId`, `order`, `depth`, status (`active`/`archived`/`trashed`), `rev`, `createdAt`/`updatedAt`/`deletedAt`, `isFavorite`, body pointer/`bodyRef`, byte sizes, key ids and the fact that a page exists. Firestore rules are owner-only (admins cannot read Note). Nothing logs titles, text or keys.
 
-**Key handling.** `users/{uid}/noteKeys/main` stores a random 32-byte data key wrapped with an HKDF-SHA256 KEK derived from `NOTES_ENCRYPTION_KEY` (info `notes-kek-v1`, fixed zero salt). `GET /api/notes/key` returns the unwrapped key only to its signed-in owner, with `Cache-Control: no-store`; the browser keeps the imported CryptoKey in memory for the session and `clearNoteKey()` drops it on sign-out. The first request uses Firestore `create()`, so two tabs or two hosts cannot create two different data keys.
+**Key handling.** `users/{uid}/noteKeys/main` stores a random 32-byte data key wrapped with an HKDF-SHA256 KEK derived from `NOTES_ENCRYPTION_KEY` (info `notes-kek-v1`, fixed zero salt). `GET /api/notes/key` returns the unwrapped key only to its signed-in owner, with `Cache-Control: no-store`; the browser keeps the imported CryptoKey in memory and drops it on sign-out. For offline use, the data key is additionally wrapped with a per-device, non-extractable WebCrypto key kept in IndexedDB. The first server request uses Firestore `create()`, so two tabs or two hosts cannot create two different data keys.
 
 **Rotation.** Set the new value in `NOTES_ENCRYPTION_KEY` and the old one in `NOTES_ENCRYPTION_KEY_PREVIOUS` on **both** Vercel and Hostinger (same pair), redeploy/restart, then run:
 
@@ -143,7 +156,7 @@ The script unwraps each `noteKeys/main` with the previous KEK and re-wraps it wi
 
 **D51 large pages in Google Drive.** The body written to the `page` blob is the same encrypted envelope as the inline copy, in the user's own "Study Lamp data" folder. It is **not** plaintext JSON: Google Drive search cannot read it, and losing the master key loses the Drive copy too. The Firestore body document keeps only a pointer (`kind: "drive"`, key, version, bytes, rev). If Drive is disconnected, an existing Drive page opens read-only/local-only until it is reconnected; it never silently falls back to an unencrypted copy.
 
-**Plaintext local drafts.** Unsaved text is kept in IndexedDB database `study-lamp-note-drafts` (Tiptap JSON, device-local, unencrypted) so it can be recovered when the network or key service is down. It is removed after a successful cloud save and the whole database is deleted on sign-out (`clearAllDrafts()` in `AuthProvider`). Drafts older than 30 days are deleted when their page opens. Clearing site data also removes them. They never leave the device.
+**Encrypted offline copies.** Unsaved drafts and cached note bodies are AES-GCM encrypted with the per-device key before being stored in IndexedDB. The device key and wrapped note key are also in that browser's local IndexedDB; this protects stored records from casual inspection but is not a defense against a compromised browser profile or app origin. Firestore's persistent cache stores encrypted note fields and bodies, while bookmark fields are plaintext in the local browser cache. Offline data is per device, is not a backup, and may be removed by clearing site data or browser storage eviction. A device must load notes and bookmarks online before they are available offline.
 
 **Reading mode, appearance and colour sanitization (v11.3–v11.4).** Reading mode, the on-page outline, the reading font scale and the
 word/character counts are view state only: nothing is written to Firestore. The last reading choice for a

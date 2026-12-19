@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ReaderProgressInput } from "@/lib/readerProgress";
 import type { PersonalDocument } from "@/types";
 import { GooglePreviewFrame } from "@/components/documents/GooglePreviewFrame";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import type { ViewerKind } from "@/lib/documentViewer";
 import type { ReaderZoomPref } from "@/lib/generalPrefs";
 
@@ -67,7 +68,23 @@ export function DocumentReaderSwitch({
   onDownload, onPlainText, refreshSourceUrl, onPageJumpHandled, onProgress, onAnnotationsChange, annotationStatus, onExplainPage,
   viewer = "reader", previewUrl, openInGoogleUrl, onUseReader, pdfHeightClass, zoomPref,
 }: DocumentReaderSwitchProps) {
+  const { isOnline } = useConnectivity();
   if (viewer !== "reader" && previewUrl) {
+    if (!isOnline) {
+      return (
+        <div className="flex h-[68vh] min-h-[24rem] flex-col items-center justify-center gap-3 rounded-lg border border-border p-6 text-center">
+          <p className="font-medium">Google preview needs a connection</p>
+          <p className="max-w-sm text-sm text-muted-foreground">
+            Switch to the in-app reader to view a saved offline copy when one is available.
+          </p>
+          {onUseReader && (
+            <Button type="button" size="sm" variant="outline" onClick={onUseReader}>
+              Use in-app reader
+            </Button>
+          )}
+        </div>
+      );
+    }
     return <GooglePreviewFrame url={previewUrl} title={doc.title} openUrl={openInGoogleUrl ?? driveViewUrl} onUseReader={onUseReader ?? (() => undefined)} />;
   }
   if (doc.fileType === "pdf") {

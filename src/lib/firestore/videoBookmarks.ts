@@ -6,9 +6,10 @@
  * Limit 500 per user (BK-D5) enforced client side before the write.
  */
 import {
-  addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where,
+  collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
 } from "@/lib/firestore/instrumented";
 import { db } from "@/lib/firebase";
+import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import { MAX_BOOKMARK_SECONDS } from "@/lib/bookmarkTime";
 import type { VideoBookmark } from "@/types";
 
@@ -56,25 +57,35 @@ export async function addVideoBookmark(
 ): Promise<string> {
   if (typeof existingCount === "number" && existingCount >= MAX_VIDEO_BOOKMARKS) throw new BookmarkLimitError();
   const label = cleanLabel(input.label ?? "");
-  const ref = await addDoc(col(uid), {
-    videoId: input.videoId,
-    playlistId: input.playlistId ?? null,
-    seconds: clampSeconds(input.seconds),
-    label,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const ref = doc(col(uid));
+  await awaitFirestoreWrite(
+    setDoc(ref, {
+      videoId: input.videoId,
+      playlistId: input.playlistId ?? null,
+      seconds: clampSeconds(input.seconds),
+      label,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    "Couldn't sync this bookmark. Reconnect and try again.",
+  );
   return ref.id;
 }
 
 /** Renames a moment (the only editable field; rules enforce it). */
 export async function updateVideoBookmarkLabel(uid: string, bookmarkId: string, label: string): Promise<void> {
-  await updateDoc(doc(db, "users", uid, "videoBookmarks", bookmarkId), {
-    label: cleanLabel(label),
-    updatedAt: serverTimestamp(),
-  });
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, "videoBookmarks", bookmarkId), {
+      label: cleanLabel(label),
+      updatedAt: serverTimestamp(),
+    }),
+    "Couldn't sync this bookmark change. Reconnect and try again.",
+  );
 }
 
 export async function removeVideoBookmark(uid: string, bookmarkId: string): Promise<void> {
-  await deleteDoc(doc(db, "users", uid, "videoBookmarks", bookmarkId));
+  await awaitFirestoreWrite(
+    deleteDoc(doc(db, "users", uid, "videoBookmarks", bookmarkId)),
+    "Couldn't sync the bookmark deletion. Reconnect and try again.",
+  );
 }

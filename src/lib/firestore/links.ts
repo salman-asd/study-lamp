@@ -10,6 +10,7 @@ import {
   collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "@/lib/firestore/instrumented";
 import { db } from "@/lib/firebase";
+import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import {
   cleanTags, findDuplicate, MAX_LINKS, MAX_NOTE_LENGTH, MAX_TITLE_LENGTH, normalizeUrl, validateLinkInput,
   type LinkInput,
@@ -92,11 +93,14 @@ export async function addLink(
   }
 
   const docRef = doc(col(uid));
-  await setDoc(docRef, {
-    ...fields,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  await awaitFirestoreWrite(
+    setDoc(docRef, {
+      ...fields,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    "Couldn't sync this saved link. Reconnect and try again.",
+  );
   return {
     status: "added",
     id: docRef.id,
@@ -133,7 +137,10 @@ function linkUpdateFields(patch: LinkUpdate): Record<string, unknown> {
 /** Updates the editable fields only (never `url` / `urlKey`; rules enforce it). */
 export async function updateLink(uid: string, linkId: string, patch: LinkUpdate): Promise<void> {
   const data = { ...linkUpdateFields(patch), updatedAt: serverTimestamp() };
-  await updateDoc(doc(db, "users", uid, "links", linkId), data);
+  await awaitFirestoreWrite(
+    updateDoc(doc(db, "users", uid, "links", linkId), data),
+    "Couldn't sync this saved-link change. Reconnect and try again.",
+  );
 }
 
 /**
@@ -155,12 +162,15 @@ export async function updateLinksInBatches(
     for (const item of chunk) {
       batch.update(doc(db, "users", uid, "links", item.id), item.data);
     }
-    await batch.commit();
+    await awaitFirestoreWrite(batch.commit(), "Couldn't sync the saved-link changes. Reconnect and try again.");
   }
 }
 
 export async function removeLink(uid: string, linkId: string): Promise<void> {
-  await deleteDoc(doc(db, "users", uid, "links", linkId));
+  await awaitFirestoreWrite(
+    deleteDoc(doc(db, "users", uid, "links", linkId)),
+    "Couldn't sync the saved-link deletion. Reconnect and try again.",
+  );
 }
 
 export interface ImportWriteInput {
@@ -202,8 +212,7 @@ export async function addLinksInBatches(
     const batch = writeBatch(db);
     const chunk = pending.slice(offset, offset + MAX_LINK_WRITES_PER_BATCH);
     for (const item of chunk) batch.set(item.ref, item.data);
-    await batch.commit();
-    // Only committed links are reported, so a failed batch never shows as saved.
+    await awaitFirestoreWrite(batch.commit(), "Couldn't sync the imported links. Reconnect and try again.");
     for (const item of chunk) created.push(item.link);
   }
   return created;

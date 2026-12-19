@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
-import { initializeFirestore, type Firestore } from "firebase/firestore";
+import {
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from "firebase/firestore";
 
 // Only Firebase Authentication + Cloud Firestore are used (Spark/free plan).
 // No Storage, Functions, or other billing-gated services.
@@ -20,9 +26,23 @@ function createApp(): FirebaseApp {
 export const app = createApp();
 export const auth: Auth = getAuth(app);
 
-// initializeFirestore (instead of getFirestore) lets us enable local cache
-// with multi-tab support, which cuts down on redundant reads across tabs —
-// helpful for staying comfortably within the Spark plan's free quota.
+function shouldUseMemoryCache(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem("sl.sharedDevice") === "1";
+  } catch {
+    return false;
+  }
+}
+
+const localCache = shouldUseMemoryCache()
+  ? memoryLocalCache()
+  : persistentLocalCache({
+      cacheSizeBytes: 100 * 1024 * 1024,
+      tabManager: persistentMultipleTabManager(),
+    });
+
 export const db: Firestore = initializeFirestore(app, {
   ignoreUndefinedProperties: true,
+  localCache,
 });

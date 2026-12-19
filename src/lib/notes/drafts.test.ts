@@ -3,11 +3,11 @@ import { describe, it } from "node:test";
 
 import { clearAllDrafts, clearDraft, clearStaleDraft, loadDraft, saveDraft } from "./drafts";
 
-// Node has no IndexedDB, so every helper must degrade safely. The browser path
-// is exercised by the manual checklist; this guards the "no crash, no leak" part.
+// Node has no IndexedDB; draft writes must fail explicitly instead of claiming
+// that an unsaved note was persisted.
 describe("note drafts without IndexedDB", () => {
-  it("treats every operation as a safe no-op", async () => {
-    await assert.doesNotReject(saveDraft("u1", "p1", { type: "doc" }));
+  it("rejects draft writes and safely handles reads and cleanup", async () => {
+    await assert.rejects(saveDraft("u1", "p1", { type: "doc" }), /Encrypted offline note storage is unavailable/);
     assert.equal(await loadDraft("u1", "p1"), null);
     await assert.doesNotReject(clearDraft("u1", "p1"));
     await assert.doesNotReject(clearAllDrafts());

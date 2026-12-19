@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { addLink } from "@/lib/firestore/links";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { toast } from "sonner";
 
 export default function CapturePage() {
@@ -24,6 +25,7 @@ export default function CapturePage() {
 
 function CaptureContent() {
   const { user } = useAuth();
+  const { isOnline } = useConnectivity();
   const search = useSearchParams();
   const sharedUrl = search.get("url") || search.get("text") || "";
   const [url, setUrl] = React.useState(sharedUrl);
@@ -35,9 +37,18 @@ function CaptureContent() {
     if (!user) return;
     setSaving(true);
     try {
-      const result = await addLink(user.uid, { url: url.trim(), title: title.trim(), note: note.trim() }, { source: "extension" });
+      const trimmedUrl = url.trim();
+      let effectiveTitle = title.trim();
+      if (!effectiveTitle) {
+        try {
+          effectiveTitle = new URL(trimmedUrl).hostname;
+        } catch {
+          effectiveTitle = "";
+        }
+      }
+      const result = await addLink(user.uid, { url: trimmedUrl, title: effectiveTitle, note: note.trim() }, { source: "extension" });
       if (result.status === "added") {
-        toast.success("Saved to Links.");
+        toast.success(isOnline ? "Saved to Links." : "Saved on this device — details will sync when you're online.");
       } else if (result.status === "duplicate") {
         toast.info("This link is already saved.");
       } else if (result.status === "invalid") {

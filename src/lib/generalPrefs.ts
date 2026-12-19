@@ -32,6 +32,18 @@ export interface GeneralPrefs {
   /** Proposal ids the user asked not to see again (only "don't suggest again"
    *  proposals, currently video-matched step suggestions). Capped at 20 ids. */
   hiddenSuggestions: string[];
+  /** Offline pinned-files storage cap in MB (100..2048, default 500). */
+  offlineCapMb: number;
+}
+
+export const DEFAULT_OFFLINE_CAP_MB = 500;
+export const MIN_OFFLINE_CAP_MB = 100;
+export const MAX_OFFLINE_CAP_MB = 2048;
+
+export function sanitizeOfflineCapMb(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value);
+  return Math.max(MIN_OFFLINE_CAP_MB, Math.min(MAX_OFFLINE_CAP_MB, rounded));
 }
 
 export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
@@ -48,6 +60,7 @@ export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
   noteFont: "sans",
   noteWidth: "normal",
   hiddenSuggestions: [],
+  offlineCapMb: DEFAULT_OFFLINE_CAP_MB,
 };
 
 export const MAX_HIDDEN_SUGGESTIONS = 20;
@@ -87,10 +100,12 @@ const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   noteFont: NOTE_FONT_KEYS,
   noteWidth: NOTE_WIDTH_KEYS,
   hiddenSuggestions: [],
+  offlineCapMb: [],
 };
 
 export function isValidGeneralPref<K extends keyof GeneralPrefs>(key: K, value: unknown): value is GeneralPrefs[K] {
   if (key === "hiddenSuggestions") return Array.isArray(value);
+  if (key === "offlineCapMb") return typeof value === "number" && Number.isFinite(value);
   return ALLOWED[key].includes(value);
 }
 
@@ -117,6 +132,11 @@ export function sanitizePartialPrefs(input: unknown): Partial<GeneralPrefs> {
     if (key === "hiddenSuggestions") {
       const normalized = sanitizeHiddenSuggestions(source[key]);
       if (normalized) result[key] = normalized;
+      continue;
+    }
+    if (key === "offlineCapMb") {
+      const normalized = sanitizeOfflineCapMb(source[key]);
+      if (normalized !== undefined) result[key] = normalized;
       continue;
     }
     if (isValidGeneralPref(key, source[key])) result[key] = source[key];

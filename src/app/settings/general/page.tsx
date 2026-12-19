@@ -12,6 +12,7 @@ import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { useTour } from "@/components/tour/TourProvider";
 import { useShortcuts } from "@/components/shortcuts/ShortcutsProvider";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
+import { OfflineCenterCard } from "@/components/settings/OfflineCenterCard";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -293,7 +294,7 @@ function GeneralSettingsContent() {
         <p className="text-xs text-muted-foreground">PowerPoint files always open in the Drive preview.</p>
       </Section>
 
-      <Section title="App" description="Install Study Lamp for a full-screen app experience. Offline mode keeps the shell and previously visited pages available; live content still needs a connection.">
+      <Section title="App" description="Install Study Lamp for a full-screen app experience. Pages you opened recently and your saved data stay available offline; AI, Drive, and video playback need a connection.">
         {pwa.isStandalone ? (
           <Row label="Installation status" hint="This app is running from its installed window.">
             <Badge variant="secondary">Installed</Badge>
@@ -302,12 +303,26 @@ function GeneralSettingsContent() {
           <Row label="Install Study Lamp" hint="Available in supported Chromium browsers.">
             <Button type="button" size="sm" onClick={() => void pwa.promptInstall()}>Install app</Button>
           </Row>
+        ) : pwa.platform === "ios" ? (
+          <Row label="Install Study Lamp" hint="On iPhone or iPad: tap Share, then Add to Home Screen.">
+            <Badge variant="outline">Add to Home Screen</Badge>
+          </Row>
+        ) : pwa.platform === "macos-safari" ? (
+          <Row label="Install Study Lamp" hint="In Safari on Mac: open File, then Add to Dock.">
+            <Badge variant="outline">Add to Dock</Badge>
+          </Row>
+        ) : pwa.platform === "firefox" ? (
+          <Row label="Install Study Lamp" hint="Works offline in the browser. Install is not available here.">
+            <Badge variant="outline">Browser tab</Badge>
+          </Row>
         ) : (
-          <Row label="Install Study Lamp" hint="On iPhone or iPad: open Share, then Add to Home Screen.">
+          <Row label="Install Study Lamp" hint="Use your browser's install option if available.">
             <Badge variant="outline">Use browser menu</Badge>
           </Row>
         )}
       </Section>
+
+      <OfflineCenterCard />
 
       <Section title="Help" description="Guided tours and hints.">
         <div className="flex flex-wrap gap-2">

@@ -4,8 +4,15 @@ import { adminDb } from "@/lib/server/firebase-admin";
 import { logServerError } from "@/lib/server/logError";
 import { withAuthedRoute } from "@/lib/server/routeHelpers";
 import { validateQuizAttemptInput } from "@/lib/quizAttempt";
+import { extractIdempotencyKey, getIdempotentResponse, storeIdempotentResponse } from "@/lib/server/idempotency";
 
 export const POST = withAuthedRoute(async ({ uid, req }) => {
+  const idemKey = extractIdempotencyKey(req);
+  const cached = getIdempotentResponse(`quiz:${uid}`, idemKey);
+  if (cached !== undefined) {
+    return NextResponse.json(cached, { status: 200 });
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -23,7 +30,9 @@ export const POST = withAuthedRoute(async ({ uid, req }) => {
       completedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
-    return NextResponse.json({ id: ref.id }, { status: 201 });
+    const payload = { id: ref.id };
+    storeIdempotentResponse(`quiz:${uid}`, idemKey, payload);
+    return NextResponse.json(payload, { status: 201 });
   } catch (error) {
     logServerError("Failed to save quiz attempt", error);
     return NextResponse.json({ error: "Failed to save quiz attempt." }, { status: 500 });

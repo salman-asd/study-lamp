@@ -79,10 +79,20 @@ const pdfiumVersion = (() => {
   }
 })();
 
+const buildId = (() => {
+  const raw =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.NEXT_PUBLIC_BUILD_ID ||
+    String(Date.now());
+  return raw.slice(0, 12).replace(/[^a-zA-Z0-9._-]/g, "");
+})();
+
 const nextConfig = {
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_PDFIUM_WASM_VERSION: pdfiumVersion,
+    NEXT_PUBLIC_BUILD_ID: buildId,
   },
   images: {
     // Keep this allowlist narrow to the specific thumbnail hosts the app actually uses.
@@ -112,7 +122,14 @@ const nextConfig = {
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; connect-src 'self'" },
+        ],
+      },
+      {
+        source: "/sw-routing.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
         ],
       },
       {

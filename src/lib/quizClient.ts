@@ -3,6 +3,7 @@ import type { AiLanguage } from "@/lib/ai/types";
 import { toast } from "sonner";
 import { apiErrorFromResponse, readApiResponseBody } from "@/lib/apiError";
 import { buildQuizAttemptBody, type QuizAttemptPayload } from "@/lib/quizAttempt";
+import { enqueueOutbox, makeIdempotencyKey } from "@/lib/offline/outbox";
 
 export interface GenerateQuizInput {
   language?: AiLanguage;
@@ -40,9 +41,25 @@ export async function generateVideoQuizForCurrentVideo(
  * shows one toast and resolves to false.
  */
 export async function submitQuizAttempt(
-  user: { getIdToken: () => Promise<string> },
+  user: { uid?: string; getIdToken: () => Promise<string> },
   payload: QuizAttemptPayload,
 ): Promise<boolean> {
+  const body = buildQuizAttemptBody(payload);
+  const idempotencyKey = makeIdempotencyKey();
+
+  if (typeof navigator !== "undefined" && !navigator.onLine && user.uid) {
+    await enqueueOutbox({
+      uid: user.uid,
+      method: "POST",
+      path: "/api/quiz-attempts",
+      body,
+      idempotencyKey,
+      label: "Save quiz attempt",
+    });
+    toast.info("Quiz result saved on this device and will sync when online.");
+    return true;
+  }
+
   try {
     const idToken = await user.getIdToken();
     const response = await fetch("/api/quiz-attempts", {
@@ -50,8 +67,9 @@ export async function submitQuizAttempt(
       headers: {
         Authorization: `Bearer ${idToken}`,
         "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
       },
-      body: JSON.stringify(buildQuizAttemptBody(payload)),
+      body: JSON.stringify(body),
     });
     if (!response.ok) {
       toast.error("Couldn't save your quiz result");
@@ -59,6 +77,18 @@ export async function submitQuizAttempt(
     }
     return true;
   } catch {
+    if (user.uid) {
+      await enqueueOutbox({
+        uid: user.uid,
+        method: "POST",
+        path: "/api/quiz-attempts",
+        body,
+        idempotencyKey,
+        label: "Save quiz attempt",
+      });
+      toast.info("Quiz result saved on this device and will sync when online.");
+      return true;
+    }
     toast.error("Couldn't save your quiz result");
     return false;
   }

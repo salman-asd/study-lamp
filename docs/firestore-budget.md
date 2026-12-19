@@ -92,3 +92,9 @@ The numbers below come from the code paths; no live browser session has been mea
 | Save, edit, link to a step, move folder, tag or delete a link | 0 | 1 write or 1 delete per link | One `links` document per action; bulk move/tag writes each selected link once in `writeBatch` chunks of ≤ 400 (no re-read of the list). Undo delete re-adds one link (plus one update only when it had a step link). |
 | Import browser bookmarks | 0 extra reads | 1 write per imported link, batched at ≤ 400 per `writeBatch` | Preview counts and invalid/duplicate filtering happen in the browser; hard cap 500 saved links. |
 | Open a roadmap step drawer (Resources) | 1 `links` query (≤ 500 small docs) | 0 | Adding a new link writes 1 link document; attaching an existing link updates that one link document. |
+
+## Offline-first & PWA (v14)
+
+- **No new Firestore collections** and **no per-event writes**. Pinned Study Material files, the offline outbox, failed writes, and warm-up metadata are stored locally on the device (Cache Storage + IndexedDB + `localStorage`).
+- **Route warm-up** (`src/lib/offline/warmRoutes.ts`) runs at most once per 24 h when idle, online, and not on Data Saver/metered connections. It reuses existing page queries when routes are fetched rather than introducing new background Firestore queries (measure actual counts with `window.__fsUsage()` after deploy).
+- **`generalPrefs.offlineCapMb`** adds one small integer field (100–2048 MB, default 500 MB) to `users/{uid}.generalPrefs`, keeping the document well under the size cap.

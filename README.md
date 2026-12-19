@@ -98,6 +98,22 @@ watch-and-take-notes workflow.
 - Onboarding (interest selection) is optional, not a forced gate — new
   users land directly on the dashboard, with a dismissible
   `InterestsBanner` prompting setup, and a driver.js-powered welcome tour
+
+**What works offline (PWA v14)**
+
+| Module / page | Offline | Notes |
+|---|---|---|
+| Login | View | Cold start offline restores saved Firebase session; brand-new sign-in needs a connection. |
+| Dashboard, My Learning, Playlists, Library, Saved, Goals | Full | Served from Firestore persistent cache + read-through helper. |
+| Video page | Full except playback | Notes, bookmarks, progress, and saved transcript/summary work offline; player shows a placeholder. |
+| Notes | Full | Encrypted offline bodies and drafts (`study-lamp-note-drafts`), revision conflict check. |
+| Study Materials list | Full | Metadata from Firestore cache. |
+| Study Materials viewer (PDF/Word/Excel) | Pin | Per-file "Available offline" toggle (`sl-pin-v1`) + auto-keep last 5 opened; Google preview requires a connection. |
+| Quizzes | Full for taking | Taking cached quizzes queues attempts in the offline outbox; generating new quizzes needs a connection. |
+| Roadmap | View + edit steps | AI generate/clarify/suggest need a connection. |
+| Settings → General / Offline | Full | Preferences queue offline; manage storage cap, pins, warm-up, shared-device mode, and clear data. |
+| Capture (share target) | Full (queued) | Saves shared link locally and syncs when online. |
+| AI actions, Google sync, Drive import/backup | No | Disabled with an explanation while offline. |
   for first-time visits.
 
 ---

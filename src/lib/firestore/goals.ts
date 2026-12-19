@@ -1,4 +1,5 @@
-import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc } from "@/lib/firestore/instrumented";
+import { addDoc, collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, updateDoc } from "@/lib/firestore/instrumented";
+import { readDocs } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import type { Goal, GoalChecklistItem, PriorityLevel } from "@/types";
 import { sanitizeGoalChecklist } from "@/lib/goalUtils";
@@ -12,7 +13,7 @@ export function newGoalId(uid: string): string {
 
 export async function listGoals(uid: string): Promise<Goal[]> {
   const q = query(goalsCol(uid), orderBy("createdAt", "desc"), limit(500)); // safety cap; goals stay far below this
-  const snap = await getDocs(q);
+  const { data: snap } = await readDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Goal);
 }
 

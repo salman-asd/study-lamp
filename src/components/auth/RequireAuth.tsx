@@ -16,14 +16,19 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   if (loading || !user || !profile) {
     if (!loading && user && !profile) {
       const permissionDenied = profileError === "permission-denied";
+      const offlineFirstTime = profileError === "offline-no-profile";
       return (
         <div className="flex min-h-screen items-center justify-center p-8 text-center">
           <div className="max-w-lg">
-            <h1 className="font-display text-xl font-semibold">Account setup could not finish</h1>
+            <h1 className="font-display text-xl font-semibold">
+              {offlineFirstTime ? "Connect once to finish setup" : "Account setup could not finish"}
+            </h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              {permissionDenied
-                ? "Firestore denied profile creation. Check that this admin email is in both NEXT_PUBLIC_SEED_ADMIN_EMAILS and firestore.rules, then deploy the updated rules."
-                : "Your account is signed in, but its Firestore profile could not be loaded or created. Check your connection and try again."}
+              {offlineFirstTime
+                ? "This device does not have a saved copy of your profile yet. Reconnect to the internet for your first sign-in on this device."
+                : permissionDenied
+                  ? "Firestore denied profile creation. Check that this admin email is in both NEXT_PUBLIC_SEED_ADMIN_EMAILS and firestore.rules, then deploy the updated rules."
+                  : "Your account is signed in, but its Firestore profile could not be loaded or created. Check your connection and try again."}
             </p>
             <button
               type="button"
@@ -64,20 +69,32 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, profileFromCache, loading } = useAuth();
   const router = useRouter();
 
   React.useEffect(() => {
     if (!loading && !user) router.replace("/login");
-    if (!loading && user && (!profile || profile.status === "disabled" || profile.role !== "admin")) {
+    if (!loading && user && !profileFromCache && (!profile || profile.status === "disabled" || profile.role !== "admin")) {
       router.replace("/dashboard");
     }
-  }, [loading, user, profile, router]);
+  }, [loading, user, profile, profileFromCache, router]);
 
   if (loading || !user || !profile) {
     return (
       <div className="flex min-h-screen items-center justify-center p-8">
         <Skeleton className="h-8 w-64" />
+      </div>
+    );
+  }
+
+  // Security invariant (O3): cached profiles may never unlock admin pages.
+  if (profileFromCache) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-8 text-center">
+        <div className="max-w-md space-y-2">
+          <h1 className="font-display text-lg font-semibold">Reconnect to verify admin access</h1>
+          <p className="text-sm text-muted-foreground">Admin pages require a live connection to verify permissions.</p>
+        </div>
       </div>
     );
   }

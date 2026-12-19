@@ -3,6 +3,7 @@ import { createBlobClient, createIndexedDbBlobStore, type BlobClient, type Remot
 
 let client: BlobClient | null = null;
 let clientUid: string | null = null;
+let listenersAttached = false;
 
 async function request(method: "GET" | "PUT" | "DELETE", kind: string, key: string, body?: string): Promise<RemoteResponse> {
   const token = await auth.currentUser?.getIdToken();
@@ -22,12 +23,22 @@ export function getBlobClient(uid: string): BlobClient {
   if (!client || clientUid !== uid) {
     client = createBlobClient({ uid, local: createIndexedDbBlobStore(), request });
     clientUid = uid;
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && !listenersAttached) {
+      listenersAttached = true;
       window.addEventListener("pagehide", () => { void client?.flushAll(); });
-      window.document.addEventListener("visibilitychange", () => { if (window.document.visibilityState === "hidden") void client?.flushAll(); });
+      window.addEventListener("online", () => { void client?.flushAll(); });
+      window.document.addEventListener("visibilitychange", () => {
+        if (window.document.visibilityState === "hidden" || window.document.visibilityState === "visible") {
+          void client?.flushAll();
+        }
+      });
     }
   }
   return client;
+}
+
+export async function flushLocalBlobs(): Promise<void> {
+  if (client) await client.flushAll();
 }
 
 /** Call on sign-out: drops every local blob copy. */

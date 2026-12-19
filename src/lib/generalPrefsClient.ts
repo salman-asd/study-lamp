@@ -1,4 +1,5 @@
 import { sanitizeGeneralPrefs, type GeneralPrefs } from "@/lib/generalPrefs";
+import { enqueueOutbox, makeIdempotencyKey } from "@/lib/offline/outbox";
 
 async function request(idToken: string, init?: RequestInit): Promise<GeneralPrefs> {
   const res = await fetch("/api/preferences/general", {
@@ -14,15 +15,37 @@ export function getGeneralPrefsRemote(idToken: string) {
   return request(idToken);
 }
 
-export function updateGeneralPrefsRemote(idToken: string, partial: Partial<GeneralPrefs>) {
-  return request(idToken, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(partial),
-  });
+export async function updateGeneralPrefsRemote(
+  idToken: string,
+  partial: Partial<GeneralPrefs>,
+  uid?: string,
+): Promise<GeneralPrefs> {
+  const key = makeIdempotencyKey();
+  try {
+    return await request(idToken, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify(partial),
+    });
+  } catch (error: unknown) {
+    if (uid && typeof window !== "undefined" && (!navigator.onLine || error instanceof TypeError)) {
+      await enqueueOutbox({
+        uid,
+        method: "PUT",
+        path: "/api/preferences/general",
+        body: partial,
+        idempotencyKey: key,
+        label: "Update preferences",
+      });
+      const cached = readCachedGeneralPrefs(uid);
+      return sanitizeGeneralPrefs({ ...(cached ?? {}), ...partial });
+    }
+    throw error;
+  }
 }
 
 const cacheKey = (uid: string) => `sl.generalPrefs.${uid}`;
+const OFFLINE_CAP_KEY = "sl.offlineCapMb";
 
 /** localStorage copy so the first paint already has the right layout. Always safe to call. */
 export function readCachedGeneralPrefs(uid: string): GeneralPrefs | null {
@@ -37,7 +60,19 @@ export function readCachedGeneralPrefs(uid: string): GeneralPrefs | null {
 export function writeCachedGeneralPrefs(uid: string, prefs: GeneralPrefs): void {
   try {
     window.localStorage.setItem(cacheKey(uid), JSON.stringify(prefs));
+    window.localStorage.setItem(OFFLINE_CAP_KEY, String(prefs.offlineCapMb));
   } catch {
     // Private mode or full storage: the server copy is still correct.
   }
+}
+
+export function readCachedOfflineCapMb(): number {
+  if (typeof window === "undefined") return 500;
+  try {
+    const raw = Number(window.localStorage.getItem(OFFLINE_CAP_KEY));
+    if (Number.isFinite(raw) && raw >= 100 && raw <= 2048) return Math.round(raw);
+  } catch {
+    // Ignore.
+  }
+  return 500;
 }

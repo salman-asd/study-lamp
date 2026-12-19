@@ -87,7 +87,7 @@ export function createSaveController<T>(
     stop(draftTimer);
     draftTimer = deps.setTimer(() => {
       draftTimer = undefined;
-      void deps.saveDraft(latest);
+      void deps.saveDraft(latest).catch(() => deps.onStatus("error"));
     }, draftGap);
     if (conflict || localOnly) return;
     if (!dirty()) {

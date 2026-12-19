@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { SyncStatusChip } from "@/components/pwa/SyncStatusChip";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -200,6 +201,7 @@ export function Header({ onMenuClick, onSearch }: { onMenuClick?: () => void; on
             <TooltipContent>Import playlist</TooltipContent>
           </Tooltip>
         </TooltipProvider>
+        <SyncStatusChip />
         <ThemeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

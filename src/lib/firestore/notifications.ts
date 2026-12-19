@@ -1,6 +1,7 @@
 import {
   addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where, writeBatch,
 } from "@/lib/firestore/instrumented";
+import { readDocs } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import type { AppNotification, NotificationType } from "@/types";
 
@@ -25,7 +26,7 @@ const notificationsCol = (uid: string) => collection(db, "users", uid, "notifica
  */
 export async function listNotifications(uid: string, max = 25): Promise<AppNotification[]> {
   const q = query(notificationsCol(uid), orderBy("createdAt", "desc"), limit(max));
-  const snap = await getDocs(q);
+  const { data: snap } = await readDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AppNotification);
 }
 
@@ -38,7 +39,7 @@ export async function listNotifications(uid: string, max = 25): Promise<AppNotif
 export async function countUnreadNotifications(uid: string): Promise<number> {
   try {
     const q = query(notificationsCol(uid), where("read", "==", false));
-    const snap = await getDocs(q);
+    const { data: snap } = await readDocs(q);
     return snap.size;
   } catch {
     return 0;

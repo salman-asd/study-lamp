@@ -94,15 +94,16 @@ Vercel caps this by plan, and the cap can change. Check the current limits in th
 
 ## PWA releases
 
-The app uses a hand-written `public/sw.js` and does not cache API or Firebase traffic. Each release keeps a release-safe cache version:
+The app uses a hand-written `public/sw.js` (with shared routing rules in `public/sw-routing.js`) and does not cache API or Firebase traffic. Cache versioning is automatic via `NEXT_PUBLIC_BUILD_ID` (`VERCEL_GIT_COMMIT_SHA` or build timestamp in `next.config.js`), registered as `/sw.js?v=<NEXT_PUBLIC_BUILD_ID>`. Pinned offline files live in the unversioned `sl-pin-v1` cache and survive app updates.
 
-1. Update `VERSION` in `public/sw.js` (for example `sl-2`) and redeploy all static assets.
-2. Confirm `/sw.js` is served with `no-cache, no-store, must-revalidate`.
-3. Confirm PNG icons exist under `public/icons/`; never ship transparency in `apple-touch-icon.png`.
-4. Keep Vercel and Hostinger on the same Firebase auth configuration. The app is installed separately for each origin.
-5. Test network-first navigations and the `/offline` fallback before announcing the release.
+1. Confirm `/sw.js` and `/sw-routing.js` are served with `no-cache, no-store, must-revalidate`.
+2. Confirm PNG icons exist under `public/icons/`; `icon-maskable-512.png` keeps safe-zone padding and `apple-touch-icon.png` has no transparent pixels.
+3. Keep Vercel and Hostinger on the same Firebase auth configuration. Install from one canonical origin (the app is installed separately per origin).
+4. **Production-build test routine** (the service worker only registers in production): run `npm run build && npm start`, open DevTools → Application → Manifest & Service Workers, visit main routes, switch Network to Offline, reload visited routes (must render) and an unvisited route (must render `/offline`).
 
-When a new worker waits, the app shows a reload action instead of restarting silently. Do not raise `skipWaiting` while a user is editing or submitting work.
+Firestore also uses a persistent, multi-tab IndexedDB cache on web clients (disabled when **Shared-device mode** is enabled in Settings → General → Offline). Previously loaded notes and saved items are available on that device while offline, and queued writes sync when reconnected. Note drafts and note bodies are encrypted in the app's local IndexedDB vault.
+
+When a new worker waits, open tabs receive a `BroadcastChannel("sl-sw")` update notice and show a reload action instead of restarting silently. Do not trigger `SKIP_WAITING` automatically on first install or while a user is editing.
 
 ## Content-Security-Policy
 

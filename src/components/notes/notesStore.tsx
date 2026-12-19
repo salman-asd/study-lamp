@@ -558,7 +558,7 @@ export function NotesProvider({
           const body = await loadBody(userId, original.id);
           if (body.content !== null) {
             const store = body.store ?? (original.bodyRef?.kind === "drive" ? "drive" : "inline");
-            const saved = await saveBody(userId, page.id, body.content, { expectedRev: 0, store });
+            const saved = await saveBody(userId, page.id, body.content, { expectedRev: 0, store, queueOffline: true });
             dispatch({
               type: "patch",
               id: page.id,
@@ -744,7 +744,7 @@ export function NotesProvider({
         const page = await createPage(userId, parentId, orderBetween(last, null), depth, title);
         dispatch({ type: "add", page });
         putMeta(page.id, { cipher: cipherKeyOf(page), title, tags: [], excerpt: "" });
-        const saved = await saveBody(userId, page.id, content, { expectedRev: 0, store: "inline" });
+        const saved = await saveBody(userId, page.id, content, { expectedRev: 0, store: "inline", queueOffline: true });
         dispatch({
           type: "patch",
           id: page.id,

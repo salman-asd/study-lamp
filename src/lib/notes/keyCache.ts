@@ -3,6 +3,7 @@
  * The raw key is imported once; every decrypt/encrypt afterwards reuses the CryptoKey.
  */
 import { auth } from "@/lib/firebase";
+import { cacheOfflineSecret, loadOfflineSecret } from "./drafts";
 import { importDataKey } from "./crypto";
 
 interface KeyMaterial {
@@ -14,6 +15,28 @@ let materialPromise: Promise<KeyMaterial> | null = null;
 let cachedMaterial: KeyMaterial | null = null;
 let cachedUid: string | null = null;
 let cryptoKey: CryptoKey | null = null;
+
+async function loadCachedMaterial(uid: string): Promise<KeyMaterial | null> {
+  const cached = await loadOfflineSecret(uid);
+  if (!cached) return null;
+  try {
+    const value: unknown = JSON.parse(cached);
+    if (
+      value &&
+      typeof value === "object" &&
+      "keyId" in value &&
+      typeof value.keyId === "string" &&
+      "base64" in value &&
+      typeof value.base64 === "string"
+    ) {
+      return { keyId: value.keyId, base64: value.base64 };
+    }
+    throw new Error("Invalid locally protected note key");
+  } catch (error) {
+    console.error("Could not parse the locally protected note key", error);
+    return null;
+  }
+}
 
 async function fetchMaterial(uid: string): Promise<KeyMaterial> {
   const token = await auth.currentUser?.getIdToken();
@@ -33,7 +56,27 @@ async function getMaterial(uid: string): Promise<KeyMaterial> {
   if (!materialPromise || cachedUid !== uid) {
     cachedUid = uid;
     cryptoKey = null;
-    materialPromise = fetchMaterial(uid)
+    materialPromise = (async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const cached = await loadCachedMaterial(uid);
+        if (cached) return cached;
+      }
+      try {
+        const material = await fetchMaterial(uid);
+        try {
+          await cacheOfflineSecret(uid, JSON.stringify(material));
+        } catch (error) {
+          console.error("Could not protect the note key for offline use", error);
+        }
+        return material;
+      } catch (error) {
+        if ((typeof navigator !== "undefined" && !navigator.onLine) || error instanceof TypeError) {
+          const cached = await loadCachedMaterial(uid);
+          if (cached) return cached;
+        }
+        throw error;
+      }
+    })()
       .then((material) => {
         cachedMaterial = material;
         return material;

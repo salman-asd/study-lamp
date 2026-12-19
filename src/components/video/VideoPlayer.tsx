@@ -9,6 +9,8 @@ import { getSignedDriveUrls } from "@/lib/driveClient";
 import { registerPlayer } from "@/lib/playerControl";
 import { clampSeek, clampVolume, formatSeekFlash, formatSpeedFlash, seekToFraction, stepSpeed } from "@/lib/shortcuts";
 import { formatTimestamp } from "@/lib/bookmarkTime";
+import { useConnectivity } from "@/hooks/useConnectivity";
+import { WifiOff } from "lucide-react";
 
 /** A phone or small tablet held sideways: never make the video taller than the screen. */
 const LANDSCAPE_FIT = "max-lg:landscape:max-h-[calc(100dvh-4rem)]";
@@ -64,6 +66,20 @@ interface Props {
  * relying on a public embeddable URL the way every other platform does.
  */
 export function VideoPlayer({ youtubeVideoId, videoUrl, platform, driveFileId, driveConnectionId, startSeconds = 0, autoPlay = false, className, onProgress, onPause, onEnded }: Props) {
+  const { isOnline } = useConnectivity();
+  if (!isOnline) {
+    return (
+      <div
+        className={`flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-border bg-muted/40 p-6 text-center ${LANDSCAPE_FIT} ${className ?? ""}`}
+      >
+        <WifiOff className="h-8 w-8 text-muted-foreground" aria-hidden />
+        <p className="font-medium">Video needs a connection</p>
+        <p className="max-w-sm text-xs text-muted-foreground">
+          You can still view and edit notes, bookmarks, progress, and any saved transcript or summary offline.
+        </p>
+      </div>
+    );
+  }
   if (platform === "google_drive" && driveFileId && driveConnectionId) {
     return (
       <DriveVideoPlayer

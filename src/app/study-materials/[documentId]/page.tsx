@@ -9,7 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AiLanguagePicker } from "@/components/ai/AiLanguagePicker";
 import { DocumentReaderSwitch } from "@/components/documents/DocumentReaderSwitch";
+import { PinOfflineButton } from "@/components/documents/PinOfflineButton";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { GoogleAppendMenu } from "@/components/documents/GoogleAppendMenu";
+import { getPinnedBlobUrl, pinDocumentFromUrl, resolveSourceDecision } from "@/lib/offline/pins";
+import { readCachedOfflineCapMb } from "@/lib/generalPrefsClient";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { DocumentStudyDrawer, DocumentStudyMobileSheet, DocumentStudyPanel } from "@/components/documents/DocumentStudyPanel";
 import { ReaderToolbar } from "@/components/documents/ReaderToolbar";
 import { ViewerMenu } from "@/components/documents/ViewerMenu";
@@ -58,6 +63,8 @@ function StudyMaterialDetailContent() {
   const [requestedPage, setRequestedPage] = React.useState<number | null>(null);
   const [signedStreamUrl, setSignedStreamUrl] = React.useState<string | null>(null);
   const [streamError, setStreamError] = React.useState<string | null>(null);
+  const [pinUpdateAvailable, setPinUpdateAvailable] = React.useState(false);
+  const { isOnline } = useConnectivity();
   const { prefs, setPref } = useGeneralPrefs();
   const viewportWidth = useViewportWidth();
   const [focus, setFocus] = React.useState(false);
@@ -124,11 +131,46 @@ function StudyMaterialDetailContent() {
 
   React.useEffect(() => {
     let active = true;
+    let objectUrl: string | null = null;
     setSignedStreamUrl(null);
     setStreamError(null);
+    setPinUpdateAvailable(false);
     // A Google preview needs no signed Study Lamp link, so none is requested for it.
-    if (!user || !doc || doc.fileType === "pptx" || embeddedUrl) return () => { active = false; };
+    if (!user || !doc || doc.fileType === "pptx" || embeddedUrl) {
+      return () => { active = false; };
+    }
+    const currentRev = String(doc.modifiedTime || doc.driveFileId || "v1");
     void (async () => {
+      const pinned = await getPinnedBlobUrl(doc.id);
+      const decision = resolveSourceDecision({
+        pin: pinned?.pin ?? null,
+        online: isOnline,
+        currentRev,
+      });
+
+      if (decision.source === "pin" && pinned) {
+        if (active) {
+          objectUrl = pinned.url;
+          setSignedStreamUrl(pinned.url);
+        } else {
+          URL.revokeObjectURL(pinned.url);
+        }
+        return;
+      }
+
+      if (pinned) {
+        URL.revokeObjectURL(pinned.url);
+      }
+
+      if (!isOnline) {
+        if (active) setStreamError("This document is not saved offline on this device. Connect to view it.");
+        return;
+      }
+
+      if (decision.updateAvailable && active) {
+        setPinUpdateAvailable(true);
+      }
+
       try {
         const idToken = await user.getIdToken();
         const [url] = await getSignedDriveUrls(idToken, user.uid, [{
@@ -137,12 +179,29 @@ function StudyMaterialDetailContent() {
           purpose: doc.googleNative ? "export" : "stream",
         }]);
         if (active) setSignedStreamUrl(url);
+
+        // Best-effort auto-keep of the last 5 opened documents (O6 / OD7).
+        if (!pinned) {
+          void pinDocumentFromUrl({
+            uid: user.uid,
+            docId: doc.id,
+            title: doc.title,
+            fileType: doc.fileType,
+            rev: currentRev,
+            source: "recent",
+            fetchUrl: async () => url,
+            capBytes: readCachedOfflineCapMb() * 1024 * 1024,
+          }).catch(() => {});
+        }
       } catch (error) {
         if (active) setStreamError(error instanceof Error ? error.message : "Couldn't prepare the document preview.");
       }
     })();
-    return () => { active = false; };
-  }, [user, doc, embeddedUrl]);
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [user, doc, embeddedUrl, isOnline]);
 
   async function refreshSignedStreamUrl(): Promise<string> {
     if (!user || !doc) throw new Error("Sign in again to reconnect to Google Drive.");
@@ -222,14 +281,31 @@ function StudyMaterialDetailContent() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <AiLanguagePicker value={study.language} onChange={study.setLanguage} disabled={!study.languageReady || study.generatingSummary || study.generatingQuiz || study.explainingPage} />
-            <Button variant="outline" size="sm" onClick={handleDownload}>
-              <Download className="mr-1.5 h-4 w-4" />Download
-            </Button>
+            {user && doc.fileType !== "pptx" && (
+              <PinOfflineButton
+                uid={user.uid}
+                docId={doc.id}
+                title={doc.title}
+                fileType={doc.fileType}
+                rev={String(doc.modifiedTime || doc.driveFileId || "v1")}
+                fetchSignedUrl={refreshSignedStreamUrl}
+              />
+            )}
+            <OfflineGuard reason="Downloads need Google Drive">
+              <Button variant="outline" size="sm" onClick={handleDownload}>
+                <Download className="mr-1.5 h-4 w-4" />Download
+              </Button>
+            </OfflineGuard>
             <GoogleAppendMenu doc={doc} />
             {googleUrl && <Button asChild variant="outline" size="sm"><a href={googleUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" />Open in Google</a></Button>}
             <Button asChild variant="outline" size="sm"><a href={driveViewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" />Open in Drive</a></Button>
           </div>
         </div>
+        {pinUpdateAvailable && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <span>A newer version exists in Google Drive. Toggle &ldquo;Available offline&rdquo; to update the saved copy.</span>
+          </div>
+        )}
 
         <ReaderToolbar dock={dock} onDockChange={changeDock} focus={focus} onFocusChange={setFocus}>
           <ViewerMenu

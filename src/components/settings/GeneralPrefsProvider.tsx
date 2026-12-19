@@ -86,7 +86,11 @@ export function GeneralPrefsProvider({ children }: { children: React.ReactNode }
     writeCachedGeneralPrefs(currentUser.uid, optimistic);
     setSaveState("saving");
     try {
-      const saved = await updateGeneralPrefsRemote(await currentUser.getIdToken(), changedPartial);
+      const saved = await updateGeneralPrefsRemote(
+        await currentUser.getIdToken(),
+        changedPartial,
+        currentUser.uid,
+      );
       setPrefsState(saved);
       writeCachedGeneralPrefs(currentUser.uid, saved);
       setSaveState("saved");
