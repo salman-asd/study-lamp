@@ -56,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ScrollbarHover />
         <PwaManager />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <TooltipProvider delayDuration={200}>
+          <TooltipProvider delayDuration={250} skipDelayDuration={120}>
             <ConfirmProvider>
               <AuthProvider>
                 <AiLanguageProvider>

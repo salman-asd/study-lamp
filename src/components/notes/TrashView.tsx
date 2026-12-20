@@ -7,6 +7,7 @@ import { effectiveParents, getSubtreeIds } from "@/lib/notes/tree";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { FileText, RotateCcw, Star, Trash, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { NotePageMeta } from "@/types";
@@ -91,15 +92,18 @@ export function TrashView({ uid }: { uid: string }) {
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {trashedCount} page{trashedCount === 1 ? "" : "s"} in trash
         </span>
-        <button
-          type="button"
-          disabled={isOffline}
-          title={isOffline ? "Permanent delete needs an internet connection" : "Empty trash"}
-          onClick={() => setConfirmEmpty(true)}
-          className="cursor-pointer rounded px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Empty trash
-        </button>
+        <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Empty trash"}>
+          <span className="inline-flex">
+            <button
+              type="button"
+              disabled={isOffline}
+              onClick={() => setConfirmEmpty(true)}
+              className="cursor-pointer rounded px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Empty trash
+            </button>
+          </span>
+        </AppTooltip>
       </div>
       {trashedRoots.map((page) => {
         const descendants = getSubtreeIds(pages, page.id).length - 1;
@@ -121,26 +125,30 @@ export function TrashView({ uid }: { uid: string }) {
               </p>
             </div>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void handleRestore(page.id)}
-                disabled={deletingId === page.id}
-                className="cursor-pointer rounded p-1.5 text-green-500 transition-colors hover:bg-green-500/10 disabled:opacity-50"
-                aria-label={`Restore ${titleOf(page)}`}
-                title="Restore"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(page)}
-                disabled={deletingId === page.id || isOffline}
-                className="cursor-pointer rounded p-1.5 text-red-500 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
-                aria-label={`Delete ${titleOf(page)} permanently`}
-                title={isOffline ? "Permanent delete needs an internet connection" : "Delete permanently"}
-              >
-                <Trash className="h-3.5 w-3.5" />
-              </button>
+              <AppTooltip label="Restore">
+                <button
+                  type="button"
+                  onClick={() => void handleRestore(page.id)}
+                  disabled={deletingId === page.id}
+                  className="cursor-pointer rounded p-1.5 text-green-500 transition-colors hover:bg-green-500/10 disabled:opacity-50"
+                  aria-label={`Restore ${titleOf(page)}`}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+              <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Delete permanently"}>
+                <span className="inline-flex">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(page)}
+                    disabled={deletingId === page.id || isOffline}
+                    className="cursor-pointer rounded p-1.5 text-red-500 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label={`Delete ${titleOf(page)} permanently`}
+                  >
+                    <Trash className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              </AppTooltip>
             </div>
           </div>
         );

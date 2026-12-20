@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { NOTE_BG_DEFAULT, NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
 
@@ -23,21 +24,21 @@ export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
       {NOTE_PALETTES.map((palette) => {
         const active = prefs.noteBg === palette.key;
         return (
-          <button
-            key={palette.key}
-            type="button"
-            onClick={() => void setPref("noteBg", palette.key as NoteBg)}
-            aria-label={`${palette.name} background`}
-            aria-pressed={active}
-            title={palette.name}
-            className={cn(
-              "relative grid h-6 w-6 place-items-center rounded-full border transition-transform hover:scale-110",
-              active ? "border-primary ring-2 ring-primary/40" : "border-border"
-            )}
-            style={{ backgroundColor: `hsl(${palette.light})` }}
-          >
-            {active && <Check className="h-3 w-3 text-primary" />}
-          </button>
+          <AppTooltip key={palette.key} label={palette.name}>
+            <button
+              type="button"
+              onClick={() => void setPref("noteBg", palette.key as NoteBg)}
+              aria-label={`${palette.name} background`}
+              aria-pressed={active}
+              className={cn(
+                "relative grid h-6 w-6 place-items-center rounded-full border transition-transform hover:scale-110",
+                active ? "border-primary ring-2 ring-primary/40" : "border-border"
+              )}
+              style={{ backgroundColor: `hsl(${palette.light})` }}
+            >
+              {active && <Check className="h-3 w-3 text-primary" />}
+            </button>
+          </AppTooltip>
         );
       })}
     </div>
@@ -149,17 +150,18 @@ export function NoteAppearanceDialog({
 export function NoteAppearanceMenu() {
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Note appearance"
-          title="Appearance"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        >
-          <Palette className="h-4 w-4" />
-          <span className="hidden lg:inline">Appearance</span>
-        </button>
-      </PopoverTrigger>
+      <AppTooltip label="Appearance">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label="Note appearance"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <Palette className="h-4 w-4" />
+            <span className="hidden lg:inline">Appearance</span>
+          </button>
+        </PopoverTrigger>
+      </AppTooltip>
       <PopoverContent align="end" className="w-72">
         <AppearanceControls />
       </PopoverContent>

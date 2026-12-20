@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { Editor } from "@tiptap/react";
 import { HardDrive, Lock } from "lucide-react";
+import { AppTooltip } from "@/components/ui/tooltip";
 import type { SaveStatus } from "@/lib/notes/saveController";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
@@ -94,13 +95,15 @@ export function NoteStatusBar({
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 text-[11px] text-muted-foreground">
-      <span className="inline-flex items-center" title={storageLabel} aria-label={storageLabel}>
-        {storageInDrive ? (
-          <HardDrive className="h-3.5 w-3.5" aria-hidden />
-        ) : (
-          <Lock className="h-3.5 w-3.5" aria-hidden />
-        )}
-      </span>
+      <AppTooltip label={storageLabel}>
+        <span className="inline-flex items-center" aria-label={storageLabel}>
+          {storageInDrive ? (
+            <HardDrive className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Lock className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </span>
+      </AppTooltip>
       <span>
         {words} {words === 1 ? "word" : "words"}
       </span>
@@ -111,9 +114,11 @@ export function NoteStatusBar({
         {STATUS_TEXT[status]}
       </span>
       {lastEditedAt !== null && (
-        <span title={editedTitle}>
-          {now === null ? "Edited" : formatEditedRelative(lastEditedAt, now)}
-        </span>
+        <AppTooltip label={editedTitle}>
+          <span>
+            {now === null ? "Edited" : formatEditedRelative(lastEditedAt, now)}
+          </span>
+        </AppTooltip>
       )}
     </div>
   );

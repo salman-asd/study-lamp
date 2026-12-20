@@ -271,7 +271,7 @@ export function RichTextEditor({
   }
 
   return (
-    <TooltipProvider delayDuration={400}>
+    <TooltipProvider delayDuration={250} skipDelayDuration={120}>
       <div
         className={cn(
           "rich-text-editor overflow-hidden rounded-md border-input bg-background",

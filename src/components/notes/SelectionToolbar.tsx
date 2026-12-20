@@ -5,6 +5,7 @@ import { Editor } from "@tiptap/react";
 import { cn } from "@/lib/utils";
 import { askForUrl } from "@/lib/notes/urlPrompt";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { ColorPicker } from "./ColorPicker";
 import {
   AlignCenter,
@@ -189,17 +190,18 @@ function SelectionColor({
   const [open, setOpen] = React.useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          onMouseDown={(event) => event.preventDefault()}
-          aria-label={label}
-          title={label}
-          className="cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary"
-        >
-          {icon}
-        </button>
-      </PopoverTrigger>
+      <AppTooltip label={label}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            aria-label={label}
+            className="cursor-pointer rounded p-1.5 transition-colors hover:bg-secondary"
+          >
+            {icon}
+          </button>
+        </PopoverTrigger>
+      </AppTooltip>
       <PopoverContent align="start" className="w-auto p-2">
         <ColorPicker
           kind={kind}
@@ -230,19 +232,20 @@ function ToolButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={cn(
-        "rounded p-1.5 transition-colors cursor-pointer hover:bg-secondary",
-        active && "bg-primary text-primary-foreground"
-      )}
-    >
-      {children}
-    </button>
+    <AppTooltip label={label}>
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        aria-label={label}
+        aria-pressed={active}
+        className={cn(
+          "rounded p-1.5 transition-colors cursor-pointer hover:bg-secondary",
+          active && "bg-primary text-primary-foreground"
+        )}
+      >
+        {children}
+      </button>
+    </AppTooltip>
   );
 }

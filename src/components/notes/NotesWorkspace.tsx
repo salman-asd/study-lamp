@@ -9,8 +9,16 @@ import { SearchResults } from "./SearchResults";
 import { TemplatesDialog } from "./TemplatesDialog";
 import { useNotesStore } from "./notesStore";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { relativeTimeLabel } from "@/lib/notificationUtils";
 import { shouldCreateNewNoteFromQuery } from "@/lib/notes/offlineNotes";
 import { isEffectivelyHidden } from "@/lib/notes/tree";
+import {
+  clampNotesSidebarWidth,
+  NOTES_SIDEBAR_DEFAULT_PX,
+  NOTES_SIDEBAR_MAX_PX,
+  NOTES_SIDEBAR_MIN_PX,
+} from "@/lib/notes/treeDrop";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { cn } from "@/lib/utils";
@@ -30,6 +38,38 @@ import {
   X,
 } from "lucide-react";
 import type { NotePageMeta } from "@/types";
+
+const SIDEBAR_WIDTH_KEY = "sl:notes-sidebar-width";
+const SIDEBAR_WIDTH_EVENT = "sl:notes-sidebar-width-change";
+
+function readStoredSidebarWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (!raw) return NOTES_SIDEBAR_DEFAULT_PX;
+    return clampNotesSidebarWidth(Number(raw));
+  } catch {
+    return NOTES_SIDEBAR_DEFAULT_PX;
+  }
+}
+
+function subscribeSidebarWidth(onChange: () => void): () => void {
+  window.addEventListener(SIDEBAR_WIDTH_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(SIDEBAR_WIDTH_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function persistSidebarWidth(width: number): void {
+  const clamped = clampNotesSidebarWidth(width);
+  try {
+    window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+  window.dispatchEvent(new Event(SIDEBAR_WIDTH_EVENT));
+}
 
 export function NotesWorkspace({ uid }: { uid: string }) {
   const {
@@ -56,8 +96,52 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const newHandledRef = React.useRef(false);
   const [templatesOpen, setTemplatesOpen] = React.useState(false);
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
+  const storedSidebarWidth = React.useSyncExternalStore(
+    subscribeSidebarWidth,
+    readStoredSidebarWidth,
+    () => NOTES_SIDEBAR_DEFAULT_PX,
+  );
+  const [liveSidebarWidth, setLiveSidebarWidth] = React.useState<number | null>(null);
+  const effectiveSidebarWidth = liveSidebarWidth ?? storedSidebarWidth;
+  const isCompactActions = !sidebarCollapsed && effectiveSidebarWidth < 224;
   const { focusMode } = useAppChrome();
   const { prefs } = useGeneralPrefs();
+
+  const handleCreateNewPage = async () => {
+    const pageId = await createNewPage(uid);
+    if (pageId) {
+      setSelectedPageId(pageId);
+      setView("tree");
+    }
+  };
+
+  const startSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || sidebarCollapsed) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = effectiveSidebarWidth;
+    let latestWidth = startWidth;
+    setLiveSidebarWidth(startWidth);
+    document.documentElement.classList.add("note-col-resizing");
+
+    const onMove = (moveEvent: PointerEvent) => {
+      latestWidth = clampNotesSidebarWidth(startWidth + (moveEvent.clientX - startX));
+      setLiveSidebarWidth(latestWidth);
+    };
+
+    const finish = () => {
+      document.documentElement.classList.remove("note-col-resizing");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      persistSidebarWidth(latestWidth);
+      setLiveSidebarWidth(null);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
 
   // F9: handle /notes?new=1 app shortcut once, then replace URL so reloads never create another note.
   React.useEffect(() => {
@@ -104,93 +188,149 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const tags = [...new Set(activePages.flatMap((page) => meta.get(page.id)?.tags ?? []))].sort();
 
   return (
-    <div className={cn("flex h-full bg-background", focusMode && "bg-transparent")}>
+    <div className={cn("flex h-full bg-background print:block print:h-auto print:bg-white", focusMode && "bg-transparent")}>
       {!focusMode && (
       <aside
+        style={{ "--notes-sidebar-width": `${effectiveSidebarWidth}px` } as React.CSSProperties}
         className={cn(
-          "z-40 flex w-72 flex-col border-r border-border bg-card transition-transform duration-200",
-          "fixed inset-y-0 left-0 md:static md:translate-x-0",
+          "relative z-40 flex w-72 shrink-0 flex-col border-r border-border bg-card transition-transform duration-200 print:hidden",
+          "fixed inset-y-0 left-0 md:static md:w-[var(--notes-sidebar-width)] md:translate-x-0",
           sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
           sidebarCollapsed && "md:w-12"
         )}
       >
         {/* Desktop only: the slim rail shown when the page list is collapsed. */}
         {sidebarCollapsed && (
-          <div className="hidden flex-1 flex-col items-center gap-2 p-2 md:flex">
-            <button
-              type="button"
-              onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
-              className="cursor-pointer rounded p-2 hover:bg-secondary"
-              aria-label="Expand page list"
-              title="Expand page list"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
-              className="cursor-pointer rounded p-2 hover:bg-secondary"
-              aria-label="Open page list"
-              title="Pages"
-            >
-              <BookOpen className="h-4 w-4" />
-            </button>
+          <div className="hidden flex-1 flex-col items-center gap-1.5 p-2 md:flex">
+            <AppTooltip label="Expand page list" side="right">
+              <button
+                type="button"
+                onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
+                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                aria-label="Expand page list"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip label="Pages" side="right">
+              <button
+                type="button"
+                onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
+                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                aria-label="Open page list"
+              >
+                <BookOpen className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip label="Archive" side="right">
+              <button
+                type="button"
+                onClick={() => { setSidebarCollapsed(false); setView("archive"); }}
+                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                aria-label="Open archive"
+              >
+                <Archive className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip label="Trash" side="right">
+              <button
+                type="button"
+                onClick={() => { setSidebarCollapsed(false); setView("trash"); }}
+                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                aria-label="Open trash"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip label="New page" side="right">
+              <button
+                type="button"
+                onClick={handleCreateNewPage}
+                className="cursor-pointer rounded p-2 text-foreground/70 transition-colors hover:bg-secondary hover:text-foreground"
+                aria-label="New page"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip label="From template" side="right">
+              <button
+                type="button"
+                onClick={() => setTemplatesOpen(true)}
+                className="cursor-pointer rounded p-2 text-foreground/70 transition-colors hover:bg-secondary hover:text-foreground"
+                aria-label="From template"
+              >
+                <LayoutTemplate className="h-4 w-4" />
+              </button>
+            </AppTooltip>
           </div>
         )}
         {/* The list itself. No title bar: the app sidebar already says you are in Notes. */}
-        <div className={cn("flex min-h-0 flex-1 flex-col", sidebarCollapsed && "md:hidden")}>
-            <form onSubmit={handleSearch} className="flex items-center gap-1.5 border-b border-border p-2">
+        <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", sidebarCollapsed && "md:hidden")}>
+            <form onSubmit={handleSearch} className="flex items-center gap-1 border-b border-border p-2">
               <div className="relative min-w-0 flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Search notes…"
                   aria-label="Search notes"
-                  className="w-full rounded-md border border-input bg-background py-1.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="w-full min-w-0 rounded-md border border-input bg-background py-1.5 pl-8 pr-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="cursor-pointer rounded p-1.5 hover:bg-secondary md:hidden"
-                aria-label="Close page list"
-              >
-                <X className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(true)}
-                className="hidden cursor-pointer rounded p-1.5 hover:bg-secondary md:inline-flex"
-                aria-label="Collapse page list"
-                title="Collapse page list"
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </button>
+              <AppTooltip label="Close page list">
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(false)}
+                  className="shrink-0 cursor-pointer rounded p-1.5 hover:bg-secondary md:hidden"
+                  aria-label="Close page list"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </AppTooltip>
+              <AppTooltip label="Collapse page list">
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(true)}
+                  className="hidden shrink-0 cursor-pointer rounded p-1.5 hover:bg-secondary md:inline-flex"
+                  aria-label="Collapse page list"
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
+              </AppTooltip>
             </form>
 
-            <nav className="flex gap-1 border-b border-border px-2 py-1" role="tablist" aria-label="Note views">
+            <nav className="flex min-w-0 items-center gap-1 border-b border-border px-2 py-1" role="tablist" aria-label="Note views">
               {[
                 { id: "tree" as const, label: "Pages", icon: BookOpen },
                 { id: "archive" as const, label: "Archive", icon: Archive },
                 { id: "trash" as const, label: "Trash", icon: Trash2 },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === tab.id}
-                  onClick={() => { setView(tab.id); setTagFilter(null); }}
-                  className={cn(
-                    "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
-                    view === tab.id ? "bg-primary text-primary-foreground" : "text-foreground/70 hover:bg-secondary"
-                  )}
-                >
-                  <tab.icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              ))}
+              ].map((tab) => {
+                const isActive = view === tab.id;
+                const noTabActive = view === "search";
+                return (
+                  <AppTooltip key={tab.id} label={isActive ? undefined : tab.label}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={tab.label}
+                      onClick={() => { setView(tab.id); setTagFilter(null); }}
+                      className={cn(
+                        "flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                        isActive
+                          ? "min-w-0 flex-1 bg-primary text-primary-foreground"
+                          : noTabActive
+                            ? "min-w-0 flex-1 text-foreground/70 hover:bg-secondary hover:text-foreground"
+                            : "shrink-0 text-foreground/70 hover:bg-secondary hover:text-foreground",
+                      )}
+                    >
+                      <tab.icon className="h-3.5 w-3.5 shrink-0" />
+                      {isActive && <span className="truncate">{tab.label}</span>}
+                    </button>
+                  </AppTooltip>
+                );
+              })}
             </nav>
 
             <div className="flex-1 overflow-y-auto">
@@ -214,19 +354,55 @@ export function NotesWorkspace({ uid }: { uid: string }) {
 
               {view === "tree" && (
                 <>
+                  <div className="flex items-center gap-1.5 border-b border-border p-2">
+                    <AppTooltip label={isCompactActions ? "New page" : undefined}>
+                      <button
+                        type="button"
+                        onClick={handleCreateNewPage}
+                        aria-label="New page"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground"
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        {!isCompactActions && <span className="truncate">New page</span>}
+                      </button>
+                    </AppTooltip>
+                    <AppTooltip label={isCompactActions ? "From template" : undefined}>
+                      <button
+                        type="button"
+                        onClick={() => setTemplatesOpen(true)}
+                        aria-label="From template"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground"
+                      >
+                        <LayoutTemplate className="h-3.5 w-3.5 shrink-0" />
+                        {!isCompactActions && <span className="truncate">Template</span>}
+                      </button>
+                    </AppTooltip>
+                  </div>
+
                   {(favorites.length > 0 || recent.length > 0) && (
-                    <div className="border-b border-border p-2">
+                    <div className="flex flex-col gap-2 border-b border-border p-2">
                       {favorites.length > 0 && (
-                        <SidebarSection title="Favorites" icon={<Star className="h-3 w-3 fill-current text-yellow-500" />}>
+                        <SidebarSection title="Favorites" icon={<Star className="h-3 w-3 shrink-0 fill-current text-yellow-500" />}>
                           {favorites.slice(0, 5).map((page) => (
                             <SidebarPageRow key={page.id} page={page} title={meta.get(page.id)?.title ?? "Untitled"} onClick={() => openPage(page)} />
                           ))}
                         </SidebarSection>
                       )}
                       {recent.length > 0 && (
-                        <SidebarSection title="Recent" icon={<Clock className="h-3 w-3" />}>
+                        <SidebarSection
+                          title="Recent"
+                          icon={<Clock className="h-3 w-3 shrink-0" />}
+                          defaultOpen={false}
+                          trailing={relativeTimeLabel(recent[0].updatedAt)}
+                        >
                           {recent.map((page) => (
-                            <SidebarPageRow key={page.id} page={page} title={meta.get(page.id)?.title ?? "Untitled"} onClick={() => openPage(page)} />
+                            <SidebarPageRow
+                              key={page.id}
+                              page={page}
+                              title={meta.get(page.id)?.title ?? "Untitled"}
+                              metaLabel={relativeTimeLabel(page.updatedAt)}
+                              onClick={() => openPage(page)}
+                            />
                           ))}
                         </SidebarSection>
                       )}
@@ -272,34 +448,48 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               {view === "trash" && <TrashView uid={uid} />}
               {view === "search" && <SearchResults uid={uid} query={searchQuery} />}
             </div>
-
-            {view === "tree" && (
-              <div className="flex flex-col gap-2 border-t border-border p-3">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const pageId = await createNewPage(uid);
-                    if (pageId) {
-                      setSelectedPageId(pageId);
-                      setView("tree");
-                    }
-                  }}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>New Page</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTemplatesOpen(true)}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary"
-                >
-                  <LayoutTemplate className="h-4 w-4" />
-                  <span>From template</span>
-                </button>
-              </div>
-            )}
         </div>
+        {!sidebarCollapsed && (
+          <AppTooltip
+            label="Drag to resize sidebar (double-click to reset)"
+            side="right"
+            disabled={liveSidebarWidth !== null}
+          >
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize notes sidebar"
+              aria-valuemin={NOTES_SIDEBAR_MIN_PX}
+              aria-valuemax={NOTES_SIDEBAR_MAX_PX}
+              aria-valuenow={effectiveSidebarWidth}
+              tabIndex={0}
+              onPointerDown={startSidebarResize}
+              onDoubleClick={() => persistSidebarWidth(NOTES_SIDEBAR_DEFAULT_PX)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  persistSidebarWidth(effectiveSidebarWidth - 16);
+                } else if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  persistSidebarWidth(effectiveSidebarWidth + 16);
+                } else if (event.key === "Home") {
+                  event.preventDefault();
+                  persistSidebarWidth(NOTES_SIDEBAR_DEFAULT_PX);
+                }
+              }}
+              className="group/resize absolute -right-1 top-0 z-20 hidden h-full w-2 cursor-col-resize items-center justify-center touch-none focus:outline-none md:flex"
+            >
+              <span
+                className={cn(
+                  "h-full w-[2px] transition-colors",
+                  liveSidebarWidth !== null
+                    ? "bg-primary"
+                    : "bg-transparent group-hover/resize:bg-primary/60 group-focus-visible/resize:bg-primary",
+                )}
+              />
+            </div>
+          </AppTooltip>
+        )}
       </aside>
       )}
 
@@ -307,14 +497,14 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         <button
           type="button"
           aria-label="Close page list"
-          className="fixed inset-0 z-30 cursor-pointer bg-black/40 md:hidden"
+          className="fixed inset-0 z-30 cursor-pointer bg-black/40 md:hidden print:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col print:block print:overflow-visible">
         {!focusMode && (
-          <div className="flex h-10 items-center border-b border-border px-2 md:hidden">
+          <div className="flex h-10 items-center border-b border-border px-2 md:hidden print:hidden">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -365,13 +555,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const pageId = await createNewPage(uid);
-                    if (pageId) {
-                      setSelectedPageId(pageId);
-                      setView("tree");
-                    }
-                  }}
+                  onClick={handleCreateNewPage}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   <Plus className="h-4 w-4" /> New page
@@ -394,29 +578,62 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   );
 }
 
-function SidebarSection({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  const [open, setOpen] = React.useState(true);
+function SidebarSection({
+  title,
+  icon,
+  defaultOpen = true,
+  trailing,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  defaultOpen?: boolean;
+  trailing?: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = React.useState(defaultOpen);
   return (
-    <div className="mb-2">
-      <button type="button" onClick={() => setOpen(!open)} className="flex w-full cursor-pointer items-center gap-1 px-1 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {open ? <ChevronRight className="h-3 w-3 rotate-90" /> : <ChevronRight className="h-3 w-3" />}
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center gap-1 px-1 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+      >
+        {open ? <ChevronRight className="h-3 w-3 shrink-0 rotate-90" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
         {icon}
-        {title}
+        <span className="truncate">{title}</span>
+        {trailing && (
+          <span className="ml-auto shrink-0 font-normal normal-case tracking-normal text-[10px] text-muted-foreground/80">
+            {trailing}
+          </span>
+        )}
       </button>
-      {open && <div className="space-y-0.5">{children}</div>}
+      {open && <div className="mt-0.5 space-y-0.5">{children}</div>}
     </div>
   );
 }
 
-function SidebarPageRow({ page, title, onClick }: { page: NotePageMeta; title: string; onClick: () => void }) {
+function SidebarPageRow({
+  page,
+  title,
+  metaLabel,
+  onClick,
+}: {
+  page: NotePageMeta;
+  title: string;
+  metaLabel?: string;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-foreground/80 hover:bg-secondary"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-foreground/80 hover:bg-secondary"
     >
-      {page.isFavorite && <Star className="h-3 w-3 fill-current text-yellow-500" />}
-      <span className="truncate">{title}</span>
+      {page.isFavorite && <Star className="h-3 w-3 shrink-0 fill-current text-yellow-500" />}
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {metaLabel && <span className="shrink-0 text-[10px] text-muted-foreground">{metaLabel}</span>}
     </button>
   );
 }

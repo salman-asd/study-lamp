@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { parseHslChannels } from "@/lib/notes/noteThemes";
 import {
@@ -72,12 +73,12 @@ export function ColorSwatch({
   className?: string;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={color.label}
-      aria-pressed={active}
-      title={color.label}
-      onClick={() => onPick(color.value)}
+    <AppTooltip label={color.label}>
+      <button
+        type="button"
+        aria-label={color.label}
+        aria-pressed={active}
+        onClick={() => onPick(color.value)}
       onMouseEnter={() => onHover?.(color.label)}
       onMouseLeave={() => onHover?.(null)}
       onFocus={() => onHover?.(color.label)}
@@ -95,7 +96,8 @@ export function ColorSwatch({
       ) : (
         <span aria-hidden className="absolute inset-0" style={{ backgroundColor: color.value }} />
       )}
-    </button>
+      </button>
+    </AppTooltip>
   );
 }
 
@@ -195,22 +197,22 @@ export function ColorPicker({ kind, value, onPick, onClear, className }: ColorPi
           <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Recent</p>
           <div className="flex flex-wrap gap-1">
             {recent.map((next) => (
-              <button
-                key={next}
-                type="button"
-                aria-label={`Recent colour ${next}`}
-                title={next}
-                onClick={() => {
-                  pick(next);
-                  remember(next);
-                }}
-                className={cn(
-                  "relative h-5 w-5 cursor-pointer overflow-hidden rounded border border-border bg-background",
-                  value === next && "ring-2 ring-primary ring-offset-1"
-                )}
-              >
-                <span aria-hidden className="absolute inset-0" style={{ backgroundColor: next }} />
-              </button>
+              <AppTooltip key={next} label={next}>
+                <button
+                  type="button"
+                  aria-label={`Recent colour ${next}`}
+                  onClick={() => {
+                    pick(next);
+                    remember(next);
+                  }}
+                  className={cn(
+                    "relative h-5 w-5 cursor-pointer overflow-hidden rounded border border-border bg-background",
+                    value === next && "ring-2 ring-primary ring-offset-1"
+                  )}
+                >
+                  <span aria-hidden className="absolute inset-0" style={{ backgroundColor: next }} />
+                </button>
+              </AppTooltip>
             ))}
           </div>
         </div>

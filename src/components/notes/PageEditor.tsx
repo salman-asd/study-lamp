@@ -28,6 +28,7 @@ import { getConnectivityState } from "@/lib/offline/connectivity";
 import { conflictCopyTitle, resolveNoteConflict } from "@/lib/notes/offlineNotes";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
+import { NoteExportMenu, NoteExportSubMenu } from "./NoteExportMenu";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EditorToolbar } from "./EditorToolbar";
 import { BlockToolbar } from "./BlockToolbar";
@@ -80,6 +81,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { nextCompactState } from "@/lib/notes/headerCollapse";
 import type { NotePageMeta } from "@/types";
@@ -816,19 +818,30 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       style={{ "--note-reading-scale": fontScale / 100 } as React.CSSProperties}
     >
       {reading && (
-        <ReadingBar
-          title={title}
-          progress={progress}
-          fontScale={fontScale}
-          onFontScale={setFontScale}
-          onExit={() => applyReading(false)}
-        />
+        <div className="print:hidden">
+          <ReadingBar
+            title={title}
+            progress={progress}
+            fontScale={fontScale}
+            onFontScale={setFontScale}
+            onExit={() => applyReading(false)}
+          />
+        </div>
       )}
+
+      {/* Printable title & tags header (only rendered when printing) */}
+      <div className="hidden print:block print:mb-4 print:border-b print:border-border print:pb-3">
+        {breadcrumb && <p className="text-xs text-muted-foreground">{breadcrumb}</p>}
+        <h1 className="mt-1 text-2xl font-bold text-foreground">{title || "Untitled"}</h1>
+        {tags.length > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground">{tags.map((t) => `#${t}`).join(" ")}</p>
+        )}
+      </div>
 
       {!reading && (
       <div
         className={cn(
-          "grid border-b border-border transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
+          "grid border-b border-border transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none print:hidden",
           compactHeader && !headerPinned ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
         )}
       >
@@ -837,9 +850,11 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             {breadcrumb && (
-              <p className="truncate text-[11px] text-muted-foreground" title={breadcrumb}>
-                {breadcrumb}
-              </p>
+              <AppTooltip label={breadcrumb} align="start">
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {breadcrumb}
+                </p>
+              </AppTooltip>
             )}
             <div className="flex min-w-0 items-center gap-2">
               <input
@@ -884,17 +899,18 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             </div>
           </div>
           <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label={tags.length ? `Tags (${tags.length})` : "Tags"}
-                title="Tags"
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              >
-                <Tag className="h-4 w-4" aria-hidden />
-                {tags.length > 0 && <span className="text-xs tabular-nums">{tags.length}</span>}
-              </button>
-            </PopoverTrigger>
+            <AppTooltip label="Tags">
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={tags.length ? `Tags (${tags.length})` : "Tags"}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <Tag className="h-4 w-4" aria-hidden />
+                  {tags.length > 0 && <span className="text-xs tabular-nums">{tags.length}</span>}
+                </button>
+              </PopoverTrigger>
+            </AppTooltip>
             <PopoverContent align="end" className="w-72 space-y-2 p-3">
               <p className="text-xs font-medium text-muted-foreground">Tags</p>
               <div className="flex flex-wrap gap-1.5">
@@ -936,50 +952,61 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               </div>
             </PopoverContent>
           </Popover>
-          <button
-            type="button"
-            onClick={() => setFocusMode(!focusMode)}
-            aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
-            title={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
-            aria-pressed={focusMode}
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            <span className="hidden lg:inline">{focusMode ? "Exit focus" : "Focus"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => applyReading(true)}
+          <AppTooltip label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}>
+            <button
+              type="button"
+              onClick={() => setFocusMode(!focusMode)}
+              aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
+              aria-pressed={focusMode}
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              <span className="hidden lg:inline">{focusMode ? "Exit focus" : "Focus"}</span>
+            </button>
+          </AppTooltip>
+          <AppTooltip label="Reading mode (Alt+R)">
+            <button
+              type="button"
+              onClick={() => applyReading(true)}
+              disabled={loadState.kind !== "ready"}
+              aria-label="Reading mode (Alt+R)"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <BookOpen className="h-4 w-4" />
+              <span className="hidden lg:inline">Read</span>
+            </button>
+          </AppTooltip>
+          <NoteExportMenu
+            pageId={pageId}
+            getTitle={() => title}
+            getTags={() => tags}
+            getContentJson={() => editor.getJSON()}
             disabled={loadState.kind !== "ready"}
-            aria-label="Reading mode (Alt+R)"
-            title="Reading mode (Alt+R)"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <BookOpen className="h-4 w-4" />
-            <span className="hidden lg:inline">Read</span>
-          </button>
-          <button
-            type="button"
-            onClick={saveNow}
-            disabled={!canSave}
-            aria-label="Save now (Ctrl+S)"
-            title="Save now (Ctrl+S)"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Save className="h-4 w-4" />
-            <span className="hidden lg:inline">Save</span>
-          </button>
+          />
+          <AppTooltip label="Save now (Ctrl+S)">
+            <button
+              type="button"
+              onClick={saveNow}
+              disabled={!canSave}
+              aria-label="Save now (Ctrl+S)"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Save className="h-4 w-4" />
+              <span className="hidden lg:inline">Save</span>
+            </button>
+          </AppTooltip>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md p-1.5 transition-colors hover:bg-secondary"
-                aria-label="Page actions"
-                title="Page actions"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
+            <AppTooltip label="Page actions">
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md p-1.5 transition-colors hover:bg-secondary"
+                  aria-label="Page actions"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+            </AppTooltip>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={() => void toggleFavorite(uid, pageId)}>
                 <Heart className={cn("h-4 w-4", page?.isFavorite && "fill-current text-yellow-500")} />
@@ -999,6 +1026,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               <DropdownMenuItem onSelect={() => setAppearanceOpen(true)}>
                 <Palette className="h-4 w-4" /> Appearance…
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <NoteExportSubMenu
+                pageId={pageId}
+                getTitle={() => title}
+                getTags={() => tags}
+                getContentJson={() => editor.getJSON()}
+                disabled={loadState.kind !== "ready"}
+              />
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
@@ -1095,32 +1130,38 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 print:block print:overflow-visible">
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="min-w-0 flex-1 overflow-auto"
+          className="min-w-0 flex-1 overflow-auto print:overflow-visible"
         >
           <div className="note-column">
             <EditorContent editor={editor} />
           </div>
         </div>
-        {reading && <OutlineRail headings={outline} onSelect={scrollToHeading} />}
+        {reading && (
+          <div className="print:hidden">
+            <OutlineRail headings={outline} onSelect={scrollToHeading} />
+          </div>
+        )}
       </div>
 
-      {!reading && <BlockToolbar editor={editor} />}
-      {!reading && <InsertPlusButton editor={editor} />}
-      {!reading && <TableAddHandles editor={editor} />}
-      {!reading && <TableRowResizeHandle editor={editor} />}
+      {!reading && <div className="print:hidden"><BlockToolbar editor={editor} /></div>}
+      {!reading && <div className="print:hidden"><InsertPlusButton editor={editor} /></div>}
+      {!reading && <div className="print:hidden"><TableAddHandles editor={editor} /></div>}
+      {!reading && <div className="print:hidden"><TableRowResizeHandle editor={editor} /></div>}
       {!reading && (
-        <NoteStatusBar
-          editor={editor}
-          status={status}
-          storageInDrive={storedInDrive}
-          lastEditedAt={page?.updatedAt?.toMillis?.() ?? null}
-        />
+        <div className="print:hidden">
+          <NoteStatusBar
+            editor={editor}
+            status={status}
+            storageInDrive={storedInDrive}
+            lastEditedAt={page?.updatedAt?.toMillis?.() ?? null}
+          />
+        </div>
       )}
-      {!reading && <SelectionToolbar editor={editor} />}
+      {!reading && <div className="print:hidden"><SelectionToolbar editor={editor} /></div>}
 
       <LargePageDialog
         open={askOpen}

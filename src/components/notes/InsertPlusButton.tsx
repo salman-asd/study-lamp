@@ -4,6 +4,7 @@ import * as React from "react";
 import type { Editor } from "@tiptap/react";
 import { Plus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { SLASH_GROUPS, filterCommands, type SlashCommandDef } from "@/lib/notes/slashCommands";
 import { cn } from "@/lib/utils";
 
@@ -88,18 +89,19 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
         setSelected(0);
       }}
     >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Insert block"
-          title="Insert block (/)"
-          onMouseDown={(event) => event.preventDefault()}
-          className="fixed z-30 grid h-5 w-5 cursor-pointer place-items-center rounded border border-border bg-popover text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
-          style={{ top: position.top, left: position.left }}
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden />
-        </button>
-      </PopoverTrigger>
+      <AppTooltip label="Insert block (/)" side="right">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label="Insert block"
+            onMouseDown={(event) => event.preventDefault()}
+            className="fixed z-30 grid h-5 w-5 cursor-pointer place-items-center rounded border border-border bg-popover text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
+            style={{ top: position.top, left: position.left }}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </PopoverTrigger>
+      </AppTooltip>
       <PopoverContent align="start" sideOffset={6} className="w-72 p-1.5">
         <input
           value={query}

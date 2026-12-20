@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { CALLOUT_EMOJIS, CALLOUT_TONES, type CalloutTone } from "@/lib/notes/callout";
 import {
@@ -231,24 +232,25 @@ function TableTools({
 
       <span className="mx-0.5 h-5 w-px shrink-0 bg-border" role="separator" aria-orientation="vertical" />
 
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={resetStyle}
-        aria-label="Reset table style"
-        title="Reset table style"
-        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-secondary"
-      >
-        <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-        <span className="hidden sm:inline">Reset</span>
-      </button>
+      <AppTooltip label="Reset table style">
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={resetStyle}
+          aria-label="Reset table style"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-secondary"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+          <span className="hidden sm:inline">Reset</span>
+        </button>
+      </AppTooltip>
 
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        aria-label="Delete table"
-        title="Delete table"
-        onClick={async () => {
+      <AppTooltip label="Delete table">
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          aria-label="Delete table"
+          onClick={async () => {
           const ok = await confirm({
             title: "Delete table?",
             description: "Delete this table?",
@@ -261,7 +263,8 @@ function TableTools({
         className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-xs text-destructive hover:bg-destructive/10"
       >
         <Trash2 className="h-3.5 w-3.5" aria-hidden />
-      </button>
+        </button>
+      </AppTooltip>
     </>
   );
 }
@@ -458,22 +461,22 @@ function TableBordersPopover({
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Preset</p>
             <div className="grid grid-cols-5 gap-1">
               {TABLE_BORDER_STYLES.map((preset) => (
-                <button
-                  key={preset.value}
-                  type="button"
-                  title={preset.label}
-                  aria-label={`Borders: ${preset.label}`}
-                  aria-pressed={borderStyle === preset.value}
-                  onClick={() => editor.chain().focus().updateAttributes("table", { borderStyle: preset.value }).run()}
-                  className={cn(
-                    "flex h-8 cursor-pointer flex-col items-center justify-center rounded border text-[10px] transition-colors",
-                    borderStyle === preset.value
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border hover:bg-secondary"
-                  )}
-                >
-                  {BORDER_PRESET_ICON[preset.value]}
-                </button>
+                <AppTooltip key={preset.value} label={preset.label}>
+                  <button
+                    type="button"
+                    aria-label={`Borders: ${preset.label}`}
+                    aria-pressed={borderStyle === preset.value}
+                    onClick={() => editor.chain().focus().updateAttributes("table", { borderStyle: preset.value }).run()}
+                    className={cn(
+                      "flex h-8 cursor-pointer flex-col items-center justify-center rounded border text-[10px] transition-colors",
+                      borderStyle === preset.value
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border hover:bg-secondary"
+                    )}
+                  >
+                    {BORDER_PRESET_ICON[preset.value]}
+                  </button>
+                </AppTooltip>
               ))}
             </div>
           </div>
@@ -650,19 +653,20 @@ function TableButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={cn(
-        "shrink-0 cursor-pointer rounded px-1.5 py-1 text-xs transition-colors hover:bg-secondary",
-        active && "bg-primary text-primary-foreground"
-      )}
-    >
-      {children}
-    </button>
+    <AppTooltip label={label}>
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        aria-label={label}
+        aria-pressed={active}
+        className={cn(
+          "shrink-0 cursor-pointer rounded px-1.5 py-1 text-xs transition-colors hover:bg-secondary",
+          active && "bg-primary text-primary-foreground"
+        )}
+      >
+        {children}
+      </button>
+    </AppTooltip>
   );
 }

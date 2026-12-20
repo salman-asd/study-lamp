@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeDropMove, dropPositionFor, MIN_ORDER_GAP } from "@/lib/notes/treeDrop";
+import {
+  clampNotesSidebarWidth,
+  computeDropMove,
+  dropPositionFor,
+  MIN_ORDER_GAP,
+  NOTES_SIDEBAR_DEFAULT_PX,
+  NOTES_SIDEBAR_MAX_PX,
+  NOTES_SIDEBAR_MIN_PX,
+  resolveTreeRowDropPosition,
+} from "@/lib/notes/treeDrop";
 import type { PageNode } from "@/lib/notes/tree";
 
 const page = (id: string, parentId: string | null, order: number, status: PageNode["status"] = "active"): PageNode => ({
@@ -86,5 +95,31 @@ describe("notes tree drag-and-drop", () => {
 
   it("rejects a missing target", () => {
     assert.deepEqual(computeDropMove(pages, "a", "nope", "before"), { ok: false, reason: "missing" });
+  });
+
+  it("keeps placeholder drop zones stable without flickering", () => {
+    assert.equal(
+      resolveTreeRowDropPosition({ pointerY: 90, rowTop: 100, rowBottom: 132, currentPosition: "before" }),
+      "before",
+    );
+    assert.equal(
+      resolveTreeRowDropPosition({ pointerY: 145, rowTop: 100, rowBottom: 132, currentPosition: "inside" }),
+      "inside",
+    );
+    assert.equal(
+      resolveTreeRowDropPosition({ pointerY: 145, rowTop: 100, rowBottom: 132, currentPosition: "after" }),
+      "after",
+    );
+    assert.equal(
+      resolveTreeRowDropPosition({ pointerY: 116, rowTop: 100, rowBottom: 132, currentPosition: null }),
+      "inside",
+    );
+  });
+
+  it("clamps notes sidebar width within allowed bounds", () => {
+    assert.equal(clampNotesSidebarWidth(Number.NaN), NOTES_SIDEBAR_DEFAULT_PX);
+    assert.equal(clampNotesSidebarWidth(100), NOTES_SIDEBAR_MIN_PX);
+    assert.equal(clampNotesSidebarWidth(900), NOTES_SIDEBAR_MAX_PX);
+    assert.equal(clampNotesSidebarWidth(342.4), 342);
   });
 });

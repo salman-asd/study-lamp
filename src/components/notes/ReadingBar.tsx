@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Minus, Pencil, Plus } from "lucide-react";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { NotePaletteDots } from "./NoteAppearanceMenu";
 
 /** Slim top bar shown while reading (v11.3 N5). Never writes to Firestore. */
@@ -21,9 +22,11 @@ export function ReadingBar({
   return (
     <div className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-2">
-        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>
-          {title}
-        </p>
+        <AppTooltip label={title}>
+          <p className="min-w-0 flex-1 truncate text-sm font-medium">
+            {title}
+          </p>
+        </AppTooltip>
         <div className="flex items-center gap-1" role="group" aria-label="Text size">
           <button
             type="button"

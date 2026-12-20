@@ -110,6 +110,26 @@ export function dropPositionFor(ratio: number): DropPosition {
   return "inside";
 }
 
+/**
+ * Resolves the drop position against a row's inner `[data-page-row]` hitbox so
+ * mounting a list-item-shaped drop placeholder before, inside, or after the row
+ * inside the droppable wrapper never flickers.
+ */
+export function resolveTreeRowDropPosition(params: {
+  pointerY: number | null;
+  rowTop: number;
+  rowBottom: number;
+  currentPosition: DropPosition | null;
+}): DropPosition {
+  const { pointerY, rowTop, rowBottom, currentPosition } = params;
+  if (pointerY === null || rowBottom <= rowTop) return "inside";
+  if (pointerY < rowTop) return "before";
+  if (pointerY > rowBottom) {
+    return currentPosition === "inside" ? "inside" : "after";
+  }
+  return dropPositionFor((pointerY - rowTop) / (rowBottom - rowTop));
+}
+
 export function dropFailureMessage(reason: Exclude<DropPlan, { ok: true }>["reason"]): string {
   switch (reason) {
     case "self":
@@ -123,4 +143,13 @@ export function dropFailureMessage(reason: Exclude<DropPlan, { ok: true }>["reas
     case "noop":
       return "";
   }
+}
+
+export const NOTES_SIDEBAR_DEFAULT_PX = 288;
+export const NOTES_SIDEBAR_MIN_PX = 180;
+export const NOTES_SIDEBAR_MAX_PX = 480;
+
+export function clampNotesSidebarWidth(width: number): number {
+  if (!Number.isFinite(width)) return NOTES_SIDEBAR_DEFAULT_PX;
+  return Math.min(NOTES_SIDEBAR_MAX_PX, Math.max(NOTES_SIDEBAR_MIN_PX, Math.round(width)));
 }

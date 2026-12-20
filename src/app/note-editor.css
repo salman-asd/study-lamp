@@ -588,3 +588,41 @@ html.note-dragging * {
   user-select: none !important;
   -webkit-user-select: none !important;
 }
+
+/* While resizing the Notes sidebar width on desktop. */
+html.note-col-resizing,
+html.note-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+  }
+  .note-surface {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .note-surface .note-column,
+  .note-surface .note-column-header {
+    max-width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  .note-content pre,
+  .note-content .callout,
+  .note-content blockquote,
+  .note-content tr,
+  .note-content img {
+    break-inside: avoid;
+  }
+}

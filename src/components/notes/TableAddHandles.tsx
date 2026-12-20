@@ -4,6 +4,7 @@ import * as React from "react";
 import type { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { Plus } from "lucide-react";
+import { AppTooltip } from "@/components/ui/tooltip";
 
 type EdgeHandle =
   | { kind: "col"; cell: HTMLTableCellElement; top: number; left: number; height: number }
@@ -110,10 +111,33 @@ export function TableAddHandles({ editor }: { editor: Editor }) {
 
   if (handle.kind === "col") {
     return (
+      <AppTooltip label="Add column" side="right">
+        <button
+          type="button"
+          aria-label="Add column after"
+          onMouseDown={(event) => event.preventDefault()}
+          onMouseEnter={() => {
+            hoveringHandleRef.current = true;
+          }}
+          onMouseLeave={() => {
+            hoveringHandleRef.current = false;
+            setHandle(null);
+          }}
+          onClick={runAdd}
+          style={{ top: handle.top, left: handle.left, height: Math.max(24, handle.height) }}
+          className="fixed z-30 flex w-5 cursor-pointer items-center justify-center rounded border border-border bg-popover/95 text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      </AppTooltip>
+    );
+  }
+
+  return (
+    <AppTooltip label="Add row" side="bottom">
       <button
         type="button"
-        aria-label="Add column after"
-        title="Add column"
+        aria-label="Add row after"
         onMouseDown={(event) => event.preventDefault()}
         onMouseEnter={() => {
           hoveringHandleRef.current = true;
@@ -123,32 +147,11 @@ export function TableAddHandles({ editor }: { editor: Editor }) {
           setHandle(null);
         }}
         onClick={runAdd}
-        style={{ top: handle.top, left: handle.left, height: Math.max(24, handle.height) }}
-        className="fixed z-30 flex w-5 cursor-pointer items-center justify-center rounded border border-border bg-popover/95 text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
+        style={{ top: handle.top, left: handle.left, width: Math.max(24, handle.width) }}
+        className="fixed z-30 flex h-5 cursor-pointer items-center justify-center rounded border border-border bg-popover/95 text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
       >
         <Plus className="h-3.5 w-3.5" aria-hidden />
       </button>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      aria-label="Add row after"
-      title="Add row"
-      onMouseDown={(event) => event.preventDefault()}
-      onMouseEnter={() => {
-        hoveringHandleRef.current = true;
-      }}
-      onMouseLeave={() => {
-        hoveringHandleRef.current = false;
-        setHandle(null);
-      }}
-      onClick={runAdd}
-      style={{ top: handle.top, left: handle.left, width: Math.max(24, handle.width) }}
-      className="fixed z-30 flex h-5 cursor-pointer items-center justify-center rounded border border-border bg-popover/95 text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
-    >
-      <Plus className="h-3.5 w-3.5" aria-hidden />
-    </button>
+    </AppTooltip>
   );
 }

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { Editor } from "@tiptap/react";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { commitRowHeight } from "@/lib/notes/noteTable";
 import { clampRowHeight } from "@/lib/notes/tableSize";
 
@@ -124,7 +125,9 @@ export function TableRowResizeHandle({ editor }: { editor: Editor }) {
   }, [editor]);
 
   // The bar unmounts without a pointerleave when the handle clears: reset the flag.
-  if (!handle) overStripRef.current = false;
+  React.useEffect(() => {
+    if (!handle) overStripRef.current = false;
+  }, [handle]);
   if (!handle || !editor.isEditable) return null;
 
   const finish = (commit: boolean) => {
@@ -187,34 +190,35 @@ export function TableRowResizeHandle({ editor }: { editor: Editor }) {
   };
 
   return (
-    <div
-      ref={stripRef}
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Drag to resize row height"
-      title="Drag to resize row"
-      tabIndex={-1}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => finish(false)}
-      onKeyDown={onKeyDown}
-      onPointerEnter={() => {
-        overStripRef.current = true;
-      }}
-      onPointerLeave={() => {
-        overStripRef.current = false;
-        if (!dragRef.current) setHandle(null);
-      }}
-      style={{ top: handle.top - STRIP / 2, left: handle.left, width: handle.width, height: STRIP, touchAction: "none" }}
-      className="fixed z-30 flex cursor-row-resize items-center"
-    >
+    <AppTooltip label="Drag to resize row" side="top" disabled={active}>
       <div
-        className={
-          "pointer-events-none h-[3px] w-full rounded-full transition-colors " +
-          (active ? "bg-primary" : "bg-primary/60")
-        }
-      />
-    </div>
+        ref={stripRef}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Drag to resize row height"
+        tabIndex={-1}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => finish(false)}
+        onKeyDown={onKeyDown}
+        onPointerEnter={() => {
+          overStripRef.current = true;
+        }}
+        onPointerLeave={() => {
+          overStripRef.current = false;
+          if (!dragRef.current) setHandle(null);
+        }}
+        style={{ top: handle.top - STRIP / 2, left: handle.left, width: handle.width, height: STRIP, touchAction: "none" }}
+        className="fixed z-30 flex cursor-row-resize items-center"
+      >
+        <div
+          className={
+            "pointer-events-none h-[3px] w-full rounded-full transition-colors " +
+            (active ? "bg-primary" : "bg-primary/60")
+          }
+        />
+      </div>
+    </AppTooltip>
   );
 }

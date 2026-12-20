@@ -96,23 +96,27 @@ function AppShellInner({
     // this was min-h-screen with no overflow control, so a tall page (a
     // playlist with hundreds of videos) scrolled the *whole* layout —
     // sidebar and header included — out of view.
-    <div className="flex h-screen overflow-hidden">
-      <RouteProgressBar />
-      {!chromeHidden && (
-        <React.Suspense fallback={null}>
-          <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
-        </React.Suspense>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {!chromeHidden && <Header onMenuClick={() => setMobileOpen(true)} onSearch={onSearch} />}
-        {!chromeHidden && <VerifyEmailBanner />}
+    <div className="flex h-screen overflow-hidden print:block print:h-auto print:overflow-visible">
+      <div className="contents print:hidden">
+        <RouteProgressBar />
+        {!chromeHidden && (
+          <React.Suspense fallback={null}>
+            <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
+          </React.Suspense>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col print:block print:overflow-visible">
+        <div className="contents print:hidden">
+          {!chromeHidden && <Header onMenuClick={() => setMobileOpen(true)} onSearch={onSearch} />}
+          {!chromeHidden && <VerifyEmailBanner />}
+        </div>
         <main
           className={
             flush && !chromeHidden
-              ? "min-h-0 flex-1 overflow-hidden"
+              ? "min-h-0 flex-1 overflow-hidden print:h-auto print:overflow-visible"
               : chromeHidden
-                ? "flex-1 overflow-y-auto overflow-x-hidden p-3"
-                : "flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6"
+                ? "flex-1 overflow-y-auto overflow-x-hidden p-3 print:h-auto print:overflow-visible print:p-0"
+                : "flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 print:h-auto print:overflow-visible print:p-0"
           }
         >
           {children}

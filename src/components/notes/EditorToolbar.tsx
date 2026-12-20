@@ -45,6 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { clearAllFormatting, clearBlockFormatting, clearTextFormatting } from "@/lib/notes/clearFormatting";
@@ -122,7 +123,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
 
   return (
     <div
-      className="note-toolbar sticky top-0 z-20 flex w-full items-center border-b border-border bg-muted/30"
+      className="note-toolbar sticky top-0 z-20 flex w-full items-center border-b border-border bg-muted/30 print:hidden"
       data-note-toolbar
     >
       {/* Tools: one line that scrolls sideways when the screen is narrow. */}
@@ -350,12 +351,14 @@ function ColorPopover({
   const [open, setOpen] = React.useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button type="button" className={triggerClass} aria-label={label} title={label}>
-          {icon}
-          <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-        </button>
-      </PopoverTrigger>
+      <AppTooltip label={label}>
+        <PopoverTrigger asChild>
+          <button type="button" className={triggerClass} aria-label={label}>
+            {icon}
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          </button>
+        </PopoverTrigger>
+      </AppTooltip>
       <PopoverContent align="start" className="w-auto p-2">
         <ColorPicker
           kind={kind}
@@ -394,17 +397,18 @@ function ClearFormattingControl({ editor }: { editor: Editor }) {
         <Eraser className="h-4 w-4" />
       </ToolButton>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            className="note-tool-mini inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            aria-label="Clear formatting options"
-            title="Clear formatting options"
-          >
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-          </button>
-        </DropdownMenuTrigger>
+        <AppTooltip label="Clear formatting options">
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              className="note-tool-mini inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              aria-label="Clear formatting options"
+            >
+              <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            </button>
+          </DropdownMenuTrigger>
+        </AppTooltip>
         <DropdownMenuContent align="start" className="w-56">
           <DropdownMenuItem onSelect={() => runClear(editor, (state) => clearTextFormatting(state, { keepLinks: true }))}>
             Clear text formatting
@@ -449,18 +453,19 @@ function FormatPainterControl({ editor, disabled }: { editor: Editor; disabled: 
         <Paintbrush className="h-4 w-4" />
       </ToolButton>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            onMouseDown={(event) => event.preventDefault()}
-            className="note-tool-mini inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            aria-label="Format painter options"
-            title="Format painter options"
-          >
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-          </button>
-        </DropdownMenuTrigger>
+        <AppTooltip label="Format painter options">
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={disabled}
+              onMouseDown={(event) => event.preventDefault()}
+              className="note-tool-mini inline-flex shrink-0 cursor-pointer items-center rounded-md px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Format painter options"
+            >
+              <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            </button>
+          </DropdownMenuTrigger>
+        </AppTooltip>
         <DropdownMenuContent align="start" className="w-72">
           <DropdownMenuItem
             onSelect={() => editor.chain().focus().setPainterIncludeBlock(!painter.includeBlock).run()}
@@ -508,21 +513,22 @@ function ToolButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={cn(
-        "shrink-0 cursor-pointer rounded-md p-1.5 transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40",
-        active && "bg-primary text-primary-foreground"
-      )}
-    >
-      {children}
-    </button>
+    <AppTooltip label={label}>
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        disabled={disabled}
+        aria-label={label}
+        aria-pressed={active}
+        className={cn(
+          "shrink-0 cursor-pointer rounded-md p-1.5 transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40",
+          active && "bg-primary text-primary-foreground"
+        )}
+      >
+        {children}
+      </button>
+    </AppTooltip>
   );
 }
