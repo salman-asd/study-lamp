@@ -8,6 +8,9 @@ import { PlaylistCover } from "@/components/playlist/PlaylistCover";
 import { useThumbnailHealing } from "@/hooks/useThumbnailHealing";
 import { computePlaylistSummary } from "@/lib/playlistSummary";
 import { useParams, useSearchParams } from "next/navigation";
+import { useOfflineRouteParams, resolveRouteParam } from "@/hooks/useOfflineRouteParams";
+import { useConnectivity } from "@/hooks/useConnectivity";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
@@ -90,7 +93,10 @@ export default function PersonalPlaylistEditorPage() {
 }
 
 function PersonalPlaylistEditorContent() {
-  const { playlistId } = useParams<{ playlistId: string }>();
+  const params = useParams<{ playlistId: string }>();
+  const { mounted, primaryId } = useOfflineRouteParams();
+  const playlistId = resolveRouteParam(params?.playlistId, primaryId);
+  const { isOnline } = useConnectivity();
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -140,7 +146,11 @@ function PersonalPlaylistEditorContent() {
   const [urlError, setUrlError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
-    if (!ownerId) return;
+    if (!mounted) return;
+    if (!ownerId || !playlistId) {
+      if (ownerId) setLoading(false);
+      return;
+    }
     setLoading(true);
     const [p, vids, allPlaylists] = await Promise.all([
       getPersonalPlaylist(ownerId, playlistId),
@@ -151,7 +161,7 @@ function PersonalPlaylistEditorContent() {
     setVideos(vids);
     setPersonalPlaylists(allPlaylists);
     setLoading(false);
-  }, [ownerId, playlistId]);
+  }, [mounted, ownerId, playlistId]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -924,8 +934,22 @@ function PersonalPlaylistEditorContent() {
           <ArrowLeft className="h-4 w-4" /> Back to {isViewingOther ? "Their Playlists" : "My Playlists"}
         </Link>
 
-        {loading ? (
+        {!mounted || loading ? (
           <Skeleton className="h-28 w-full rounded-lg" />
+        ) : !playlist ? (
+          <div className="rounded-lg border border-border bg-card p-8 text-center">
+            <p className="font-display text-lg font-medium">
+              {isOnline ? "Playlist not found." : "This playlist is not available offline yet"}
+            </p>
+            {!isOnline && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Open this playlist while connected to save it on this device.
+              </p>
+            )}
+            <Button asChild variant="outline" size="sm" className="mt-4">
+              <Link href={backHref}>Back to Playlists</Link>
+            </Button>
+          </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
             <div className="grid gap-0 md:grid-cols-[280px_1fr]" data-tour="pd-hero">
@@ -942,13 +966,19 @@ function PersonalPlaylistEditorContent() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" onClick={() => setAddOpen(true)} data-tour="pd-add-video"><Plus className="h-4 w-4" /> Add Video</Button>
-                    <Button variant="outline" size="sm" asChild><Link href={`/playlists/import?target=${playlistId}`}><Download className="h-4 w-4" /> Import Playlist</Link></Button>
+                    <OfflineGuard reason="Importing playlists needs an internet connection">
+                      <Button variant="outline" size="sm" asChild><Link href={`/playlists/import?target=${playlistId}`}><Download className="h-4 w-4" /> Import Playlist</Link></Button>
+                    </OfflineGuard>
                     {missingDurationCount > 0 && (
-                      <Button variant="outline" size="sm" onClick={handleFixMissingDurations} loading={fixingDurations} loadingText="Fixing durations…">
-                        <Clock className="h-4 w-4" /> {`Fix ${missingDurationCount} missing durations`}
-                      </Button>
+                      <OfflineGuard reason="Looking up video durations needs YouTube">
+                        <Button variant="outline" size="sm" onClick={handleFixMissingDurations} loading={fixingDurations} loadingText="Fixing durations…">
+                          <Clock className="h-4 w-4" /> {`Fix ${missingDurationCount} missing durations`}
+                        </Button>
+                      </OfflineGuard>
                     )}
-                    <Button variant="outline" size="sm" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…"><Share2 className="h-4 w-4" /> Share</Button>
+                    <OfflineGuard reason="Sharing playlists needs an internet connection">
+                      <Button variant="outline" size="sm" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…"><Share2 className="h-4 w-4" /> Share</Button>
+                    </OfflineGuard>
                     <Button variant="outline" size="sm" onClick={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit</Button>
                     <Button variant="destructive" size="sm" onClick={handleDeletePlaylist} loading={deletingPlaylist} loadingText="Deleting…"><Trash2 className="h-4 w-4" /> Delete</Button>
                   </div>

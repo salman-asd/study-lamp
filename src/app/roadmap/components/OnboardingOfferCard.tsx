@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { Sparkles } from "lucide-react";
 
 export function OnboardingOfferCard({
@@ -31,9 +32,11 @@ export function OnboardingOfferCard({
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button onClick={onAccept} loading={generating}>
-            <Sparkles className="mr-2 h-4 w-4" /> {generating ? "Generating…" : "Generate roadmap"}
-          </Button>
+          <OfflineGuard reason="Generating a roadmap needs an internet connection">
+            <Button onClick={onAccept} loading={generating}>
+              <Sparkles className="mr-2 h-4 w-4" /> {generating ? "Generating…" : "Generate roadmap"}
+            </Button>
+          </OfflineGuard>
           <Button variant="ghost" onClick={onDismiss} disabled={generating}>
             Not now
           </Button>

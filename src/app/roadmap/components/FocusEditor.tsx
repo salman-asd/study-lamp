@@ -4,6 +4,7 @@ import * as React from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { AiLanguage } from "@/lib/ai/types";
 
 // ── Focus editor ──
@@ -38,24 +39,26 @@ export function FocusEditor({
       return;
     }
     if (!user) return;
-    setChecking(true);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch("/api/ai/roadmap/clarify", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: subtopics.join(", "), context: categoryName, kind: "focus", language }),
-      });
-      const result = await res.json().catch(() => ({ ambiguous: false }));
-      if (res.ok && result?.ambiguous && result.options?.length) {
-        setClarifyOptions(result.options);
-        setChecking(false);
-        return;
+    if (getConnectivityState() === "online" && (typeof navigator === "undefined" || navigator.onLine)) {
+      setChecking(true);
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch("/api/ai/roadmap/clarify", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: subtopics.join(", "), context: categoryName, kind: "focus", language }),
+        });
+        const result = await res.json().catch(() => ({ ambiguous: false }));
+        if (res.ok && result?.ambiguous && result.options?.length) {
+          setClarifyOptions(result.options);
+          setChecking(false);
+          return;
+        }
+      } catch {
+        // best-effort — fall through to saving as typed
       }
-    } catch {
-      // best-effort — fall through to saving as typed
+      setChecking(false);
     }
-    setChecking(false);
     setEditing(false);
     setClarifyOptions(null);
     onSave(subtopics);

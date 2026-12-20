@@ -3,8 +3,32 @@
 import * as React from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getAiPreferences } from "@/lib/aiPreferencesClient";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { AiLanguage } from "@/lib/ai/types";
 import { toast } from "sonner";
+
+function aiLanguageCacheKey(uid: string): string {
+  return `sl.aiLanguage.${uid}`;
+}
+
+function readCachedAiLanguage(uid: string): AiLanguage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(aiLanguageCacheKey(uid));
+    return raw === "en" || raw === "bn" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAiLanguage(uid: string, language: AiLanguage): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(aiLanguageCacheKey(uid), language);
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
 
 interface AiLanguageContextValue {
   /** The saved default (Settings -> AI). English until loaded. */
@@ -44,15 +68,29 @@ export function AiLanguageProvider({ children }: { children: React.ReactNode }) 
       return () => { active = false; };
     }
 
+    const cached = readCachedAiLanguage(user.uid);
+    if (cached) setDefaultLanguage(cached);
+
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      setReady(true);
+      return () => { active = false; };
+    }
+
     void (async () => {
       try {
         const idToken = await user.getIdToken();
         const preferences = await getAiPreferences(idToken);
-        if (active) setDefaultLanguage(preferences.generatingLanguage);
+        if (active) {
+          setDefaultLanguage(preferences.generatingLanguage);
+          writeCachedAiLanguage(user.uid, preferences.generatingLanguage);
+        }
       } catch (error) {
         if (active) {
-          setLoadFailed(true);
-          toast.error(error instanceof Error ? error.message : "Couldn't load your AI language preference.");
+          const isOfflineNow = getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine);
+          if (!isOfflineNow && !cached) {
+            setLoadFailed(true);
+            toast.error(error instanceof Error ? error.message : "Couldn't load your AI language preference.");
+          }
         }
       } finally {
         if (active) setReady(true);
@@ -65,8 +103,9 @@ export function AiLanguageProvider({ children }: { children: React.ReactNode }) 
 
   const setDefault = React.useCallback((language: AiLanguage) => {
     setDefaultLanguage(language);
+    if (uid) writeCachedAiLanguage(uid, language);
     setLoadFailed(false); // Settings just saved a real value
-  }, []);
+  }, [uid]);
   const value = React.useMemo(() => ({ defaultLanguage, ready, loadFailed, setDefaultLanguage: setDefault }), [defaultLanguage, ready, loadFailed, setDefault]);
   return <AiLanguageContext.Provider value={value}>{children}</AiLanguageContext.Provider>;
 }

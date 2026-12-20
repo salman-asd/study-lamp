@@ -11,6 +11,7 @@ import { PromptBuilderPanel } from "./PromptBuilderPanel";
 import { RoadmapView } from "./RoadmapView";
 import { RoadmapEditor } from "./RoadmapEditor";
 import { RoadmapDiagram } from "./RoadmapDiagram";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 
 // ── The single roadmap panel for a category+level. ──
 
@@ -127,12 +128,16 @@ export function RoadmapPanel({
               <><Eye className="mr-1 h-3.5 w-3.5" /> View</>
             )}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void handleGenerate()} disabled={generating}>
-            <Sparkles className="mr-1 h-3.5 w-3.5" /> {generating ? "Generating…" : hasSteps ? "Regenerate" : "Generate"}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => (promptOpen ? setPromptOpen(false) : void openPrompt())}>
-            <Copy className="mr-1 h-3.5 w-3.5" /> {promptOpen ? "Hide prompt" : "Copy prompt"}
-          </Button>
+          <OfflineGuard reason="Generating roadmaps needs an internet connection">
+            <Button size="sm" variant="outline" onClick={() => void handleGenerate()} disabled={generating}>
+              <Sparkles className="mr-1 h-3.5 w-3.5" /> {generating ? "Generating…" : hasSteps ? "Regenerate" : "Generate"}
+            </Button>
+          </OfflineGuard>
+          <OfflineGuard reason="Building an AI prompt needs an internet connection">
+            <Button size="sm" variant="outline" onClick={() => (promptOpen ? setPromptOpen(false) : void openPrompt())}>
+              <Copy className="mr-1 h-3.5 w-3.5" /> {promptOpen ? "Hide prompt" : "Copy prompt"}
+            </Button>
+          </OfflineGuard>
         </div>
       </div>
 

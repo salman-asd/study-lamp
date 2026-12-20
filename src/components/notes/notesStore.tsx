@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Timestamp } from "@/lib/firestore/instrumented";
 import {
-  listPages,
+  listPagesLocalFirst,
   createPage,
   updatePageMeta,
   updatePageOrders,
@@ -21,6 +21,9 @@ import {
   type LoadedBody,
   type SaveResult,
 } from "@/lib/notes/data";
+import { getPinnedNoteIds, listOfflineBodyIds, setNotePinnedOffline } from "@/lib/notes/drafts";
+import { dedupeSyncedNoteIds } from "@/lib/notes/offlineNotes";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { NotePageMeta, NoteTemplate, NoteSearchHit } from "@/types";
 import {
   canMove,
@@ -61,12 +64,17 @@ interface NotesState {
   sidebarCollapsed: boolean;
   sidebarOpen: boolean;
   expandedPageIds: Set<string>;
+  cachedNoteIds: Set<string>;
+  pinnedNoteIds: Set<string>;
+  pagesFromCache: boolean;
   loading: boolean;
   loadError: string | null;
   error: string | null;
 
   loadPages: (uid: string) => Promise<void>;
   loadTemplates: (uid: string) => Promise<void>;
+  refreshOfflineNoteState: (uid: string) => Promise<void>;
+  togglePinOffline: (uid: string, pageId: string) => Promise<void>;
   setView: (view: NotesView) => void;
   setSelectedPageId: (pageId: string | null) => void;
   setSearchQuery: (query: string) => void;
@@ -98,7 +106,11 @@ interface NotesState {
   createTemplateFromPage: (uid: string, pageId: string, name: string) => Promise<void>;
   deleteTemplate: (uid: string, templateId: string) => Promise<void>;
 
-  loadPageBody: (uid: string, pageId: string) => Promise<LoadedBody>;
+  loadPageBody: (
+    uid: string,
+    pageId: string,
+    options?: { onFresh?: (fresh: LoadedBody) => void },
+  ) => Promise<LoadedBody>;
   savePageBody: (
     uid: string,
     pageId: string,
@@ -157,6 +169,9 @@ export function NotesProvider({
   const [sidebarCollapsed, setSidebarCollapsedState] = React.useState(false);
   const [sidebarOpen, setSidebarOpenState] = React.useState(false);
   const [expandedPageIds, setExpandedPageIds] = React.useState<Set<string>>(new Set());
+  const [cachedNoteIds, setCachedNoteIds] = React.useState<Set<string>>(new Set());
+  const [pinnedNoteIds, setPinnedNoteIds] = React.useState<Set<string>>(() => getPinnedNoteIds(uid));
+  const [pagesFromCache, setPagesFromCache] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -193,18 +208,43 @@ export function NotesProvider({
     []
   );
 
+  const refreshOfflineNoteState = React.useCallback(async (userId: string) => {
+    const ids = await listOfflineBodyIds(userId).catch(() => []);
+    setCachedNoteIds(new Set(ids));
+    setPinnedNoteIds(getPinnedNoteIds(userId));
+  }, []);
+
+  const mergeWithLocalPages = React.useCallback((fresh: NotePageMeta[]) => {
+    const current = pagesRef.current;
+    if (current.length === 0) return fresh;
+    const byId = new Map(fresh.map((p) => [p.id, p]));
+    let mergedIds = fresh.map((p) => p.id);
+    for (const local of current) {
+      if (!byId.has(local.id)) {
+        mergedIds = dedupeSyncedNoteIds(mergedIds, local.id);
+        byId.set(local.id, local);
+      }
+    }
+    return mergedIds.map((id) => byId.get(id)!).filter(Boolean);
+  }, []);
+
   const loadPages = React.useCallback(async (userId: string) => {
     setLoading(true);
     setLoadError(null);
     try {
-      const next = await listPages(userId);
-      dispatch({ type: "set", pages: next });
+      const res = await listPagesLocalFirst(userId, (fresh) => {
+        setPagesFromCache(false);
+        dispatch({ type: "set", pages: mergeWithLocalPages(fresh) });
+      });
+      setPagesFromCache(res.fromCache);
+      dispatch({ type: "set", pages: mergeWithLocalPages(res.items) });
+      void refreshOfflineNoteState(userId);
     } catch (err) {
       setLoadError(messageOf(err, "Couldn't load your pages."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [mergeWithLocalPages, refreshOfflineNoteState]);
 
   const loadTemplates = React.useCallback(async (userId: string) => {
     try {
@@ -307,6 +347,7 @@ export function NotesProvider({
           tags: [],
           excerpt: "",
         });
+        setCachedNoteIds((prev) => new Set(prev).add(page.id));
         return page.id;
       } catch (err) {
         toast.error(messageOf(err, "Couldn't create the page"));
@@ -676,7 +717,16 @@ export function NotesProvider({
     []
   );
 
-  const loadPageBody = React.useCallback((userId: string, pageId: string) => loadBody(userId, pageId), []);
+  const loadPageBody = React.useCallback(
+    async (userId: string, pageId: string, options?: { onFresh?: (fresh: LoadedBody) => void }) => {
+      const loaded = await loadBody(userId, pageId, options);
+      if (loaded.content !== null) {
+        void refreshOfflineNoteState(userId);
+      }
+      return loaded;
+    },
+    [refreshOfflineNoteState],
+  );
 
   const savePageBody = React.useCallback(
     async (
@@ -693,9 +743,23 @@ export function NotesProvider({
           bodyRef: { kind: saved.store, key: pageId, bytes: saved.storedBytes, version: String(saved.rev) },
         },
       });
+      void refreshOfflineNoteState(userId);
       return saved;
     },
-    []
+    [refreshOfflineNoteState]
+  );
+
+  const togglePinOffline = React.useCallback(
+    async (userId: string, pageId: string) => {
+      const currentlyPinned = pinnedNoteIds.has(pageId);
+      const nextSet = setNotePinnedOffline(userId, pageId, !currentlyPinned);
+      setPinnedNoteIds(new Set(nextSet));
+      if (!currentlyPinned && getConnectivityState() === "online") {
+        await loadBody(userId, pageId).catch(() => {});
+        await refreshOfflineNoteState(userId);
+      }
+    },
+    [pinnedNoteIds, refreshOfflineNoteState],
   );
 
   const savePageText = React.useCallback(
@@ -785,11 +849,16 @@ export function NotesProvider({
       sidebarCollapsed,
       sidebarOpen,
       expandedPageIds,
+      cachedNoteIds,
+      pinnedNoteIds,
+      pagesFromCache,
       loading,
       loadError,
       error,
       loadPages,
       loadTemplates,
+      refreshOfflineNoteState,
+      togglePinOffline,
       setView,
       setSelectedPageId,
       setSearchQuery,
@@ -830,11 +899,16 @@ export function NotesProvider({
       sidebarCollapsed,
       sidebarOpen,
       expandedPageIds,
+      cachedNoteIds,
+      pinnedNoteIds,
+      pagesFromCache,
       loading,
       loadError,
       error,
       loadPages,
       loadTemplates,
+      refreshOfflineNoteState,
+      togglePinOffline,
       setView,
       setSelectedPageId,
       setSearchQuery,

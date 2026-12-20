@@ -20,6 +20,8 @@ import { detectExternalPlaylistProvider } from "@/lib/video-platforms/playlist";
 import type { PersonalPlaylist, VideoPlatform } from "@/types";
 import { ArrowLeft, Youtube, Facebook, Upload, CheckCircle2, Link2 } from "lucide-react";
 import { toast } from "sonner";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { useConnectivity } from "@/hooks/useConnectivity";
 
 interface PreviewVideo {
   title: string;
@@ -61,6 +63,7 @@ export default function ImportYouTubePlaylistPage() {
 
 function ImportContent() {
   const { user } = useAuth();
+  const { isOnline } = useConnectivity();
   const searchParams = useSearchParams();
   const [url, setUrl] = React.useState("");
   const [fetching, setFetching] = React.useState(false);
@@ -231,9 +234,11 @@ function ImportContent() {
                   onKeyDown={(e) => { if (e.key === "Enter") void handleFetch(); }}
                 />
               </div>
-              <Button onClick={() => void handleFetch()} disabled={fetching || !url.trim()}>
-                {fetching ? "Fetching…" : "Fetch"}
-              </Button>
+              <OfflineGuard reason="Fetching playlists needs an internet connection">
+                <Button onClick={() => void handleFetch()} disabled={fetching || !url.trim() || !isOnline}>
+                  {fetching ? "Fetching…" : "Fetch"}
+                </Button>
+              </OfflineGuard>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
           </CardContent>
@@ -300,9 +305,11 @@ function ImportContent() {
 
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => { setPreview(null); setUrl(""); }} disabled={importing}>Cancel</Button>
-                <Button onClick={handleImport} disabled={importing || preview.videos.length === 0}>
-                  <Upload className="h-4 w-4" /> {importing ? "Importing…" : `Import ${preview.videos.length} videos`}
-                </Button>
+                <OfflineGuard reason="Importing playlists needs an internet connection">
+                  <Button onClick={handleImport} disabled={importing || preview.videos.length === 0}>
+                    <Upload className="h-4 w-4" /> {importing ? "Importing…" : `Import ${preview.videos.length} videos`}
+                  </Button>
+                </OfflineGuard>
               </div>
             </CardContent>
           </Card>

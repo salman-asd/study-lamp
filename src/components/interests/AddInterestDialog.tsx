@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { usePlan } from "@/components/plan/PlanProvider";
 import { useAiLanguage } from "@/hooks/useAiLanguage";
@@ -118,33 +119,35 @@ export function AddInterestDialog({
       return;
     }
     const normalized = validation.normalized;
-    setSubmitting(true);
-    try {
-      const idToken = await user.getIdToken();
-      const response = await fetch("/api/ai/roadmap/clarify", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: normalized, kind: "topic", language: languageForRequest }),
-      });
-      const result = await response.json().catch(() => ({ ambiguous: false }));
-      if (response.ok && result?.ambiguous && Array.isArray(result.options) && result.options.length > 0) {
-        setOptions(
-          result.options
-            .filter((item: unknown): item is ClarifyOption =>
-              !!item && typeof item === "object" && typeof (item as ClarifyOption).label === "string"
-            )
-            .map((item: ClarifyOption) => ({
-              label: item.label,
-              description: typeof item.description === "string" ? item.description : "",
-            }))
-        );
-        setPendingName(normalized);
-        return;
+    if (getConnectivityState() === "online" && (typeof navigator === "undefined" || navigator.onLine)) {
+      setSubmitting(true);
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch("/api/ai/roadmap/clarify", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: normalized, kind: "topic", language: languageForRequest }),
+        });
+        const result = await response.json().catch(() => ({ ambiguous: false }));
+        if (response.ok && result?.ambiguous && Array.isArray(result.options) && result.options.length > 0) {
+          setOptions(
+            result.options
+              .filter((item: unknown): item is ClarifyOption =>
+                !!item && typeof item === "object" && typeof (item as ClarifyOption).label === "string"
+              )
+              .map((item: ClarifyOption) => ({
+                label: item.label,
+                description: typeof item.description === "string" ? item.description : "",
+              }))
+          );
+          setPendingName(normalized);
+          return;
+        }
+      } catch {
+        // Best-effort clarification: fall through and create the interest as typed.
+      } finally {
+        setSubmitting(false);
       }
-    } catch {
-      // Best-effort clarification: fall through and create the interest as typed.
-    } finally {
-      setSubmitting(false);
     }
     await createInterest(normalized);
   }

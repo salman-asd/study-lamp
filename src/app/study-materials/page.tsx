@@ -22,9 +22,12 @@ import { DriveImportPanel } from "@/components/drive/DriveImportPanel";
 import { SearchableTagMultiSelect, SelectedTagChips, TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
 import {
   deletePersonalDocument,
-  listPersonalDocuments,
+  listPersonalDocumentsLocalFirst,
   updatePersonalDocumentClassification,
 } from "@/lib/firestore/personalDocuments";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import { listCategories, listTags } from "@/lib/firestore/categoriesTags";
 import { listDriveConnections } from "@/lib/driveClient";
 import { driveThumbnailMarker } from "@/lib/driveThumbnailMarker";
@@ -87,6 +90,7 @@ function StudyMaterialsContent() {
     ? requestedType as StudyMaterialTypeFilter
     : "all";
   const [documents, setDocuments] = React.useState<PersonalDocument[]>([]);
+  const [fromCache, setFromCache] = React.useState(false);
   const [categories, setCategories] = React.useState<Category[]>([]);
   const [tags, setTags] = React.useState<Tag[]>([]);
   const [connections, setConnections] = React.useState<DriveConnectionSummary[]>([]);
@@ -111,7 +115,12 @@ function StudyMaterialsContent() {
     if (!user) return;
     setLoading(true);
     try {
-      setDocuments(await listPersonalDocuments(user.uid));
+      const res = await listPersonalDocumentsLocalFirst(user.uid, (fresh) => {
+        setDocuments(fresh);
+        setFromCache(false);
+      });
+      setDocuments(res.documents);
+      setFromCache(res.fromCache);
     } catch (error: unknown) {
       toast.error(errorMessage(error, "Failed to load your study materials."));
     } finally {
@@ -123,10 +132,11 @@ function StudyMaterialsContent() {
 
   React.useEffect(() => {
     if (!user) return;
+    const isOnlineNow = getConnectivityState() === "online" && (typeof navigator === "undefined" || navigator.onLine);
     void Promise.all([
       listCategories(user.uid).catch(() => []),
       listTags().catch(() => []),
-      user.getIdToken().then((idToken) => listDriveConnections(idToken)).catch(() => []),
+      isOnlineNow ? user.getIdToken().then((idToken) => listDriveConnections(idToken)).catch(() => []) : Promise.resolve([]),
     ]).then(([nextCategories, nextTags, nextConnections]) => {
       setCategories(nextCategories);
       setTags(nextTags);
@@ -210,12 +220,16 @@ function StudyMaterialsContent() {
       <div className="mx-auto max-w-6xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-semibold">Study Materials</h1>
+            <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
+              Study Materials <OfflineCopyBadge fromCache={fromCache} />
+            </h1>
             <p className="text-sm text-muted-foreground">Your PDFs, Word documents, presentations, and spreadsheets.</p>
           </div>
-          <Button size="sm" className="gap-1.5" onClick={() => setImportOpen(true)}>
-            <Plus className="h-4 w-4" /> Add material
-          </Button>
+          <OfflineGuard reason="Importing files requires Google Drive">
+            <Button size="sm" className="gap-1.5" onClick={() => setImportOpen(true)}>
+              <Plus className="h-4 w-4" /> Add material
+            </Button>
+          </OfflineGuard>
         </header>
 
         <Tabs value={activeType} onValueChange={changeType}>

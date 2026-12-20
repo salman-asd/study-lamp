@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { applyGoogleSync, getGoogleSyncStatus, GoogleApiError, isAmbiguousConnectionError, planGoogleSync, type GoogleSyncPlanResponse } from "@/lib/googleClient";
 import { countActionableItems, isAutoCheckDue, readCalendarFlag, readLastAutoCheck, readSyncConnectionId, writeCalendarFlag, writeLastAutoCheck, writeSyncConnectionId } from "@/lib/googleCalendarFlag";
 import { describeApplyOutcome, describeResultCode, summarizeApplyResults } from "@/lib/syncMessages";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { ConfirmApplyPayload } from "@/components/sync/ConfirmChangesDialog";
 
 export interface CalendarSyncOutcome {
@@ -95,6 +96,7 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): CalendarS
 
   const checkAll = useCallback<CalendarSyncController["checkAll"]>(async ({ force = false, openDialog = false, announceEmpty = false } = {}) => {
     if (!user || !enabledRef.current) return null;
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) return null;
     if (!force && !isAutoCheckDue(readLastAutoCheck(user.uid), Date.now())) return null;
     setChecking(true);
     try {
@@ -123,15 +125,19 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): CalendarS
     (async () => {
       let flag = readCalendarFlag(user.uid);
       if (flag === null) {
-        try {
-          const status = await getGoogleSyncStatus(await user.getIdToken(), currentConnectionId());
-          flag = status.enabled;
-          writeCalendarFlag(user.uid, flag);
-          if (flag && status.connectionId) writeSyncConnectionId(user.uid, "calendar", status.connectionId);
-        } catch (error) {
-          // Several connections with Calendar on: tell the user instead of quietly doing nothing (audit M2).
-          if (isAmbiguousConnectionError(error)) setConnectionProblem(true);
+        if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) {
           flag = false;
+        } else {
+          try {
+            const status = await getGoogleSyncStatus(await user.getIdToken(), currentConnectionId());
+            flag = status.enabled;
+            writeCalendarFlag(user.uid, flag);
+            if (flag && status.connectionId) writeSyncConnectionId(user.uid, "calendar", status.connectionId);
+          } catch (error) {
+            // Several connections with Calendar on: tell the user instead of quietly doing nothing (audit M2).
+            if (isAmbiguousConnectionError(error)) setConnectionProblem(true);
+            flag = false;
+          }
         }
       }
       if (cancelled) return;
@@ -144,6 +150,7 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): CalendarS
 
   const checkGoal = useCallback(async (goalId: string) => {
     if (!user || !enabledRef.current) return;
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
     try {
       const idToken = await user.getIdToken();
       const result = await planGoogleSync(idToken, [goalId], currentConnectionId());

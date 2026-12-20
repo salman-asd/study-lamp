@@ -2,20 +2,30 @@ import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, increment,
   limit, orderBy, query, serverTimestamp, updateDoc, writeBatch,
 } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import type { Playlist, Video } from "@/types";
 
 const playlistsCol = () => collection(db, "playlists");
 const videosCol = (playlistId: string) => collection(db, "playlists", playlistId, "videos");
 
-export async function listPlaylists(includeArchived = false): Promise<Playlist[]> {
-  const snap = await getDocs(query(playlistsCol(), limit(100)));
-  const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Playlist);
-  return includeArchived ? all : all.filter((p) => p.visibility !== "archived");
+export async function listPlaylists(
+  includeArchived = false,
+  onFresh?: (items: Playlist[]) => void,
+): Promise<Playlist[]> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => {
+    const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Playlist);
+    return includeArchived ? all : all.filter((p) => p.visibility !== "archived");
+  };
+  const { data: snap } = await readLocalFirst(
+    query(playlistsCol(), limit(100)),
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return mapSnap(snap);
 }
 
 export async function getPlaylist(playlistId: string): Promise<Playlist | null> {
-  const snap = await getDoc(doc(db, "playlists", playlistId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "playlists", playlistId));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as Playlist) : null;
 }
 
@@ -59,14 +69,22 @@ export async function deletePlaylist(playlistId: string) {
   await batch.commit();
 }
 
-export async function listVideos(playlistId: string): Promise<Video[]> {
+export async function listVideos(
+  playlistId: string,
+  onFresh?: (items: Video[]) => void,
+): Promise<Video[]> {
   const q = query(videosCol(playlistId), orderBy("order", "asc"));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, playlistId, ...d.data() }) as Video);
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, playlistId, ...d.data() }) as Video);
+  const { data: snap } = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return mapSnap(snap);
 }
 
 export async function getVideo(playlistId: string, videoId: string): Promise<Video | null> {
-  const snap = await getDoc(doc(db, "playlists", playlistId, "videos", videoId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "playlists", playlistId, "videos", videoId));
   return snap.exists() ? ({ id: snap.id, playlistId, ...snap.data() } as Video) : null;
 }
 

@@ -1,7 +1,7 @@
 import {
   addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where, writeBatch,
 } from "@/lib/firestore/instrumented";
-import { readDocs } from "@/lib/firestore/readThrough";
+import { readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import type { AppNotification, NotificationType } from "@/types";
 
@@ -24,10 +24,23 @@ const notificationsCol = (uid: string) => collection(db, "users", uid, "notifica
  * `max` keeps a long-lived account from pulling its entire history into the
  * bell dropdown.
  */
-export async function listNotifications(uid: string, max = 25): Promise<AppNotification[]> {
+export async function listNotificationsLocalFirst(
+  uid: string,
+  max = 25,
+  onFresh?: (items: AppNotification[]) => void,
+): Promise<{ notifications: AppNotification[]; fromCache: boolean }> {
   const q = query(notificationsCol(uid), orderBy("createdAt", "desc"), limit(max));
-  const { data: snap } = await readDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AppNotification);
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AppNotification);
+  const { data: snap, fromCache } = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return { notifications: mapSnap(snap), fromCache };
+}
+
+export async function listNotifications(uid: string, max = 25): Promise<AppNotification[]> {
+  return (await listNotificationsLocalFirst(uid, max)).notifications;
 }
 
 /**
@@ -39,7 +52,7 @@ export async function listNotifications(uid: string, max = 25): Promise<AppNotif
 export async function countUnreadNotifications(uid: string): Promise<number> {
   try {
     const q = query(notificationsCol(uid), where("read", "==", false));
-    const { data: snap } = await readDocs(q);
+    const { data: snap } = await readLocalFirst(q);
     return snap.size;
   } catch {
     return 0;

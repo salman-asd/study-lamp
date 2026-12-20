@@ -21,6 +21,7 @@ import { categoryDisplayName, resolveLinkStep } from "@/lib/linkStepRef";
 import type { LearningRoadmap, LinkBookmark } from "@/types";
 import { AddLinkDialog, type AddLinkPrefill } from "./AddLinkDialog";
 import { ImportBookmarksDialog } from "./ImportBookmarksDialog";
+import { SyncDot } from "@/components/pwa/SyncDot";
 
 type SortMode = "newest" | "title" | "domain";
 type GroupMode = LinkGroupBy | "none";
@@ -279,13 +280,16 @@ export function LinksTab({
           {letterAvatar(link.url)}
         </span>
         <div className="min-w-0 flex-1">
-          {href ? (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm font-medium hover:underline">
-              {link.title || link.url}
-            </a>
-          ) : (
-            <span className="line-clamp-2 text-sm font-medium">{link.title || link.url}</span>
-          )}
+          <div className="flex items-start gap-1.5">
+            {href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm font-medium hover:underline">
+                {link.title || link.url}
+              </a>
+            ) : (
+              <span className="line-clamp-2 text-sm font-medium">{link.title || link.url}</span>
+            )}
+            <SyncDot kind="link" id={link.id} className="mt-1" />
+          </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             <span className="truncate">{domain}</span>
             {link.folder && <span>· {link.folder}</span>}

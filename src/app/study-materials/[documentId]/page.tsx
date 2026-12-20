@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useOfflineRouteParams, resolveRouteParam } from "@/hooks/useOfflineRouteParams";
 import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -56,7 +58,9 @@ function useViewportWidth(): number {
 }
 
 function StudyMaterialDetailContent() {
-  const { documentId } = useParams<{ documentId: string }>();
+  const params = useParams<{ documentId: string }>();
+  const { mounted, primaryId } = useOfflineRouteParams();
+  const documentId = resolveRouteParam(params?.documentId, primaryId);
   const { user } = useAuth();
   const [doc, setDoc] = React.useState<PersonalDocument | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -76,7 +80,11 @@ function StudyMaterialDetailContent() {
 
   React.useEffect(() => {
     (async () => {
-      if (!user || !documentId) return;
+      if (!mounted) return;
+      if (!user || !documentId) {
+        if (user && !documentId) setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const [fetchedDoc, cachedSummary, cachedNote, cachedAnnotations] = await Promise.all([
@@ -96,7 +104,7 @@ function StudyMaterialDetailContent() {
         setLoading(false);
       }
     })();
-  }, [user, documentId, setSummary, setNote, setNotePageNumber, setAnnotations]);
+  }, [mounted, user, documentId, setSummary, setNote, setNotePageNumber, setAnnotations]);
 
   // "Just this document" choice, kept only for this browser tab.
   React.useEffect(() => {
@@ -239,12 +247,28 @@ function StudyMaterialDetailContent() {
     return data.text;
   }
 
-  if (loading) {
+  if (!mounted || loading) {
     return <AppShell><div className="mx-auto max-w-4xl space-y-4"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-[500px] w-full" /></div></AppShell>;
   }
 
   if (!doc) {
-    return <AppShell><div className="mx-auto max-w-4xl"><p className="text-muted-foreground">Document not found.</p></div></AppShell>;
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-lg space-y-3 py-12 text-center">
+          <p className="font-display text-lg font-medium">
+            {isOnline ? "Document not found." : "This study material is not available offline yet"}
+          </p>
+          {!isOnline && (
+            <p className="text-sm text-muted-foreground">
+              Open or pin this document while connected to read it offline.
+            </p>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <Link href="/study-materials">Back to Study Materials</Link>
+          </Button>
+        </div>
+      </AppShell>
+    );
   }
 
   const driveViewUrl = `https://drive.google.com/file/d/${doc.driveFileId}/view`;
@@ -296,7 +320,9 @@ function StudyMaterialDetailContent() {
                 <Download className="mr-1.5 h-4 w-4" />Download
               </Button>
             </OfflineGuard>
-            <GoogleAppendMenu doc={doc} />
+            <OfflineGuard reason="Exporting to Google Docs or Sheets needs an internet connection">
+              <GoogleAppendMenu doc={doc} />
+            </OfflineGuard>
             {googleUrl && <Button asChild variant="outline" size="sm"><a href={googleUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" />Open in Google</a></Button>}
             <Button asChild variant="outline" size="sm"><a href={driveViewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" />Open in Drive</a></Button>
           </div>

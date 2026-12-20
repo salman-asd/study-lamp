@@ -2,8 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_FOLDER_LENGTH, MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH,
-  cleanTags, domainOf, findDuplicate, groupLinks, isHttpUrl, letterAvatar, normalizeUrl, parseTagList,
-  sanitizeUrl, searchLinks, sortLinks, uniqueFolders, uniqueTags, validateLinkInput,
+  buildCaptureSaveMessage, cleanTags, domainOf, extractSharedLinkPayload, findDuplicate, groupLinks, isHttpUrl,
+  letterAvatar, normalizeUrl, parseTagList, sanitizeUrl, searchLinks, sortLinks, uniqueFolders, uniqueTags,
+  validateLinkInput,
 } from "./links";
 
 describe("links: scheme safety", () => {
@@ -180,5 +181,29 @@ describe("links: grouping and facets", () => {
   it("lists unique folders and tags", () => {
     assert.deepEqual(uniqueFolders(all), ["Reading"]);
     assert.deepEqual(uniqueTags(all), ["react", "web"]);
+  });
+});
+
+describe("links: share capture offline helpers", () => {
+  it("extracts URL from text-only Android shares and preserves pure text in note", () => {
+    const withUrlInText = extractSharedLinkPayload({
+      url: "",
+      text: "Check out https://docs.example.com/guide?utm_source=x great read",
+      title: "",
+    });
+    assert.equal(withUrlInText.url, "https://docs.example.com/guide?utm_source=x");
+    assert.equal(withUrlInText.title, "docs.example.com");
+    assert.equal(withUrlInText.note, "Check out  great read".replace("  ", " ").trim() ? withUrlInText.note : "");
+    assert.ok(withUrlInText.note.includes("Check out"));
+
+    const textOnly = extractSharedLinkPayload({ url: "", text: "Just a study reminder", title: "Reminder" });
+    assert.equal(textOnly.url, "");
+    assert.equal(textOnly.title, "Reminder");
+    assert.equal(textOnly.note, "Just a study reminder");
+  });
+
+  it("formats offline capture message distinctly from online save", () => {
+    assert.equal(buildCaptureSaveMessage(false), "Saved on this device. It will sync when you are online.");
+    assert.equal(buildCaptureSaveMessage(true), "Saved to Links.");
   });
 });

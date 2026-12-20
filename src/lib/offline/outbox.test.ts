@@ -15,6 +15,7 @@ import {
   type OutboxEntry,
   type FailedEntry,
 } from "./outbox";
+import { withWebLock } from "./locks";
 
 describe("outbox pure helpers", () => {
   it("orders entries oldest-first", () => {
@@ -112,5 +113,37 @@ describe("outbox pure helpers", () => {
     assert.equal(s3.queued, 1);
     assert.strictEqual(s3, getOutboxCountsSnapshot());
     await clearOutbox();
+  });
+
+  it("uses Web Locks when available, skips when busy, and falls back when absent", async () => {
+    let ran = 0;
+    const fallback = await withWebLock("sl-flush", async () => {
+      ran++;
+      return "ok";
+    }, null);
+    assert.deepEqual(fallback, { acquired: true, result: "ok" });
+    assert.equal(ran, 1);
+
+    const busy = await withWebLock(
+      "sl-flush",
+      async () => {
+        ran++;
+        return "should-not-run";
+      },
+      { request: async (_name, _opts, cb) => cb(null) },
+    );
+    assert.deepEqual(busy, { acquired: false });
+    assert.equal(ran, 1);
+
+    const granted = await withWebLock(
+      "sl-flush",
+      async () => {
+        ran++;
+        return "locked-ok";
+      },
+      { request: async (_name, _opts, cb) => cb({ name: "sl-flush" }) },
+    );
+    assert.deepEqual(granted, { acquired: true, result: "locked-ok" });
+    assert.equal(ran, 2);
   });
 });

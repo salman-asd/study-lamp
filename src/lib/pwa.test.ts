@@ -4,6 +4,7 @@ import {
   IOS_HINT_COOLDOWN_MS,
   detectPwaPlatform,
   mapAuthErrorCode,
+  shouldShowHeaderInstallOption,
   shouldShowInstallHint,
   shouldSignOutOnAuthError,
 } from "./pwa";
@@ -54,5 +55,11 @@ describe("pwa platform and auth helpers", () => {
     assert.equal(shouldSignOutOnAuthError({ code: "unavailable" }), false);
     assert.equal(shouldSignOutOnAuthError({ code: "auth/user-disabled" }), true);
     assert.equal(shouldSignOutOnAuthError(new Error("offline")), false);
+  });
+
+  it("shows header Install app option only when installable and not standalone", () => {
+    assert.equal(shouldShowHeaderInstallOption({ canInstall: true, isStandalone: false }), true);
+    assert.equal(shouldShowHeaderInstallOption({ canInstall: false, isStandalone: false }), false);
+    assert.equal(shouldShowHeaderInstallOption({ canInstall: true, isStandalone: true }), false);
   });
 });

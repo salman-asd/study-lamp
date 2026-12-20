@@ -27,6 +27,8 @@ import { cn } from "@/lib/utils";
 import { useTour } from "@/components/tour/TourProvider";
 import { ChangePasswordDialog } from "@/components/auth/ChangePasswordDialog";
 import { useShortcutHandler, useShortcuts } from "@/components/shortcuts/ShortcutsProvider";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
+import { shouldShowHeaderInstallOption } from "@/lib/pwa";
 import { tourForPath } from "@/lib/tour/tours";
 import type { AppNotification, PersonalPlaylist } from "@/types";
 
@@ -46,6 +48,7 @@ export function Header({ onMenuClick, onSearch }: { onMenuClick?: () => void; on
   const [notifications, setNotifications] = React.useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [notificationsBusy, setNotificationsBusy] = React.useState(false);
+  const pwa = usePwaInstall();
 
   const uid = user?.uid;
 
@@ -112,7 +115,8 @@ export function Header({ onMenuClick, onSearch }: { onMenuClick?: () => void; on
   const recent = React.useMemo(() => recentNotifications(notifications), [notifications]);
 
   async function handleLogout() {
-    await logout();
+    const signedOut = await logout();
+    if (!signedOut) return;
     router.push("/login");
     toast.success("Logged out");
   }
@@ -311,6 +315,11 @@ export function Header({ onMenuClick, onSearch }: { onMenuClick?: () => void; on
             <DropdownMenuItem onClick={() => router.push("/settings")}>
               <Settings className="h-4 w-4" /> Settings
             </DropdownMenuItem>
+            {shouldShowHeaderInstallOption(pwa) && (
+              <DropdownMenuItem onSelect={() => { void pwa.promptInstall(); }}>
+                <Download className="h-4 w-4" /> Install app
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => { setTimeout(openHelp, 0); }}>
               <Keyboard className="h-4 w-4" /> Keyboard shortcuts

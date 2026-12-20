@@ -341,7 +341,7 @@ export function RoadmapDiagram({
           </Button>
           {isReference && graph.sourceUrl && (
             <Button asChild type="button" size="icon" variant="outline" className="h-7 w-7" title="Open on roadmap.sh">
-              <a href={graph.sourceUrl} target="_blank" rel="noreferrer">
+              <a href={graph.sourceUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </Button>

@@ -7,10 +7,12 @@
  * else may be edited.
  */
 import {
-  collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
+  collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "@/lib/firestore/instrumented";
+import { readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
+import { markItemUnsynced } from "@/lib/offline/syncIds";
 import {
   cleanTags, findDuplicate, MAX_LINKS, MAX_NOTE_LENGTH, MAX_TITLE_LENGTH, normalizeUrl, validateLinkInput,
   type LinkInput,
@@ -34,11 +36,28 @@ export type AddLinkOutcome =
   | { status: "invalid"; errors: string[] }
   | { status: "limit" };
 
+/** All saved links, newest first, at most 500 (BK-D5). Local-first with background refresh. */
+export async function listLinksLocalFirst(
+  uid: string,
+  onFresh?: (items: LinkBookmark[]) => void,
+): Promise<{ items: LinkBookmark[]; fromCache: boolean; refreshPromise?: Promise<unknown> }> {
+  const q = query(col(uid), orderBy("createdAt", "desc"), limit(MAX_LINKS));
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LinkBookmark);
+  const res = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return {
+    items: mapSnap(res.data),
+    fromCache: res.fromCache,
+    refreshPromise: res.refreshPromise,
+  };
+}
+
 /** All saved links, newest first, at most 500 (BK-D5). */
 export async function listLinks(uid: string): Promise<LinkBookmark[]> {
-  const q = query(col(uid), orderBy("createdAt", "desc"), limit(MAX_LINKS));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LinkBookmark);
+  return (await listLinksLocalFirst(uid)).items;
 }
 
 interface CleanLinkFields {
@@ -82,18 +101,21 @@ export async function addLink(
   options?: { source?: LinkSource; existing?: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title">>; existingCount?: number },
 ): Promise<AddLinkOutcome> {
   const source = options?.source ?? "manual";
-  if (typeof options?.existingCount === "number" && options.existingCount >= MAX_LINKS) return { status: "limit" };
-
   const fields = cleanLinkFields(input, source);
   if ("errors" in fields) return { status: "invalid", errors: fields.errors };
 
-  if (options?.existing && options.existing.length > 0) {
-    const duplicate = findDuplicate(options.existing, fields.url);
+  // Always check duplicates and cap against the full local list (reading from cache when caller didn't supply it).
+  const existing = options?.existing ?? (await listLinks(uid).catch(() => []));
+  const existingCount = options?.existingCount ?? existing.length;
+  if (existingCount >= MAX_LINKS) return { status: "limit" };
+
+  if (existing.length > 0) {
+    const duplicate = findDuplicate(existing, fields.url);
     if (duplicate) return { status: "duplicate", existing: duplicate };
   }
 
   const docRef = doc(col(uid));
-  await awaitFirestoreWrite(
+  const writeResult = await awaitFirestoreWrite(
     setDoc(docRef, {
       ...fields,
       createdAt: serverTimestamp(),
@@ -101,6 +123,7 @@ export async function addLink(
     }),
     "Couldn't sync this saved link. Reconnect and try again.",
   );
+  if (writeResult.queued) markItemUnsynced("link", docRef.id);
   return {
     status: "added",
     id: docRef.id,
@@ -137,10 +160,11 @@ function linkUpdateFields(patch: LinkUpdate): Record<string, unknown> {
 /** Updates the editable fields only (never `url` / `urlKey`; rules enforce it). */
 export async function updateLink(uid: string, linkId: string, patch: LinkUpdate): Promise<void> {
   const data = { ...linkUpdateFields(patch), updatedAt: serverTimestamp() };
-  await awaitFirestoreWrite(
+  const writeResult = await awaitFirestoreWrite(
     updateDoc(doc(db, "users", uid, "links", linkId), data),
     "Couldn't sync this saved-link change. Reconnect and try again.",
   );
+  if (writeResult.queued) markItemUnsynced("link", linkId);
 }
 
 /**
@@ -162,7 +186,10 @@ export async function updateLinksInBatches(
     for (const item of chunk) {
       batch.update(doc(db, "users", uid, "links", item.id), item.data);
     }
-    await awaitFirestoreWrite(batch.commit(), "Couldn't sync the saved-link changes. Reconnect and try again.");
+    const writeResult = await awaitFirestoreWrite(batch.commit(), "Couldn't sync the saved-link changes. Reconnect and try again.");
+    if (writeResult.queued) {
+      for (const item of chunk) markItemUnsynced("link", item.id);
+    }
   }
 }
 
@@ -212,8 +239,11 @@ export async function addLinksInBatches(
     const batch = writeBatch(db);
     const chunk = pending.slice(offset, offset + MAX_LINK_WRITES_PER_BATCH);
     for (const item of chunk) batch.set(item.ref, item.data);
-    await awaitFirestoreWrite(batch.commit(), "Couldn't sync the imported links. Reconnect and try again.");
-    for (const item of chunk) created.push(item.link);
+    const writeResult = await awaitFirestoreWrite(batch.commit(), "Couldn't sync the imported links. Reconnect and try again.");
+    for (const item of chunk) {
+      if (writeResult.queued) markItemUnsynced("link", item.link.id);
+      created.push(item.link);
+    }
   }
   return created;
 }

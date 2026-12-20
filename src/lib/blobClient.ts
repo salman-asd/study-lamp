@@ -16,6 +16,7 @@ export interface LocalBlobStore {
   get(id: string): Promise<LocalBlobRecord | undefined>;
   put(record: LocalBlobRecord): Promise<void>;
   clearAll(): Promise<void>;
+  countDirty?: () => Promise<number>;
 }
 export interface RemoteResponse { status: number; body: unknown }
 
@@ -181,6 +182,11 @@ export function createMemoryBlobStore(): LocalBlobStore {
     async get(id) { return records.get(id); },
     async put(record) { records.set(record.id, record); },
     async clearAll() { records.clear(); },
+    async countDirty() {
+      let n = 0;
+      for (const r of records.values()) if (r.dirty) n++;
+      return n;
+    },
   };
 }
 
@@ -206,5 +212,13 @@ export function createIndexedDbBlobStore(): LocalBlobStore {
     get: (id) => run("readonly", (store) => store.get(id) as IDBRequest<LocalBlobRecord | undefined>),
     put: async (record) => { await run("readwrite", (store) => store.put(record)); },
     clearAll: async () => { await run("readwrite", (store) => store.clear()); },
+    countDirty: async () => {
+      try {
+        const all = await run("readonly", (store) => store.getAll() as IDBRequest<LocalBlobRecord[]>);
+        return all.filter((r) => r.dirty).length;
+      } catch {
+        return 0;
+      }
+    },
   };
 }

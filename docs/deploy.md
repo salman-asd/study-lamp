@@ -97,13 +97,23 @@ Vercel caps this by plan, and the cap can change. Check the current limits in th
 The app uses a hand-written `public/sw.js` (with shared routing rules in `public/sw-routing.js`) and does not cache API or Firebase traffic. Cache versioning is automatic via `NEXT_PUBLIC_BUILD_ID` (`VERCEL_GIT_COMMIT_SHA` or build timestamp in `next.config.js`), registered as `/sw.js?v=<NEXT_PUBLIC_BUILD_ID>`. Pinned offline files live in the unversioned `sl-pin-v1` cache and survive app updates.
 
 1. Confirm `/sw.js` and `/sw-routing.js` are served with `no-cache, no-store, must-revalidate`.
-2. Confirm PNG icons exist under `public/icons/`; `icon-maskable-512.png` keeps safe-zone padding and `apple-touch-icon.png` has no transparent pixels.
+2. Confirm PNG icons exist under `public/icons/` (`icon-192.v2.png`, `icon-512.v2.png`, `icon-maskable-512.v2.png` with opaque background, `apple-touch-icon.v2.png` opaque, and `icon-monochrome-512.v2.png` transparent white glyph) via `node scripts/checkIcons.mjs` (or `npm test`).
 3. Keep Vercel and Hostinger on the same Firebase auth configuration. Install from one canonical origin (the app is installed separately per origin).
-4. **Production-build test routine** (the service worker only registers in production): run `npm run build && npm start`, open DevTools → Application → Manifest & Service Workers, visit main routes, switch Network to Offline, reload visited routes (must render) and an unvisited route (must render `/offline`).
+4. **Production-build test routine** (the service worker only registers in production): run `npm run build && npm start`, open DevTools → Application → Manifest & Service Workers, visit main routes (or click **Prepare now** in Settings → General → Offline until modules show Ready), switch Network to Offline, reload visited routes and dynamic shell routes (`/notes/<id>`, `/study-materials/<id>`, `/video/<id>`, `/playlists/<id>`) to verify they render in-page offline states rather than `chrome://error`, and test an unvisited non-shell route to verify `/offline` renders.
 
 Firestore also uses a persistent, multi-tab IndexedDB cache on web clients (disabled when **Shared-device mode** is enabled in Settings → General → Offline). Previously loaded notes and saved items are available on that device while offline, and queued writes sync when reconnected. Note drafts and note bodies are encrypted in the app's local IndexedDB vault.
 
 When a new worker waits, open tabs receive a `BroadcastChannel("sl-sw")` update notice and show a reload action instead of restarting silently. Do not trigger `SKIP_WAITING` automatically on first install or while a user is editing.
+
+### Changing the icon
+
+1. Update the SVG sources under `public/icons/` (`source-any.svg`, `source-maskable.svg`, `source-apple.svg`, `source-monochrome.svg`) and `src/app/icon.svg`. Keep stroke weights at `2` inside the 24x24 glyph group so scaling does not swallow the logo.
+2. Rebuild the PNGs with `node scripts/generateIcons.mjs` and verify them with `node scripts/checkIcons.mjs` (also run automatically by `npm test`).
+3. Bump the version suffix in the icon filenames (for example `.v2.png` → `.v3.png`) and update `src/app/manifest.ts`, `src/app/layout.tsx` (`metadata.icons.apple`), and `PRECACHE` in `public/sw.js`. Keep the previous version's PNGs for one release so already-open clients do not 404, then delete them.
+4. Refresh existing installs per platform:
+   - **Android Chrome:** WebAPK icons update automatically within a few days; for immediate update, uninstall and reinstall the app.
+   - **iPhone / iPad (Safari):** Remove the home-screen icon and use Share → **Add to Home Screen** again (iOS does not refresh home-screen icons automatically).
+   - **Desktop Chrome / Edge:** Uninstall the app (`chrome://apps` or app menu → Uninstall) and install again.
 
 ## Content-Security-Policy
 

@@ -30,6 +30,25 @@
     "/settings/general",
   ]);
 
+  const PROTECTED_SHELL_PATHS = new Set([
+    "/offline",
+    "/dashboard",
+    "/playlists",
+    "/library",
+    "/study-materials",
+    "/notes",
+    "/learning",
+    "/goals",
+    "/roadmap",
+    "/saved",
+    "/capture",
+    "/settings/general",
+    "/study-materials/__shell",
+    "/video/__shell",
+    "/playlists/__shell",
+    "/playlists/__shell/__shell",
+  ]);
+
   function getHeader(headers, name) {
     if (!headers) return null;
     const lower = name.toLowerCase();
@@ -171,6 +190,24 @@
     return STATIC_SECTION_ROUTES.has(candidate) ? candidate : null;
   }
 
+  /**
+   * Maps dynamic URLs of client-driven sections to their cached shell path (P2b).
+   * Used ONLY offline when the exact URL is absent from Cache Storage.
+   */
+  function dynamicShellFallback(pathname) {
+    const p = String(pathname || "/").split("?")[0];
+    const segments = p.split("/").filter(Boolean);
+    if (segments.length < 2) return null;
+    const section = segments[0];
+    if (section === "notes") return "/notes";
+    if (section === "study-materials") return "/study-materials/__shell";
+    if (section === "video") return "/video/__shell";
+    if (section === "playlists" && segments[1] !== "import") {
+      return segments.length >= 3 ? "/playlists/__shell/__shell" : "/playlists/__shell";
+    }
+    return null;
+  }
+
   function isCacheableResponse(response) {
     if (!response) return false;
     if (response.type === "opaque" || response.type === "opaqueredirect") return false;
@@ -179,10 +216,91 @@
     return true;
   }
 
-  function keysToTrim(keys, maxEntries) {
+  function isProtectedShellKey(key, protectedPaths) {
+    const raw = typeof key === "string" ? key : key && typeof key.url === "string" ? key.url : "";
+    if (!raw) return false;
+    try {
+      const parsed = new URL(raw, "https://localhost");
+      const set =
+        protectedPaths instanceof Set
+          ? protectedPaths
+          : Array.isArray(protectedPaths)
+            ? new Set(protectedPaths)
+            : PROTECTED_SHELL_PATHS;
+      return set.has(parsed.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function keysToTrim(keys, maxEntries, protectedPaths) {
     const limit = Math.max(0, Math.floor(maxEntries));
     if (!Array.isArray(keys) || keys.length <= limit) return [];
-    return keys.slice(0, keys.length - limit);
+    const excess = keys.length - limit;
+    const toDelete = [];
+    for (let i = 0; i < keys.length && toDelete.length < excess; i++) {
+      const key = keys[i];
+      if (isProtectedShellKey(key, protectedPaths)) continue;
+      toDelete.push(key);
+    }
+    return toDelete;
+  }
+
+  function extractNextStaticAssets(html, baseOrigin) {
+    if (typeof html !== "string" || !html) return [];
+    const normalized = html.replace(/\\\//g, "/");
+    const regex = /(?:^|["'=(\s,])((?:https?:\/\/[^"'\s<>)]+)?\/_next\/static\/[^"'\s<>)]+\.(?:js|css|woff2?)(?:\?[^"'\s<>)]*)?)/gi;
+    const seen = new Set();
+    const out = [];
+    let match;
+    while ((match = regex.exec(normalized)) !== null) {
+      const candidate = match[1];
+      let parsed;
+      try {
+        parsed = new URL(candidate, baseOrigin || "https://localhost");
+      } catch {
+        continue;
+      }
+      if (baseOrigin && parsed.origin !== baseOrigin) continue;
+      const pathname = parsed.pathname;
+      if (!pathname.startsWith("/_next/static/")) continue;
+      if (pathname.startsWith("/api/") || pathname === "/api") continue;
+      const pathWithSearch = pathname + parsed.search;
+      if (seen.has(pathWithSearch)) continue;
+      seen.add(pathWithSearch);
+      out.push(pathWithSearch);
+    }
+    return out;
+  }
+
+  function isRouteReady(info) {
+    if (!info || info.html !== true) return false;
+    const found = Number(info.chunksFound || 0);
+    const cached = Number(info.chunksCached || 0);
+    return found > 0 && cached >= found;
+  }
+
+  function mapRouteReadiness(defs, routeInfoMap, preparedAtMap) {
+    if (!Array.isArray(defs)) return [];
+    const infoMap = routeInfoMap || {};
+    const prepMap = preparedAtMap || {};
+    return defs.map((def) => {
+      const info = infoMap[def.route];
+      const html = Boolean(info && info.html);
+      const chunksFound = info && typeof info.chunksFound === "number" ? info.chunksFound : 0;
+      const chunksCached = info && typeof info.chunksCached === "number" ? info.chunksCached : 0;
+      const ok = isRouteReady({ html, chunksFound, chunksCached });
+      const preparedAt = typeof prepMap[def.route] === "number" ? prepMap[def.route] : null;
+      return {
+        route: def.route,
+        label: def.label,
+        ok,
+        html,
+        chunksFound,
+        chunksCached,
+        preparedAt,
+      };
+    });
   }
 
   function buildWarmUrls(sidebarRoutes, recentRoutes, maxTotal) {
@@ -215,6 +333,7 @@
   return {
     PIN_CACHE_NAME,
     IMAGE_CACHE_NAME,
+    PROTECTED_SHELL_PATHS,
     classifyRequest,
     sanitizeVersion,
     cacheNamesForVersion,
@@ -223,8 +342,13 @@
     shouldReloadOnControllerChange,
     isDynamicRoutePath,
     staticSectionFallbackPath,
+    dynamicShellFallback,
     isCacheableResponse,
+    isProtectedShellKey,
     keysToTrim,
+    extractNextStaticAssets,
+    isRouteReady,
+    mapRouteReadiness,
     buildWarmUrls,
     rscCacheKey,
   };

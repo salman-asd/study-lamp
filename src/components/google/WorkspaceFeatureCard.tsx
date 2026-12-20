@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { FEATURE_LABELS, featureStatus } from "@/lib/googleSettings";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { GoogleConnectionSummary, GoogleWorkspaceFeature } from "@/types";
 import type { GoogleWorkspaceState } from "./useGoogleWorkspace";
 
@@ -68,20 +69,24 @@ export function WorkspaceFeatureCard({
 
           <div className="flex flex-wrap gap-2">
             {status !== "connected" && (
-              <Button
-                size="sm"
-                className="gap-1.5"
-                onClick={() => grant(feature, label)}
-                disabled={busy || loading}
-                loading={connecting === feature}
-                loadingText="Redirecting…"
-              >
-                <Plus className="h-4 w-4" /> Allow {label} access
-              </Button>
+              <OfflineGuard reason={`Connecting ${label} needs an internet connection`}>
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => grant(feature, label)}
+                  disabled={busy || loading}
+                  loading={connecting === feature}
+                  loadingText="Redirecting…"
+                >
+                  <Plus className="h-4 w-4" /> Allow {label} access
+                </Button>
+              </OfflineGuard>
             )}
-            <Button size="sm" variant="ghost" className="gap-1.5" onClick={load} disabled={busy || loading}>
-              <RefreshCw className="h-4 w-4" /> Refresh
-            </Button>
+            <OfflineGuard reason={`Refreshing ${label} needs an internet connection`}>
+              <Button size="sm" variant="ghost" className="gap-1.5" onClick={load} disabled={busy || loading}>
+                <RefreshCw className="h-4 w-4" /> Refresh
+              </Button>
+            </OfflineGuard>
           </div>
 
           {loading && (

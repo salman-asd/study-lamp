@@ -7,6 +7,7 @@ import { DEFAULT_GENERAL_PREFS, sanitizePartialPrefs, type GeneralPrefs } from "
 import {
   getGeneralPrefsRemote, readCachedGeneralPrefs, updateGeneralPrefsRemote, writeCachedGeneralPrefs,
 } from "@/lib/generalPrefsClient";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 
 export type PrefSaveState = "idle" | "saving" | "saved" | "error";
 
@@ -51,6 +52,10 @@ export function GeneralPrefsProvider({ children }: { children: React.ReactNode }
     }
     const cached = readCachedGeneralPrefs(uid);
     if (cached) setPrefsState(cached);
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      setReady(true);
+      return () => { active = false; };
+    }
     void (async () => {
       try {
         const remote = await getGeneralPrefsRemote(await user.getIdToken());

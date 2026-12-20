@@ -44,6 +44,7 @@ import { CalendarSyncBanner, CalendarSyncReview } from "@/components/sync/Calend
 import { useCalendarSync } from "@/components/sync/useCalendarSync";
 import { TasksSyncBanner, TasksSyncReview } from "@/components/sync/TasksSyncReview";
 import { useTasksSync } from "@/components/sync/useTasksSync";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 
 type FilterTab = "all" | "today" | "week" | "active" | "completed" | "overdue";
 type SortMode = "dueDate" | "priority" | "newest" | "oldest" | "alphabetical";
@@ -369,7 +370,9 @@ function GoalsContent() {
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-semibold">Learning Goals</h1>
+            <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
+              Learning Goals <OfflineCopyBadge fromCache={allVideosCache.fromCache} />
+            </h1>
             <TourChip tourId="goals" className="mt-1" />
             <p className="text-sm text-muted-foreground">Set intentions, track deadlines, and link goals to playlists or individual videos to watch progress add up automatically.</p>
           </div>

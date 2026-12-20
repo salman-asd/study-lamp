@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SummaryPane } from "@/components/video/SummaryPane";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { QuizQuestion } from "@/types";
 import type { DocumentStudy } from "@/hooks/useDocumentStudy";
 
@@ -180,9 +181,11 @@ function DocumentStudyTools({
           <TabsContent value="summary" className="mt-0 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-semibold">Summary</h2>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={onGenerateSummary} loading={generatingSummary} loadingText="Generating…">
-                <Sparkles className="h-4 w-4" /> Generate
-              </Button>
+              <OfflineGuard reason="AI summary needs an internet connection">
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={onGenerateSummary} loading={generatingSummary} loadingText="Generating…">
+                  <Sparkles className="h-4 w-4" /> Generate
+                </Button>
+              </OfflineGuard>
             </div>
             <SummaryPane value={summary} onChange={onSummaryChange} onBlur={onSummaryBlur} emptyHint="No summary yet — generate one from the file's contents." />
           </TabsContent>
@@ -190,9 +193,11 @@ function DocumentStudyTools({
           <TabsContent value="quiz" className="mt-0 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-semibold">Quiz</h2>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={onGenerateQuiz} loading={generatingQuiz} loadingText="Generating…">
-                <ListChecks className="h-4 w-4" /> Generate
-              </Button>
+              <OfflineGuard reason="Generating a quiz needs an internet connection">
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={onGenerateQuiz} loading={generatingQuiz} loadingText="Generating…">
+                  <ListChecks className="h-4 w-4" /> Generate
+                </Button>
+              </OfflineGuard>
             </div>
             {!questions && <p className="text-sm text-muted-foreground">No quiz yet — generate one from the file&apos;s contents.</p>}
             {questions?.map((question, index) => (

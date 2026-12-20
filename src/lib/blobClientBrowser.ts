@@ -1,5 +1,6 @@
 import { auth } from "@/lib/firebase";
 import { createBlobClient, createIndexedDbBlobStore, type BlobClient, type RemoteResponse } from "@/lib/blobClient";
+import { withWebLock } from "@/lib/offline/locks";
 
 let client: BlobClient | null = null;
 let clientUid: string | null = null;
@@ -38,7 +39,18 @@ export function getBlobClient(uid: string): BlobClient {
 }
 
 export async function flushLocalBlobs(): Promise<void> {
-  if (client) await client.flushAll();
+  if (!client) return;
+  const active = client;
+  await withWebLock("sl-flush", () => active.flushAll());
+}
+
+export async function countDirtyBlobs(): Promise<number> {
+  try {
+    const store = createIndexedDbBlobStore();
+    return (await store.countDirty?.()) ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** Call on sign-out: drops every local blob copy. */

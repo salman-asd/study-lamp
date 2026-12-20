@@ -1,3 +1,5 @@
+import { broadcastStateMessage, subscribeStateChannel } from "@/lib/offline/stateChannel";
+
 export type ConnectivityState = "online" | "offline" | "unreachable";
 
 export interface ConnectivitySnapshot {
@@ -14,6 +16,10 @@ export type ConnectivityEvent =
   | { type: "PROBE_FAIL"; now: number };
 
 export const PROBE_MIN_INTERVAL_MS = 30_000;
+
+export function shouldShowOfflineCopyBadge(fromCache: boolean, connectivity: ConnectivityState): boolean {
+  return Boolean(fromCache) && connectivity !== "online";
+}
 
 export function initialConnectivity(navigatorOnline: boolean): ConnectivitySnapshot {
   return {
@@ -91,7 +97,7 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
-function setSnapshot(next: ConnectivitySnapshot): void {
+function setSnapshot(next: ConnectivitySnapshot, broadcast = true): void {
   if (
     next.state === snapshot.state &&
     next.lastCheckedAt === snapshot.lastCheckedAt &&
@@ -100,6 +106,9 @@ function setSnapshot(next: ConnectivitySnapshot): void {
     return;
   }
   snapshot = next;
+  if (broadcast) {
+    broadcastStateMessage({ type: "CONNECTIVITY", state: next.state, ts: Date.now() });
+  }
   emit();
 }
 
@@ -107,6 +116,19 @@ function ensureInitialized(): void {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
   snapshot = initialConnectivity(navigator.onLine);
+
+  subscribeStateChannel((msg) => {
+    if (msg.type === "CONNECTIVITY" && msg.state !== snapshot.state) {
+      setSnapshot(
+        {
+          ...snapshot,
+          state: msg.state,
+          lastCheckedAt: msg.ts,
+        },
+        false,
+      );
+    }
+  });
 
   window.addEventListener("online", () => {
     setSnapshot(reduceConnectivity(snapshot, { type: "BROWSER_ONLINE", now: Date.now() }));

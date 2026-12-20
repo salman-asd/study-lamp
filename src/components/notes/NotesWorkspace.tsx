@@ -1,12 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { PageTree } from "./PageTree";
 import { PageEditor } from "./PageEditor";
 import { TrashView } from "./TrashView";
 import { SearchResults } from "./SearchResults";
 import { TemplatesDialog } from "./TemplatesDialog";
 import { useNotesStore } from "./notesStore";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { shouldCreateNewNoteFromQuery } from "@/lib/notes/offlineNotes";
 import { isEffectivelyHidden } from "@/lib/notes/tree";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
@@ -41,21 +44,45 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     sidebarOpen,
     setSidebarOpen,
     pages,
+    pagesFromCache,
     meta,
     loading,
     loadError,
     loadPages,
     createNewPage,
   } = useNotesStore();
+  const searchParams = useSearchParams();
+  const newParam = searchParams.get("new");
+  const newHandledRef = React.useRef(false);
   const [templatesOpen, setTemplatesOpen] = React.useState(false);
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const { focusMode } = useAppChrome();
   const { prefs } = useGeneralPrefs();
 
+  // F9: handle /notes?new=1 app shortcut once, then replace URL so reloads never create another note.
   React.useEffect(() => {
+    if (!shouldCreateNewNoteFromQuery({ newParam, alreadyHandled: newHandledRef.current, loading })) {
+      return;
+    }
+    newHandledRef.current = true;
+    void createNewPage(uid).then((pageId) => {
+      if (pageId) {
+        setSelectedPageId(pageId);
+        setView("tree");
+        window.history.replaceState(null, "", `/notes/${pageId}`);
+      } else {
+        window.history.replaceState(null, "", "/notes");
+      }
+    });
+  }, [newParam, loading, uid, createNewPage, setSelectedPageId, setView]);
+
+  React.useEffect(() => {
+    if (newParam === "1" && !newHandledRef.current) return;
     const target = selectedPageId ? `/notes/${selectedPageId}` : "/notes";
-    if (window.location.pathname !== target) window.history.replaceState(null, "", target);
-  }, [selectedPageId]);
+    if (window.location.pathname !== target || window.location.search) {
+      window.history.replaceState(null, "", target);
+    }
+  }, [selectedPageId, newParam]);
 
   const selectedExists = selectedPageId
     ? pages.some((page) => page.id === selectedPageId && !isEffectivelyHidden(pages, selectedPageId, ["trashed"]))
@@ -177,6 +204,11 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                   >
                     Retry
                   </button>
+                </div>
+              )}
+              {pagesFromCache && (
+                <div className="px-2 pt-2">
+                  <OfflineCopyBadge fromCache={pagesFromCache} />
                 </div>
               )}
 

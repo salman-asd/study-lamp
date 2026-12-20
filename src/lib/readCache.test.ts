@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
-import { cachedRead, clearReadCache, invalidate } from "./readCache";
+import { cachedRead, cachedReadWithMeta, clearReadCache, invalidate } from "./readCache";
 
 describe("readCache", () => {
   beforeEach(() => clearReadCache());
@@ -37,5 +37,42 @@ describe("readCache", () => {
     const load = async () => { calls++; if (calls === 1) throw new Error("boom"); return "ok"; };
     await assert.rejects(cachedRead("k", 1000, load));
     assert.equal(await cachedRead("k", 1000, load), "ok");
+  });
+
+  it("marks stale in-memory data as fromCache when offline and loader fails", async () => {
+    let time = 1000;
+    let offline = false;
+    const first = await cachedReadWithMeta(
+      "notes:u1:pages",
+      500,
+      async () => ({ data: ["p1"], fromCache: false }),
+      { now: () => time, isOffline: () => offline },
+    );
+    assert.deepEqual(first, { data: ["p1"], fromCache: false });
+
+    time = 2000; // Past TTL
+    offline = true;
+    const staleOffline = await cachedReadWithMeta(
+      "notes:u1:pages",
+      500,
+      async () => {
+        throw new Error("network unavailable");
+      },
+      { now: () => time, isOffline: () => offline },
+    );
+    assert.deepEqual(staleOffline, { data: ["p1"], fromCache: true });
+
+    // Online failure with stale value must not silently return stale data.
+    offline = false;
+    await assert.rejects(
+      cachedReadWithMeta(
+        "notes:u1:pages",
+        500,
+        async () => {
+          throw new Error("server error");
+        },
+        { now: () => time, isOffline: () => offline },
+      ),
+    );
   });
 });

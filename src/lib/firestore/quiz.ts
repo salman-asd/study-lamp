@@ -1,4 +1,5 @@
-import { doc, getDoc, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
+import { doc, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import type { QuizQuestion, VideoQuizCache } from "@/types";
 export { buildVideoSourceHash } from "@/lib/quizSource";
@@ -7,7 +8,7 @@ export async function getVideoQuiz(videoId: string, playlistId?: string): Promis
   const ref = playlistId
     ? doc(db, "playlists", playlistId, "videos", videoId, "quiz", "data")
     : doc(db, "playlists", "shared", "videos", videoId, "quiz");
-  const snap = await getDoc(ref);
+  const { data: snap } = await readDocLocalFirst(ref);
   return snap.exists() ? (snap.data() as VideoQuizCache) : null;
 }
 
@@ -29,7 +30,7 @@ export async function saveVideoQuiz(
 }
 
 export async function getPersonalVideoQuiz(ownerId: string, playlistId: string, videoId: string): Promise<VideoQuizCache | null> {
-  const snap = await getDoc(doc(db, "users", ownerId, "personalPlaylists", playlistId, "videos", videoId, "quiz", "data"));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", ownerId, "personalPlaylists", playlistId, "videos", videoId, "quiz", "data"));
   return snap.exists() ? (snap.data() as VideoQuizCache) : null;
 }
 

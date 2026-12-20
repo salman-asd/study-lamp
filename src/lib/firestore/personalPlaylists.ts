@@ -2,6 +2,7 @@ import {
   addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, increment,
   limit, orderBy, query, serverTimestamp, Timestamp, updateDoc, where, writeBatch,
 } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { mapWithConcurrency } from "@/lib/allVideosUtils";
 import { computePlaylistSummary, summaryNeedsWrite } from "@/lib/playlistSummary";
@@ -45,13 +46,28 @@ export async function recomputePlaylistSummary(
   return { ...rest, lastWatchedAt, computedAt: Timestamp.now() };
 }
 
-export async function listPersonalPlaylists(ownerId: string): Promise<PersonalPlaylist[]> {
-  const snap = await getDocs(query(playlistsCol(ownerId), limit(100)));
-  return snap.docs.map((d) => ({ id: d.id, ownerId, ...d.data() }) as PersonalPlaylist);
+export async function listPersonalPlaylistsLocalFirst(
+  ownerId: string,
+  onFresh?: (items: PersonalPlaylist[]) => void,
+): Promise<{ playlists: PersonalPlaylist[]; fromCache: boolean }> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ownerId, ...d.data() }) as PersonalPlaylist);
+  const { data: snap, fromCache } = await readLocalFirst(
+    query(playlistsCol(ownerId), limit(100)),
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return { playlists: mapSnap(snap), fromCache };
+}
+
+export async function listPersonalPlaylists(
+  ownerId: string,
+  onFresh?: (items: PersonalPlaylist[]) => void,
+): Promise<PersonalPlaylist[]> {
+  return (await listPersonalPlaylistsLocalFirst(ownerId, onFresh)).playlists;
 }
 
 export async function getPersonalPlaylist(ownerId: string, playlistId: string): Promise<PersonalPlaylist | null> {
-  const snap = await getDoc(doc(db, "users", ownerId, "personalPlaylists", playlistId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", ownerId, "personalPlaylists", playlistId));
   return snap.exists() ? ({ id: snap.id, ownerId, ...snap.data() } as PersonalPlaylist) : null;
 }
 
@@ -182,14 +198,23 @@ export async function deletePersonalPlaylist(ownerId: string, playlistId: string
   await batch.commit();
 }
 
-export async function listPersonalVideos(ownerId: string, playlistId: string): Promise<PersonalVideo[]> {
+export async function listPersonalVideos(
+  ownerId: string,
+  playlistId: string,
+  onFresh?: (items: PersonalVideo[]) => void,
+): Promise<PersonalVideo[]> {
   const q = query(videosCol(ownerId, playlistId), orderBy("order", "asc"));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, playlistId, ownerId, ...d.data() }) as PersonalVideo);
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, playlistId, ownerId, ...d.data() }) as PersonalVideo);
+  const { data: snap } = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return mapSnap(snap);
 }
 
 export async function getPersonalVideo(ownerId: string, playlistId: string, videoId: string): Promise<PersonalVideo | null> {
-  const snap = await getDoc(doc(db, "users", ownerId, "personalPlaylists", playlistId, "videos", videoId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", ownerId, "personalPlaylists", playlistId, "videos", videoId));
   return snap.exists() ? ({ id: snap.id, playlistId, ownerId, ...snap.data() } as PersonalVideo) : null;
 }
 
@@ -377,12 +402,17 @@ export async function findDuplicatePersonalVideoUrl(ownerId: string, playlistId:
       return normalized.toLowerCase();
     }
   })();
-  const candidates = Array.from(new Set([normalized, canonicalCandidate]));
-  const matches = await Promise.all(candidates.map((videoUrl) => getDocs(query(
-    videosCol(ownerId, playlistId),
-    where("videoUrl", "==", videoUrl),
-  ))));
-  return matches.some((snapshot) => !snapshot.empty);
+  const candidates = new Set([normalized, canonicalCandidate]);
+  const videos = await listPersonalVideos(ownerId, playlistId);
+  return videos.some((video) => {
+    const raw = video.videoUrl.trim();
+    if (candidates.has(raw)) return true;
+    try {
+      return candidates.has(new URL(raw).href);
+    } catch {
+      return candidates.has(raw.toLowerCase());
+    }
+  });
 }
 
 export async function updatePersonalVideoMeta(

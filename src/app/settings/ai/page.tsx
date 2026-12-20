@@ -24,6 +24,7 @@ import { TourChip } from "@/components/tour/TourChip";
 import { PageInfo } from "@/components/shared/PageInfo";
 import { GuideCard, GuideList, GuideSection } from "@/components/shared/GuideCard";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -297,9 +298,11 @@ function AiConnectionsContent() {
                   </p>
                 </div>
               </div>
-              <Button size="sm" className="gap-1.5" onClick={openCreate} data-tour="ai-add">
-                <Plus className="h-4 w-4" /> Add Connection
-              </Button>
+              <OfflineGuard reason="Managing AI connections needs an internet connection">
+                <Button size="sm" className="gap-1.5" onClick={openCreate} data-tour="ai-add">
+                  <Plus className="h-4 w-4" /> Add Connection
+                </Button>
+              </OfflineGuard>
             </div>
 
             {loading && (
@@ -363,15 +366,17 @@ function AiConnectionsContent() {
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleTest(connection)}
-                              loading={testingId === connection.id}
-                              loadingText="Testing…"
-                            >
-                              Test
-                            </Button>
+                            <OfflineGuard reason="Testing AI keys needs an internet connection">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleTest(connection)}
+                                loading={testingId === connection.id}
+                                loadingText="Testing…"
+                              >
+                                Test
+                              </Button>
+                            </OfflineGuard>
                           </span>
                         </TooltipTrigger>
                         <TooltipContent className="max-w-xs">Checks that the saved key works. Doesn&apos;t generate anything.</TooltipContent>

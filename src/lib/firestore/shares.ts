@@ -2,6 +2,7 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp,
   setDoc, updateDoc, where,
 } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { getCategory } from "@/lib/firestore/categoriesTags";
 import { computeExpiresAt, generateShareToken, isShareExpired, isShareRevoked, resolveShareVisibilityState } from "@/lib/sharing";
@@ -31,27 +32,51 @@ type PlaylistShareInput = {
 };
 
 export async function getShareByToken(token: string): Promise<ShareRecord | null> {
-  const snap = await getDoc(doc(db, "shares", token));
+  const { data: snap } = await readDocLocalFirst(doc(db, "shares", token));
   if (!snap.exists()) return null;
   return { id: snap.id, ...snap.data() } as ShareRecord;
 }
 
 export async function findShareForEntity(ownerUid: string, entityType: ShareEntityType, entityId: string): Promise<ShareRecord | null> {
   const q = query(sharesCol(), where("ownerUid", "==", ownerUid), where("entityType", "==", entityType), where("entityId", "==", entityId), limit(1));
-  const snap = await getDocs(q);
+  const { data: snap } = await readLocalFirst(q);
   if (snap.empty) return null;
   const [first] = snap.docs;
   return { id: first.id, ...first.data() } as ShareRecord;
 }
 
+export async function listSharesByOwnerLocalFirst(
+  ownerUid: string,
+  onFresh?: (shares: ShareRecord[]) => void,
+): Promise<{ shares: ShareRecord[]; fromCache: boolean }> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ShareRecord);
+  const { data: snap, fromCache } = await readLocalFirst(
+    query(sharesCol(), where("ownerUid", "==", ownerUid), limit(50)),
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return { shares: mapSnap(snap), fromCache };
+}
+
 export async function listSharesByOwner(ownerUid: string): Promise<ShareRecord[]> {
-  const snap = await getDocs(query(sharesCol(), where("ownerUid", "==", ownerUid), limit(50)));
-  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ShareRecord);
+  return (await listSharesByOwnerLocalFirst(ownerUid)).shares;
+}
+
+export async function listSharesForRecipientLocalFirst(
+  recipientUid: string,
+  onFresh?: (shares: ShareRecord[]) => void,
+): Promise<{ shares: ShareRecord[]; fromCache: boolean }> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ShareRecord);
+  const { data: snap, fromCache } = await readLocalFirst(
+    query(sharesCol(), where("recipientUid", "==", recipientUid), limit(50)),
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return { shares: mapSnap(snap), fromCache };
 }
 
 export async function listSharesForRecipient(recipientUid: string): Promise<ShareRecord[]> {
-  const snap = await getDocs(query(sharesCol(), where("recipientUid", "==", recipientUid), limit(50)));
-  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ShareRecord);
+  return (await listSharesForRecipientLocalFirst(recipientUid)).shares;
 }
 
 export async function setShareApproval(token: string, recipientUid: string, approvalStatus: ShareApprovalStatus) {

@@ -14,6 +14,7 @@ import { offerCalendarReview, offerTasksReview } from "@/lib/calendarGoalHook";
 import { useRouter } from "next/navigation";
 import { goalDraftTargetDate, parseImportedRoadmapText } from "@/lib/roadmapUtils";
 import { suggestGoalsFromRoadmap, type GoalSuggestion } from "@/lib/goalSuggestionsClient";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { Category, LearningRoadmap, RoadmapLevel, RoadmapStep } from "@/types";
 import { GripVertical, Plus, Trash2, Target, Import } from "lucide-react";
 import { toast } from "sonner";
@@ -160,9 +161,11 @@ export function RoadmapEditor({
         <Button size="sm" variant="outline" onClick={() => setImportOpen((v) => !v)}>
           <Import className="mr-1 h-3.5 w-3.5" /> Paste / import roadmap
         </Button>
-        <Button size="sm" variant="outline" onClick={() => void suggestGoals()} disabled={goalsLoading || steps.length === 0 || !languageReady}>
-          <Target className="mr-1 h-3.5 w-3.5" /> {goalsLoading ? "Thinking…" : "Suggest goals from this roadmap"}
-        </Button>
+        <OfflineGuard reason="Suggesting goals needs an internet connection">
+          <Button size="sm" variant="outline" onClick={() => void suggestGoals()} disabled={goalsLoading || steps.length === 0 || !languageReady}>
+            <Target className="mr-1 h-3.5 w-3.5" /> {goalsLoading ? "Thinking…" : "Suggest goals from this roadmap"}
+          </Button>
+        </OfflineGuard>
         <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || goalsLoading} />
       </div>
 

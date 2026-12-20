@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useNotesStore } from "./notesStore";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { effectiveParents, getSubtreeIds } from "@/lib/notes/tree";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,6 +19,7 @@ export function TrashView({ uid }: { uid: string }) {
     hardDeletePages,
     emptyTrash,
   } = useNotesStore();
+  const { isOffline } = useConnectivity();
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState<NotePageMeta | null>(null);
   const [confirmEmpty, setConfirmEmpty] = React.useState(false);
@@ -91,8 +93,10 @@ export function TrashView({ uid }: { uid: string }) {
         </span>
         <button
           type="button"
+          disabled={isOffline}
+          title={isOffline ? "Permanent delete needs an internet connection" : "Empty trash"}
           onClick={() => setConfirmEmpty(true)}
-          className="cursor-pointer rounded px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+          className="cursor-pointer rounded px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Empty trash
         </button>
@@ -130,10 +134,10 @@ export function TrashView({ uid }: { uid: string }) {
               <button
                 type="button"
                 onClick={() => setConfirmDelete(page)}
-                disabled={deletingId === page.id}
-                className="cursor-pointer rounded p-1.5 text-red-500 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+                disabled={deletingId === page.id || isOffline}
+                className="cursor-pointer rounded p-1.5 text-red-500 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={`Delete ${titleOf(page)} permanently`}
-                title="Delete permanently"
+                title={isOffline ? "Permanent delete needs an internet connection" : "Delete permanently"}
               >
                 <Trash className="h-3.5 w-3.5" />
               </button>

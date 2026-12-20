@@ -1,4 +1,5 @@
-import { deleteDoc, deleteField, doc, getDoc, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
+import { deleteDoc, deleteField, doc, getDoc, setDoc } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst } from "@/lib/firestore/readThrough";
 import { discardStoredBlob, persistText, resolveStoredText, type ResolveOptions } from "@/lib/firestore/largeText";
 import { planTextStorage } from "@/lib/firestore/inlineLimit";
 import { db } from "@/lib/firebase";
@@ -7,7 +8,7 @@ import { needsMigration, normalizeSummaryContent } from "@/lib/richText";
 import type { VideoNote, VideoSummary } from "@/types";
 
 export async function getNote(uid: string, videoId: string, options?: ResolveOptions): Promise<VideoNote | null> {
-  const snap = await getDoc(doc(db, "users", uid, "notes", videoId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, "notes", videoId));
   if (!snap.exists()) return null;
   const data = snap.data() as VideoNote;
   const { text, truncated } = await resolveStoredText(uid, data, options);
@@ -37,7 +38,7 @@ export async function deleteNote(uid: string, videoId: string) {
 }
 
 export async function getSummary(uid: string, videoId: string, options?: ResolveOptions): Promise<VideoSummary | null> {
-  const snap = await getDoc(doc(db, "users", uid, "summaries", videoId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, "summaries", videoId));
   if (!snap.exists()) return null;
 
   const data = snap.data() as VideoSummary & { blobKind?: unknown };

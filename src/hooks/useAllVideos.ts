@@ -26,6 +26,7 @@ export function useAllVideos(uid: string | undefined) {
 
   return {
     loading: !!uid && (!matchesUser || context.loading),
+    fromCache: matchesUser ? context.fromCache : false,
     playlists: matchesUser ? context.playlists : [],
     videos: matchesUser ? context.videos : [],
     refresh,

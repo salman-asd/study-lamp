@@ -19,7 +19,9 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylists, listPersonalVideos, recomputePlaylistSummary } from "@/lib/firestore/personalPlaylists";
+import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylistsLocalFirst, listPersonalVideos, recomputePlaylistSummary } from "@/lib/firestore/personalPlaylists";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { PersonalPlaylist, PersonalPlaylistVisibility } from "@/types";
 import { LayoutGrid, List as ListIcon, ListVideo, Lock, Plus, Search, SlidersHorizontal, X, Youtube } from "lucide-react";
 import { formatWatchTime } from "@/lib/utils";
@@ -57,6 +59,7 @@ function MyPlaylistsContent() {
   const ownerId = searchParams.get("owner") || user?.uid || "";
 
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
+  const [fromCache, setFromCache] = React.useState(false);
   const [categories, setCategories] = React.useState<Category[]>([]);
   const [tags, setTags] = React.useState<Tag[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -82,7 +85,12 @@ function MyPlaylistsContent() {
   const load = React.useCallback(async () => {
     if (!ownerId) return;
     setLoading(true);
-    setPlaylists(await listPersonalPlaylists(ownerId));
+    const res = await listPersonalPlaylistsLocalFirst(ownerId, (fresh) => {
+      setPlaylists(fresh);
+      setFromCache(false);
+    });
+    setPlaylists(res.playlists);
+    setFromCache(res.fromCache);
     setLoading(false);
   }, [ownerId]);
 
@@ -187,6 +195,7 @@ function MyPlaylistsContent() {
           <div>
             <h1 className="font-display text-2xl font-semibold flex items-center gap-2">
               <Lock className="h-5 w-5 text-accent" /> Playlists
+              <OfflineCopyBadge fromCache={fromCache} />
             </h1>
             <p className="text-sm text-muted-foreground">
               {isViewingOther ? "Managing this student's personal playlists as admin." : "Private to you — no other student can see these."}
@@ -201,7 +210,9 @@ function MyPlaylistsContent() {
           </div>
           <div className="flex flex-wrap gap-2">
             {!isViewingOther && <Button variant="outline" size="sm" onClick={() => setSaveVideoOpen(true)}><Plus className="h-4 w-4" /> Save Video</Button>}
-            <Button asChild variant="outline" size="sm" data-tour="pl-import"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import Playlist</Link></Button>
+            <OfflineGuard reason="Importing playlists needs an internet connection">
+              <Button asChild variant="outline" size="sm" data-tour="pl-import"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import Playlist</Link></Button>
+            </OfflineGuard>
             <Button size="sm" onClick={() => setDialogOpen(true)} data-tour="pl-new"><Plus className="h-4 w-4" /> New Playlist</Button>
           </div>
         </div>
@@ -290,7 +301,9 @@ function MyPlaylistsContent() {
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <Button onClick={() => setDialogOpen(true)}><Plus className="h-4 w-4" /> New playlist</Button>
                 <Button variant="outline" onClick={() => setSaveVideoOpen(true)}>Save a video</Button>
-                <Button asChild variant="outline"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import a playlist</Link></Button>
+                <OfflineGuard reason="Importing playlists needs an internet connection">
+                  <Button asChild variant="outline"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import a playlist</Link></Button>
+                </OfflineGuard>
               </div>
             )}
           </div>

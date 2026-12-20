@@ -21,6 +21,7 @@ import {
 import type { DriveConnectionSummary } from "@/types";
 import { toast } from "sonner";
 import { AlertTriangle } from "lucide-react";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -182,7 +183,9 @@ function BackupContent() {
               <h2 className="font-display text-base font-semibold">Back up now</h2>
               <p className="mt-1 text-sm text-muted-foreground">Creates a new snapshot — it never overwrites a previous one.</p>
             </div>
-            <Button onClick={handleBackupNow} loading={backingUp} loadingText="Backing up…" disabled={!canUseBackups}>Back up now</Button>
+            <OfflineGuard reason="Google Drive backups need an internet connection">
+              <Button onClick={handleBackupNow} loading={backingUp} loadingText="Backing up…" disabled={!canUseBackups}>Back up now</Button>
+            </OfflineGuard>
           </CardContent>
         </Card>
 
@@ -194,7 +197,9 @@ function BackupContent() {
             {backups.map((backup) => (
               <div key={backup.fileId} className="flex items-center justify-between gap-3 rounded-md border border-border p-3">
                 <span className="min-w-0 truncate text-sm">{backup.name}</span>
-                <Button variant="outline" size="sm" onClick={() => handleChooseRestore(backup)} disabled={!canUseBackups}>Restore…</Button>
+                <OfflineGuard reason="Restoring backups needs an internet connection">
+                  <Button variant="outline" size="sm" onClick={() => handleChooseRestore(backup)} disabled={!canUseBackups}>Restore…</Button>
+                </OfflineGuard>
               </div>
             ))}
           </CardContent>

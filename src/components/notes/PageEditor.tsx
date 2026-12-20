@@ -17,9 +17,15 @@ import {
   AlertTriangle,
   Paintbrush,
   Palette,
+  Pin,
+  PinOff,
   Save,
+  WifiOff,
 } from "lucide-react";
 import { useNotesStore } from "./notesStore";
+import { SyncDot } from "@/components/pwa/SyncDot";
+import { getConnectivityState } from "@/lib/offline/connectivity";
+import { conflictCopyTitle, resolveNoteConflict } from "@/lib/notes/offlineNotes";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
 import { SelectionToolbar } from "./SelectionToolbar";
@@ -86,6 +92,7 @@ const messageOf = (error: unknown, fallback: string) =>
 type LoadState =
   | { kind: "loading" }
   | { kind: "ready"; rev: number; store: "inline" | "drive" }
+  | { kind: "offline-missing" }
   | { kind: "error"; message: string };
 
 type AskInfo = { storedBytes: number; chars: number; fits: boolean };
@@ -108,6 +115,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     toggleArchive,
     duplicatePage,
     createPageWithContent,
+    cachedNoteIds,
+    pinnedNoteIds,
+    togglePinOffline,
   } = useNotesStore();
   const { prefs, setPref } = useGeneralPrefs();
   const { focusMode, setFocusMode } = useAppChrome();
@@ -131,6 +141,11 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const [templateName, setTemplateName] = React.useState("");
   const [templateSaving, setTemplateSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
+  const [conflictModal, setConflictModal] = React.useState<{
+    serverContent: unknown;
+    serverRev: number;
+    sideBySide: boolean;
+  } | null>(null);
   // Reading mode is a view state, never data (D60). The last choice for this
   // device is remembered in localStorage, never in Firestore. It is restored
   // after mount so the server HTML and the first client render always match.
@@ -212,8 +227,40 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     void (async () => {
       try {
         await clearStaleDraft(uid, pageId);
-        const [body, draft] = await Promise.all([loadPageBody(uid, pageId), loadDraft(uid, pageId)]);
+        const [body, draft] = await Promise.all([
+          loadPageBody(uid, pageId, {
+            onFresh: (fresh) => {
+              if (!active || fresh.content === null) return;
+              const ctrl = controllerRef.current;
+              if (!ctrl) return;
+              const outcome = resolveNoteConflict({
+                localRev: ctrl.rev(),
+                serverRev: fresh.rev,
+                hasLocalEdits: ctrl.hasUnsaved(),
+              });
+              if (outcome === "use-server") {
+                cloudBodyRef.current = fresh.content;
+                editor?.commands.setContent(asContent(fresh.content), { emitUpdate: false });
+                ctrl.reset({ value: fresh.content, rev: fresh.rev });
+                excerptRef.current = plainTextOf(fresh.content);
+              } else if (outcome === "conflict") {
+                setConflictModal({
+                  serverContent: fresh.content,
+                  serverRev: fresh.rev,
+                  sideBySide: false,
+                });
+              }
+            },
+          }),
+          loadDraft(uid, pageId),
+        ]);
         if (!active) return;
+        const isOfflineNow = typeof window !== "undefined" && getConnectivityState() !== "online";
+        if (body.content === null && !draft && isOfflineNow && !cachedNoteIds.has(pageId)) {
+          editor?.setEditable(false);
+          setLoadState({ kind: "offline-missing" });
+          return;
+        }
         const cloud = body.content ?? EMPTY_DOC;
         const cloudJson = JSON.stringify(cloud);
         cloudBodyRef.current = cloud;
@@ -639,7 +686,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       const copy = await createPageWithContent(
         uid,
         page?.parentId ?? null,
-        `${titleRef.current} (conflict copy)`,
+        conflictCopyTitle(titleRef.current),
         local
       );
       if (copy) await loadNewerVersion();
@@ -693,6 +740,23 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (loadState.kind === "offline-missing") {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-md text-center">
+          <WifiOff className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
+          <p className="text-lg font-medium">This note is not available offline yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Open it while connected, pin it with &ldquo;Keep on this device&rdquo;, or cache all notes in Settings.
+          </p>
+          <Button className="mt-4" variant="outline" onClick={() => setSelectedPageId(null)}>
+            Back to notes
+          </Button>
+        </div>
       </div>
     );
   }
@@ -796,6 +860,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
                 aria-label="Page title"
                 className="min-w-0 flex-1 bg-transparent text-lg font-semibold outline-none placeholder:text-muted-foreground/50"
               />
+              <SyncDot kind="note" id={pageId} />
               {tags.length > 0 && (
                 <div className="hidden min-w-0 shrink items-center gap-1 overflow-hidden md:flex">
                   {tags.map((tag) => (
@@ -920,6 +985,13 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
                 <Heart className={cn("h-4 w-4", page?.isFavorite && "fill-current text-yellow-500")} />
                 {page?.isFavorite ? "Remove from favorites" : "Add to favorites"}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void togglePinOffline(uid, pageId)}>
+                {pinnedNoteIds.has(pageId) ? (
+                  <><PinOff className="h-4 w-4" /> Remove offline pin</>
+                ) : (
+                  <><Pin className="h-4 w-4" /> Keep on this device</>
+                )}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void toggleArchive(uid, pageId)}>
                 <Archive className="h-4 w-4" />
                 {page?.status === "archived" ? "Unarchive" : "Archive"}
@@ -958,13 +1030,28 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       {status === "conflict" && (
         <div className="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs">
           <span className="flex-1 text-destructive">
-            This page changed elsewhere repeatedly. The latest saved version is available to reload or copy.
+            This page changed elsewhere. Choose how to keep both versions without losing your edits.
           </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={restoring}
+            onClick={async () => {
+              const latest = await loadPageBody(uid, pageId).catch(() => null);
+              setConflictModal({
+                serverContent: latest?.content ?? cloudBodyRef.current ?? EMPTY_DOC,
+                serverRev: latest?.rev ?? (loadState.kind === "ready" ? loadState.rev + 1 : 1),
+                sideBySide: true,
+              });
+            }}
+          >
+            Open both side by side
+          </Button>
           <Button size="sm" variant="outline" disabled={restoring} onClick={() => void loadNewerVersion()}>
-            Load newer version
+            Use theirs
           </Button>
           <Button size="sm" variant="outline" disabled={restoring} onClick={() => void saveMineAsCopy()}>
-            Save mine as a copy
+            Keep mine as a copy
           </Button>
         </div>
       )}
@@ -1054,6 +1141,66 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       />
 
       <NoteAppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
+
+      <Dialog open={Boolean(conflictModal)} onOpenChange={(open) => { if (!open && !restoring) setConflictModal(null); }}>
+        <DialogContent className={conflictModal?.sideBySide ? "max-w-3xl" : "max-w-md"}>
+          <DialogHeader>
+            <DialogTitle>This note was edited on another device</DialogTitle>
+            <DialogDescription>
+              Nothing was overwritten. Keep your edits as a separate copy, switch to the newer cloud version, or compare both side by side.
+            </DialogDescription>
+          </DialogHeader>
+          {conflictModal?.sideBySide && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-md border border-border p-3">
+                <p className="mb-1 text-xs font-semibold text-foreground">Your version (this device)</p>
+                <p className="max-h-56 overflow-y-auto whitespace-pre-wrap text-xs text-muted-foreground">
+                  {plainTextOf(editor.getJSON()) || "(empty)"}
+                </p>
+              </div>
+              <div className="rounded-md border border-border p-3">
+                <p className="mb-1 text-xs font-semibold text-foreground">Server version (rev {conflictModal.serverRev})</p>
+                <p className="max-h-56 overflow-y-auto whitespace-pre-wrap text-xs text-muted-foreground">
+                  {plainTextOf(conflictModal.serverContent) || "(empty)"}
+                </p>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="flex-wrap gap-2">
+            {!conflictModal?.sideBySide && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={restoring}
+                onClick={() => setConflictModal((prev) => (prev ? { ...prev, sideBySide: true } : prev))}
+              >
+                Open both side by side
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={restoring}
+              onClick={async () => {
+                await loadNewerVersion();
+                setConflictModal(null);
+              }}
+            >
+              Use theirs
+            </Button>
+            <Button
+              type="button"
+              disabled={restoring}
+              onClick={async () => {
+                await saveMineAsCopy();
+                setConflictModal(null);
+              }}
+            >
+              Keep mine as a copy
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
         <DialogContent className="max-w-sm">

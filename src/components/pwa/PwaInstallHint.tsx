@@ -52,7 +52,7 @@ export function PwaInstallHint() {
     <div
       role="region"
       aria-label="Install Study Lamp"
-      className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm shadow-lg"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm shadow-lg"
     >
       {pwa.platform === "ios" ? (
         <>

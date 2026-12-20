@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { addPersonalVideo, addStandaloneVideo, createPersonalPlaylist, findDuplicatePersonalVideoUrl } from "@/lib/firestore/personalPlaylists";
-import { fetchVideoMetadata, type VideoMetadata } from "@/lib/video-metadata";
+import { fallbackTitleFromVideoUrl, fetchVideoMetadata, type VideoMetadata } from "@/lib/video-metadata";
 import { detectVideoProvider, extractExternalVideoId, normalizeVideoUrl, validateVideoUrl } from "@/lib/video-platforms";
+import { useConnectivity } from "@/hooks/useConnectivity";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { PersonalPlaylist } from "@/types";
 import { formatDuration } from "@/lib/utils";
 import { toast } from "sonner";
@@ -27,6 +29,7 @@ export function QuickAddVideoDialog({
   onSaved?: () => void;
 }) {
   const { user } = useAuth();
+  const { isOnline } = useConnectivity();
   const playlistPickerRef = React.useRef<HTMLDivElement>(null);
   const [playlistId, setPlaylistId] = React.useState("");
   const [newUrl, setNewUrl] = React.useState("");
@@ -62,6 +65,13 @@ export function QuickAddVideoDialog({
     const provider = detectVideoProvider(candidate);
     if (!provider || !validateVideoUrl(candidate)) {
       setMetadataPreview(null); setUrlStatus("idle"); setUrlError("That URL is not valid for a supported video platform."); return;
+    }
+    if (!isOnline) {
+      setMetadataPreview(null);
+      setUrlStatus("manual");
+      setUrlError("Offline — using site host as title. You can rename it anytime.");
+      setNewTitle((current) => current || fallbackTitleFromVideoUrl(candidate));
+      return;
     }
     setUrlStatus("checking"); setUrlError(null);
     Promise.resolve(user?.getIdToken?.()).catch(() => null)
@@ -99,7 +109,7 @@ export function QuickAddVideoDialog({
       })
       .catch(() => { if (active) { setUrlStatus("manual"); setUrlError("Metadata unavailable; you can still save manually."); } });
     return () => { active = false; };
-  }, [newUrl, user]);
+  }, [newUrl, user, isOnline]);
 
   function reset() {
     setPlaylistId(""); setPlaylistQuery(""); setSelectOpen(false); setNewUrl(""); setNewTitle(""); setNewThumb(""); setNewDescription("");
@@ -332,11 +342,20 @@ export function QuickAddVideoDialog({
         </div>
           </TabsContent>
           <TabsContent value="drive">
-            <DriveImportPanel
-              playlistId={playlistId || undefined}
-              accept="video/*"
-              onImported={() => { reset(); onOpenChange(false); onSaved?.(); }}
-            />
+            {isOnline ? (
+              <DriveImportPanel
+                playlistId={playlistId || undefined}
+                accept="video/*"
+                onImported={() => { reset(); onOpenChange(false); onSaved?.(); }}
+              />
+            ) : (
+              <div className="space-y-2 rounded-md border border-border p-4 text-sm text-muted-foreground">
+                <p>Google Drive import needs an internet connection.</p>
+                <OfflineGuard reason="Importing from Google Drive needs an internet connection">
+                  <Button type="button" size="sm" variant="outline">Choose from Drive</Button>
+                </OfflineGuard>
+              </div>
+            )}
           </TabsContent>
         </Tabs>
         <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={handleSave} disabled={saving || urlStatus === "checking" || !newUrl.trim()}>{saving ? "Saving..." : "Save video"}</Button></DialogFooter>

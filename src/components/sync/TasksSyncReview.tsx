@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmChangesDialog } from "@/components/sync/ConfirmChangesDialog";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { TasksSyncController } from "@/components/sync/useTasksSync";
 
 /** The review dialog for a Tasks plan (goals page). Nothing is written until the user presses Apply inside it. */
@@ -19,9 +20,11 @@ export function TasksSyncReview({ sync }: { sync: TasksSyncController }) {
       description="Study Lamp compared your goals with your Study Lamp task list. Tick what you want to apply. Nothing is changed in either place until you press Apply."
       onApply={sync.apply}
       footerExtra={
-        <Button variant="ghost" onClick={() => void sync.check({ openDialog: true })} disabled={sync.checking}>
-          Check again
-        </Button>
+        <OfflineGuard reason="Google Tasks sync needs an internet connection">
+          <Button variant="ghost" onClick={() => void sync.check({ openDialog: true })} disabled={sync.checking}>
+            Check again
+          </Button>
+        </OfflineGuard>
       }
     />
   );
@@ -46,9 +49,11 @@ export function TasksSyncBanner({ sync }: { sync: TasksSyncController }) {
         <ListChecks className="h-4 w-4 text-accent" aria-hidden="true" />
         Google Tasks: {sync.bannerCount} change{sync.bannerCount === 1 ? "" : "s"} ready to review
       </span>
-      <Button size="sm" variant="outline" onClick={() => sync.setDialogOpen(true)}>
-        Review
-      </Button>
+      <OfflineGuard reason="Google Tasks sync needs an internet connection">
+        <Button size="sm" variant="outline" onClick={() => sync.setDialogOpen(true)}>
+          Review
+        </Button>
+      </OfflineGuard>
     </div>
   );
 }

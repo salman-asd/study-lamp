@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { suggestPlaylistsForStep, type YouTubePlaylistSearchResult } from "@/lib/roadmapPlaylistClient";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import type { RoadmapStep } from "@/types";
 import { Youtube } from "lucide-react";
 import { toast } from "sonner";
@@ -56,16 +57,18 @@ export function StepPlaylistSuggestions({
 
   return (
     <div className="space-y-2">
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 px-2 text-xs"
-        onClick={() => (open && results ? setOpen(false) : void load())}
-        disabled={loading}
-      >
-        <Youtube className="mr-1 h-3.5 w-3.5" />
-        {loading ? "Searching…" : "Suggested playlists"}
-      </Button>
+      <OfflineGuard reason="Searching YouTube playlists needs an internet connection">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          onClick={() => (open && results ? setOpen(false) : void load())}
+          disabled={loading}
+        >
+          <Youtube className="mr-1 h-3.5 w-3.5" />
+          {loading ? "Searching…" : "Suggested playlists"}
+        </Button>
+      </OfflineGuard>
 
       {open && results && results.length > 0 && (
         <div className="grid gap-2 pt-1 sm:grid-cols-2">

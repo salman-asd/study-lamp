@@ -12,7 +12,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { listSharesByOwner, listSharesForRecipient, revokeShare, setShareApproval } from "@/lib/firestore/shares";
+import { listSharesByOwnerLocalFirst, listSharesForRecipientLocalFirst, revokeShare, setShareApproval } from "@/lib/firestore/shares";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import type { ShareRecord } from "@/types";
 import { Check, Clock3, ExternalLink, ListVideo, MapPin, Settings2, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +27,7 @@ function SharedContent() {
   const searchParams = useSearchParams();
   const [owned, setOwned] = React.useState<ShareRecord[]>([]);
   const [received, setReceived] = React.useState<ShareRecord[]>([]);
+  const [fromCache, setFromCache] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
 
   const load = React.useCallback(async () => {
@@ -33,11 +35,18 @@ function SharedContent() {
     setLoading(true);
     try {
       const [nextOwned, nextReceived] = await Promise.all([
-        listSharesByOwner(user.uid),
-        listSharesForRecipient(user.uid),
+        listSharesByOwnerLocalFirst(user.uid, (fresh) => {
+          setOwned(fresh);
+          setFromCache(false);
+        }),
+        listSharesForRecipientLocalFirst(user.uid, (fresh) => {
+          setReceived(fresh);
+          setFromCache(false);
+        }),
       ]);
-      setOwned(nextOwned);
-      setReceived(nextReceived);
+      setOwned(nextOwned.shares);
+      setReceived(nextReceived.shares);
+      setFromCache(nextOwned.fromCache || nextReceived.fromCache);
     } finally {
       setLoading(false);
     }
@@ -64,7 +73,10 @@ function SharedContent() {
     <AppShell>
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-2xl font-semibold"><Share2 className="h-5 w-5 text-accent" /> Shared</h1>
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
+            <Share2 className="h-5 w-5 text-accent" /> Shared
+            <OfflineCopyBadge fromCache={fromCache} />
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">Playlists and videos shared with you or by you.</p>
         </div>
 

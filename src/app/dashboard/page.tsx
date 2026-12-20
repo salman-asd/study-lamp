@@ -28,6 +28,7 @@ import { ActiveGoalsSection } from "@/components/dashboard/ActiveGoalsSection";
 import { Sparkline, BarChart, DonutChart } from "@/components/ui/charts";
 import { computeDailyPace, getGoalLinkedPlaylists, getGoalLinkedVideos } from "@/lib/goalUtils";
 import { TourChip } from "@/components/tour/TourChip";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { getDueReviews } from "@/lib/reviewUtils";
 import { trackLearningEvent } from "@/lib/analytics";
 import { buildRecommendations } from "@/lib/recommendations";
@@ -56,7 +57,7 @@ export default function DashboardPage() {
 function DashboardContent() {
   const { user, profile } = useAuth();
   const plan = usePlan();
-  const { loading, videos, patchVideo } = useAllVideos(user?.uid);
+  const { loading, fromCache, videos, patchVideo } = useAllVideos(user?.uid);
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
   const [categoryNames, setCategoryNames] = React.useState<Map<string, string>>(new Map());
   const [quizAttempts, setQuizAttempts] = React.useState<QuizAttempt[]>([]);
@@ -395,6 +396,7 @@ function DashboardContent() {
               <h1 className="font-display text-3xl font-semibold">What are you learning today?</h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <OfflineCopyBadge fromCache={fromCache} />
               <TourChip tourId="welcome" />
             </div>
           </div>

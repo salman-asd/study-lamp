@@ -10,15 +10,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { usePendingWrites } from "@/hooks/usePendingWrites";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { derivePendingState } from "@/lib/firestore/offlineWrite";
 import { listFailed, removeFailed, retryFailed, type FailedEntry } from "@/lib/offline/outbox";
 
 export function SyncStatusChip() {
   const { state, isOffline, probe } = useConnectivity();
-  const { totalPending, failedCount } = usePendingWrites();
+  const { firestorePending, firestoreBooleanPending, outboxPending, failedCount } = usePendingWrites();
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [open, setOpen] = React.useState(false);
   const [failedItems, setFailedItems] = React.useState<FailedEntry[]>([]);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -38,27 +41,30 @@ export function SyncStatusChip() {
     };
   }, [open, failedCount]);
 
+  const display = derivePendingState(
+    {
+      firestoreCount: firestorePending,
+      firestoreBooleanPending,
+      outboxCount: outboxPending,
+      failedCount,
+    },
+    state,
+  );
+
   // Hide cleanly when completely online, synced, and no errors (OD9).
-  if (!isOffline && totalPending === 0 && failedCount === 0) {
+  if (display.mode === "idle") {
     return null;
   }
 
   const getToken = async () => (user ? user.getIdToken() : null);
 
-  let label = "Offline";
   let tone = "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
   let icon: React.ReactNode = <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />;
 
-  if (failedCount > 0) {
-    label = `Sync failed (${failedCount})`;
+  if (display.mode === "failed") {
     tone = "border-destructive/40 bg-destructive/10 text-destructive";
     icon = <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />;
-  } else if (isOffline) {
-    label = state === "unreachable"
-      ? (totalPending > 0 ? `Unreachable · ${totalPending}` : "Unreachable")
-      : (totalPending > 0 ? `Offline · ${totalPending}` : "Offline");
-  } else if (totalPending > 0) {
-    label = `Syncing ${totalPending}`;
+  } else if (display.mode === "syncing") {
     tone = "border-border bg-secondary text-foreground";
     icon = <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />;
   }
@@ -68,23 +74,23 @@ export function SyncStatusChip() {
       <button
         type="button"
         onClick={() => {
-          if (failedCount > 0) {
+          if (display.mode === "failed") {
             setOpen(true);
           } else if (isOffline) {
             void probe(true);
           }
         }}
-        title={label}
-        aria-label={label}
+        title={display.label}
+        aria-label={display.label}
         className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs font-medium transition-colors sm:px-2.5 ${tone}`}
       >
         {icon}
-        <span className="hidden sm:inline">{label}</span>
-        {totalPending > 0 && failedCount === 0 && (
-          <span className="inline sm:hidden">{totalPending}</span>
+        <span className="hidden sm:inline">{display.label}</span>
+        {display.mode !== "failed" && display.count !== null && display.count > 0 && (
+          <span className="inline sm:hidden">{display.count}</span>
         )}
-        {failedCount > 0 && (
-          <span className="inline sm:hidden">{failedCount}</span>
+        {display.mode === "failed" && (
+          <span className="inline sm:hidden">{display.count}</span>
         )}
       </button>
 
@@ -135,6 +141,13 @@ export function SyncStatusChip() {
                         aria-label="Discard failed change"
                         disabled={busyId === item.id}
                         onClick={async () => {
+                          const ok = await confirm({
+                            title: "Discard this unsynced change?",
+                            description: `This will permanently remove "${item.label}" from your device queue.`,
+                            confirmLabel: "Discard",
+                            tone: "danger",
+                          });
+                          if (!ok) return;
                           setBusyId(item.id);
                           try {
                             await removeFailed(item.id);

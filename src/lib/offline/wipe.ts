@@ -2,14 +2,20 @@
  * Privacy: sign-out wipe & shared-device mode (Step O9 / B14 / OD10).
  */
 
-import { clearLocalBlobs } from "@/lib/blobClientBrowser";
+import { clearLocalBlobs, countDirtyBlobs, flushLocalBlobs } from "@/lib/blobClientBrowser";
 import { clearNoteKey } from "@/lib/notes/keyCache";
-import { deleteNoteDraftsDb } from "@/lib/notes/drafts";
+import { countDrafts, deleteNoteDraftsDb } from "@/lib/notes/drafts";
+import {
+  getPendingWriteCount,
+  hasFirestorePendingWritesNow,
+  waitForFirestorePendingWrites,
+} from "@/lib/firestore/offlineWrite";
 import { clearAllPins } from "@/lib/offline/pins";
-import { clearOutbox, deleteOutboxDb, SHARED_DEVICE_KEY } from "@/lib/offline/outbox";
+import { clearOutbox, deleteOutboxDb, flushOutbox, listOutbox, SHARED_DEVICE_KEY } from "@/lib/offline/outbox";
 import { clearCachedUserProfile, getLastSignedInUid, setLastSignedInUid } from "@/lib/offline/profileCache";
+import { clearAllUnsyncedIds } from "@/lib/offline/syncIds";
 import { clearWarmMetadata } from "@/lib/offline/warmRoutes";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { clearIndexedDbPersistence, terminate } from "firebase/firestore";
 
 export const KEEP_OFFLINE_AFTER_SIGNOUT_KEY = "sl.keepOfflineAfterSignout";
@@ -49,6 +55,99 @@ export function shouldWipeOnAccountSwitch(previousUid: string | null, nextUid: s
 
 export function shouldBlockSignOutForPending(pendingCount: number, forceDiscard = false): boolean {
   return pendingCount > 0 && !forceDiscard;
+}
+
+export interface PendingBreakdown {
+  firestorePendingCount: number;
+  firestoreBooleanPending: boolean;
+  outboxCount: number;
+  dirtyBlobCount: number;
+  noteDraftCount: number;
+}
+
+export type WipeGuardDecision =
+  | { action: "proceed" }
+  | { action: "wait_then_recheck" }
+  | { action: "confirm"; totalCount: number; hasUnknownFirestoreCount: boolean; message: string };
+
+export function evaluateWipeGuard(
+  breakdown: PendingBreakdown,
+  options: { isOnline: boolean; waitedAlready: boolean; actionLabel?: "sign_out" | "clear_data" },
+): WipeGuardDecision {
+  const totalKnown =
+    Math.max(0, breakdown.firestorePendingCount) +
+    Math.max(0, breakdown.outboxCount) +
+    Math.max(0, breakdown.dirtyBlobCount) +
+    Math.max(0, breakdown.noteDraftCount);
+  const hasAny = totalKnown > 0 || Boolean(breakdown.firestoreBooleanPending);
+
+  if (!hasAny) {
+    return { action: "proceed" };
+  }
+
+  if (options.isOnline && !options.waitedAlready) {
+    return { action: "wait_then_recheck" };
+  }
+
+  const count = totalKnown > 0 ? totalKnown : 1;
+  const hasUnknownFirestoreCount =
+    Boolean(breakdown.firestoreBooleanPending) && breakdown.firestorePendingCount === 0;
+  const subject =
+    hasUnknownFirestoreCount && totalKnown === 0
+      ? "Unsynced changes"
+      : `${count} change${count === 1 ? "" : "s"}`;
+  const verb =
+    hasUnknownFirestoreCount && totalKnown === 0 ? "have" : count === 1 ? "has" : "have";
+  const tail =
+    options.actionLabel === "clear_data"
+      ? "Clearing offline data now will permanently lose them."
+      : "Signing out now will permanently lose them on this device.";
+
+  return {
+    action: "confirm",
+    totalCount: count,
+    hasUnknownFirestoreCount,
+    message: `${subject} ${verb} not reached your account. ${tail}`,
+  };
+}
+
+export async function collectPendingBreakdown(uid: string | undefined): Promise<PendingBreakdown> {
+  const [firestoreBooleanPending, outboxEntries, dirtyBlobCount, noteDraftCount] = await Promise.all([
+    hasFirestorePendingWritesNow().catch(() => false),
+    listOutbox().catch(() => []),
+    countDirtyBlobs().catch(() => 0),
+    uid ? countDrafts(uid).catch(() => 0) : Promise.resolve(0),
+  ]);
+  return {
+    firestorePendingCount: getPendingWriteCount(),
+    firestoreBooleanPending,
+    outboxCount: outboxEntries.length,
+    dirtyBlobCount,
+    noteDraftCount,
+  };
+}
+
+export async function waitForPendingBeforeWipe(uid: string | undefined, maxWaitMs = 10_000): Promise<void> {
+  const tasks: Array<Promise<unknown>> = [
+    waitForFirestorePendingWrites(maxWaitMs),
+    flushLocalBlobs().catch(() => {}),
+    flushOutbox({
+      getToken: async () => (auth.currentUser ? auth.currentUser.getIdToken() : null),
+      currentUid: uid,
+      force: true,
+    }).catch(() => {}),
+  ];
+  let timer: number | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled(tasks),
+      new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, maxWaitMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
 }
 
 export function buildClearDataConfirmText(pendingCount: number): string {
@@ -158,6 +257,7 @@ export async function wipeDeviceData(options?: {
       deletePins: () => clearAllPins(),
       clearServiceWorkerUserCaches: () => postSwClear(),
       clearProfilesAndMeta: () => {
+        clearAllUnsyncedIds();
         clearCachedUserProfile();
         clearWarmMetadata();
         setLastSignedInUid(null);

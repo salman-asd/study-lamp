@@ -26,4 +26,10 @@ const result = spawnSync(npxCommand, ["tsx", "--test", ...testFiles], {
 });
 
 if (result.error) throw result.error;
-process.exit(result.status ?? 1);
+if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
+
+const iconCheck = spawnSync(process.execPath, ["scripts/checkIcons.mjs"], {
+  stdio: "inherit",
+});
+if (iconCheck.error) throw iconCheck.error;
+process.exit(iconCheck.status ?? 1);

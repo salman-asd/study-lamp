@@ -2,7 +2,7 @@ import {
   collection, doc, getDoc, limit, orderBy, query,
   serverTimestamp, setDoc, updateDoc,
 } from "@/lib/firestore/instrumented";
-import { readDoc, readDocs } from "@/lib/firestore/readThrough";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import {
   MAX_FALLBACK_FIRESTORE_ANNOTATION_BYTES, buildAnnotationsBlob, parseAnnotationsBlob, parseDocumentAnnotations, serializeDocumentAnnotations,
@@ -20,13 +20,25 @@ import { normalizeReaderProgress, type ReaderFileType, type ReaderProgressInput 
 
 const documentsCol = (ownerId: string) => collection(db, "users", ownerId, "personalDocuments");
 
+export async function listPersonalDocumentsLocalFirst(
+  ownerId: string,
+  onFresh?: (documents: PersonalDocument[]) => void,
+): Promise<{ documents: PersonalDocument[]; fromCache: boolean }> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => unknown }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PersonalDocument, "id">) }));
+  const { data: snap, fromCache } = await readLocalFirst(
+    query(documentsCol(ownerId), orderBy("createdAt", "desc"), limit(300)),
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return { documents: mapSnap(snap), fromCache };
+}
+
 export async function listPersonalDocuments(ownerId: string): Promise<PersonalDocument[]> {
-  const { data: snap } = await readDocs(query(documentsCol(ownerId), orderBy("createdAt", "desc"), limit(300)));
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PersonalDocument, "id">) }));
+  return (await listPersonalDocumentsLocalFirst(ownerId)).documents;
 }
 
 export async function getPersonalDocumentClient(ownerId: string, documentId: string): Promise<PersonalDocument | null> {
-  const { data: snap } = await readDoc(doc(db, "users", ownerId, "personalDocuments", documentId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", ownerId, "personalDocuments", documentId));
   return snap.exists() ? ({ id: snap.id, ...(snap.data() as Omit<PersonalDocument, "id">) }) : null;
 }
 

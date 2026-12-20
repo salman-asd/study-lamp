@@ -6,8 +6,9 @@
  * Limit 500 per user (BK-D5) enforced client side before the write.
  */
 import {
-  collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
+  collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
 } from "@/lib/firestore/instrumented";
+import { readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import { MAX_BOOKMARK_SECONDS } from "@/lib/bookmarkTime";
@@ -34,19 +35,44 @@ export class BookmarkLimitError extends Error {
   }
 }
 
+/** All moments for the user, newest first, at most 500. Local-first with background refresh. */
+export async function listVideoBookmarksLocalFirst(
+  uid: string,
+  onFresh?: (items: VideoBookmark[]) => void,
+): Promise<{ items: VideoBookmark[]; fromCache: boolean; refreshPromise?: Promise<unknown> }> {
+  const q = query(col(uid), orderBy("createdAt", "desc"), limit(MAX_VIDEO_BOOKMARKS));
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as VideoBookmark);
+  const res = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return {
+    items: mapSnap(res.data),
+    fromCache: res.fromCache,
+    refreshPromise: res.refreshPromise,
+  };
+}
+
 /** All moments for the user, newest first, at most 500. */
 export async function listVideoBookmarks(uid: string): Promise<VideoBookmark[]> {
-  const q = query(col(uid), orderBy("createdAt", "desc"), limit(MAX_VIDEO_BOOKMARKS));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as VideoBookmark);
+  return (await listVideoBookmarksLocalFirst(uid)).items;
 }
 
 /** Moments for one video only (single-field filter; no composite index needed). */
-export async function listVideoBookmarksForVideo(uid: string, videoId: string): Promise<VideoBookmark[]> {
+export async function listVideoBookmarksForVideo(
+  uid: string,
+  videoId: string,
+  onFresh?: (items: VideoBookmark[]) => void,
+): Promise<VideoBookmark[]> {
   const q = query(col(uid), where("videoId", "==", videoId), limit(MAX_VIDEO_BOOKMARKS));
-  const snap = await getDocs(q);
-  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as VideoBookmark);
-  return items.sort((a, b) => a.seconds - b.seconds);
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as VideoBookmark).sort((a, b) => a.seconds - b.seconds);
+  const { data: snap } = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return mapSnap(snap);
 }
 
 /** Adds a moment. Rejects the 501st client side before any write when `existingCount` is given. */

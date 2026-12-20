@@ -18,6 +18,8 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { useNotesStore } from "./notesStore";
+import { SyncDot } from "@/components/pwa/SyncDot";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import {
   depthOf,
   effectiveParents,
@@ -45,9 +47,12 @@ import {
   FolderOpen,
   GripVertical,
   MoreHorizontal,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Star,
+  WifiOff,
 } from "lucide-react";
 import type { NotePageMeta } from "@/types";
 
@@ -85,7 +90,11 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
     toggleArchive,
     duplicatePage,
     savePageText,
+    cachedNoteIds,
+    pinnedNoteIds,
+    togglePinOffline,
   } = useNotesStore();
+  const { isOffline } = useConnectivity();
 
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
   const [renameValue, setRenameValue] = React.useState("");
@@ -372,6 +381,25 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
                 {row.title}
               </span>
             )}
+            <SyncDot kind="note" id={page.id} />
+            {pinnedNoteIds.has(page.id) && (
+              <span title="On this device (pinned)" aria-label="On this device (pinned)">
+                <Pin className="h-3 w-3 shrink-0 text-accent" aria-hidden />
+              </span>
+            )}
+            {isOffline && (
+              cachedNoteIds.has(page.id) ? (
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                  title="On this device"
+                  aria-label="On this device"
+                />
+              ) : (
+                <span title="Needs a connection" aria-label="Needs a connection">
+                  <WifiOff className="h-3 w-3 shrink-0 text-muted-foreground/60" aria-hidden />
+                </span>
+              )
+            )}
           </div>
 
           <DropdownMenu>
@@ -394,6 +422,13 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
                   <DropdownMenuItem onSelect={() => startRename(page)}>Rename</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void toggleFavorite(uid, page.id)}>
                     <Star className="mr-2 h-4 w-4" /> {page.isFavorite ? "Remove from favorites" : "Favorite"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void togglePinOffline(uid, page.id)}>
+                    {pinnedNoteIds.has(page.id) ? (
+                      <><PinOff className="mr-2 h-4 w-4" /> Remove offline pin</>
+                    ) : (
+                      <><Pin className="mr-2 h-4 w-4" /> Keep on this device</>
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setMovingId(page.id)}>Move to…</DropdownMenuItem>

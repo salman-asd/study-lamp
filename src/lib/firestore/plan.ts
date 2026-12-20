@@ -1,4 +1,5 @@
-import { doc, getDoc, serverTimestamp, writeBatch } from "@/lib/firestore/instrumented";
+import { doc, serverTimestamp, writeBatch } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { listGoals } from "@/lib/firestore/goals";
 import { listLinks } from "@/lib/firestore/links";
@@ -17,14 +18,14 @@ import type { RoadmapLevel, RoadmapProgress, UserInterest } from "@/types";
 
 /** One cached read for the whole PlanProvider session: profile interests + roadmaps + progress + goals + links. */
 export async function loadPlanData(uid: string): Promise<PlanData> {
-  const [profileSnap, roadmaps, progress, goals, links] = await Promise.all([
-    getDoc(doc(db, "users", uid)),
+  const [profileRes, roadmaps, progress, goals, links] = await Promise.all([
+    readDocLocalFirst(doc(db, "users", uid)),
     listLearningRoadmaps(uid),
     listRoadmapProgress(uid).catch(() => [] as RoadmapProgress[]),
     listGoals(uid),
     listLinks(uid).catch(() => []),
   ]);
-  const profile = profileSnap.data() as { interests?: UserInterest[] } | undefined;
+  const profile = profileRes.data.data() as { interests?: UserInterest[] } | undefined;
   return {
     uid,
     interests: normalizeUserInterests(profile?.interests ?? []),

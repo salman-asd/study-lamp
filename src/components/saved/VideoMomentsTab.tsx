@@ -3,14 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bookmark, Clock, PlayCircle, Trash2 } from "lucide-react";
+import { Bookmark, Clock, PencilLine, PlayCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { usePromptText } from "@/components/ui/confirm-provider";
 import { detectVideoPlatform } from "@/lib/video-platforms";
 import { PlatformIcon } from "@/components/video/PlatformBadge";
 import { formatTimestamp, momentHref } from "@/lib/bookmarkTime";
-import { removeVideoBookmark } from "@/lib/firestore/videoBookmarks";
+import { MAX_BOOKMARK_LABEL, removeVideoBookmark, updateVideoBookmarkLabel } from "@/lib/firestore/videoBookmarks";
 import type { VideoBookmark, VideoPlatform } from "@/types";
 
 export interface MomentVideoInfo {
@@ -32,6 +33,7 @@ export function SavedVideoMomentsTab({
   loading,
   videoInfo,
   onRemoved,
+  onRenamed,
 }: {
   uid: string | undefined;
   moments: VideoBookmark[];
@@ -39,8 +41,10 @@ export function SavedVideoMomentsTab({
   /** Title/platform per videoId, from the shared AllVideos cache (no extra reads). */
   videoInfo: Map<string, MomentVideoInfo>;
   onRemoved: (id: string) => void;
+  onRenamed?: (id: string, label: string) => void;
 }) {
   const router = useRouter();
+  const promptText = usePromptText();
   const groups = React.useMemo(() => {
     const map = new Map<string, VideoBookmark[]>();
     for (const moment of moments) {
@@ -56,6 +60,25 @@ export function SavedVideoMomentsTab({
       }))
       .sort((a, b) => Math.max(...b.items.map((item) => item.seconds)) - Math.max(...a.items.map((item) => item.seconds)));
   }, [moments, videoInfo]);
+
+  async function handleRename(moment: VideoBookmark) {
+    if (!uid) return;
+    const next = await promptText({
+      title: `Edit moment label (${formatTimestamp(moment.seconds)})`,
+      defaultValue: moment.label ?? "",
+      placeholder: "What happens at this timestamp?",
+      confirmLabel: "Save",
+    });
+    if (next === null) return;
+    const cleaned = next.trim().slice(0, MAX_BOOKMARK_LABEL);
+    onRenamed?.(moment.id, cleaned);
+    try {
+      await updateVideoBookmarkLabel(uid, moment.id, cleaned);
+    } catch {
+      onRenamed?.(moment.id, moment.label ?? "");
+      toast.error("Couldn't update this moment label.");
+    }
+  }
 
   async function handleRemove(moment: VideoBookmark) {
     if (!uid) return;
@@ -129,6 +152,9 @@ export function SavedVideoMomentsTab({
                         {moment.label || "No label"}
                       </span>
                     </button>
+                    <Button size="icon" variant="ghost" aria-label={`Edit label at ${formatTimestamp(moment.seconds)}`} onClick={() => void handleRename(moment)}>
+                      <PencilLine className="h-4 w-4" />
+                    </Button>
                     <Button size="icon" variant="ghost" aria-label={`Remove moment at ${formatTimestamp(moment.seconds)}`} onClick={() => void handleRemove(moment)}>
                       <Trash2 className="h-4 w-4" />
                     </Button>

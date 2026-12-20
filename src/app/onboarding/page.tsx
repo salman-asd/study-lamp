@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { buildInterestSuggestion } from "@/lib/userInterests";
 import { trackLearningEvent } from "@/lib/analytics";
 import { usePlan } from "@/components/plan/PlanProvider";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -78,6 +79,7 @@ export default function OnboardingPage() {
   async function resolveOtherSuggestion() {
     const trimmed = otherInput.trim();
     if (!user || !trimmed || !languageReady) return;
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
 
     const validation = validateCustomInterestName(trimmed);
     if (!validation.valid) {
@@ -127,6 +129,21 @@ export default function OnboardingPage() {
 
     if (knownSubtopics.some((topic) => topic.toLowerCase() === validation.normalized.toLowerCase())) {
       toast.error("Select this subtopic from the suggestions instead of adding a duplicate.");
+      return;
+    }
+
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      const fallback = validateCustomSubtopicName(value, knownSubtopics);
+      if (!fallback.valid) {
+        toast.error(fallback.reason || "Please correct the subtopic spelling.");
+        return;
+      }
+      setSelectedSubtopics((prev) => ({
+        ...prev,
+        [categoryId]: Array.from(new Set([...(prev[categoryId] ?? []), validation.normalized])),
+      }));
+      setCustomSubtopicInputs((prev) => ({ ...prev, [categoryId]: "" }));
+      setSubtopicSuggestions((prev) => ({ ...prev, [categoryId]: null }));
       return;
     }
 

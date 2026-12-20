@@ -286,3 +286,60 @@ export function sortLinks<T extends { url: string; title: string; createdAt?: un
 export function safeOpenHref(url: string): string | null {
   return sanitizeUrl(url);
 }
+
+export interface SharedCapturePayload {
+  url: string;
+  title: string;
+  note: string;
+}
+
+/**
+ * Extracts a clean URL, title, and note from Web Share Target query params.
+ * Accepts both URL shares and text-only shares (e.g. Android share sheets that put URLs in `text`).
+ */
+export function extractSharedLinkPayload(params: {
+  url?: string | null;
+  text?: string | null;
+  title?: string | null;
+}): SharedCapturePayload {
+  const rawUrl = (params.url ?? "").trim();
+  const rawText = (params.text ?? "").trim();
+  const rawTitle = (params.title ?? "").trim();
+
+  let url = sanitizeUrl(rawUrl) ?? "";
+  let note = "";
+
+  if (!url && rawText) {
+    const match = /https?:\/\/[^\s<>"']+/i.exec(rawText);
+    if (match) {
+      const candidate = sanitizeUrl(match[0]);
+      if (candidate) {
+        url = candidate;
+        const remainder = rawText.replace(match[0], "").trim();
+        if (remainder) note = remainder.slice(0, MAX_NOTE_LENGTH);
+      }
+    }
+    if (!url) {
+      note = rawText.slice(0, MAX_NOTE_LENGTH);
+    }
+  } else if (rawText && rawText !== url) {
+    note = rawText.slice(0, MAX_NOTE_LENGTH);
+  }
+
+  let title = rawTitle.slice(0, MAX_TITLE_LENGTH);
+  if (!title && url) {
+    try {
+      title = new URL(url).hostname;
+    } catch {
+      title = "";
+    }
+  }
+
+  return { url, title, note };
+}
+
+export function buildCaptureSaveMessage(isOnline: boolean): string {
+  return isOnline
+    ? "Saved to Links."
+    : "Saved on this device. It will sync when you are online.";
+}

@@ -20,6 +20,8 @@ import { useIncrementalList } from "@/hooks/useIncrementalList";
 import type { ShareRecord, SortOption, VideoPlatform, VideoWithState } from "@/types";
 import { VIDEO_PLATFORMS } from "@/types";
 import { FilterX } from "lucide-react";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 
 type DiscoverySource = "personal" | "shared";
 const SOURCE_LABELS: Record<DiscoverySource, string> = { personal: "Your Playlists", shared: "Shared to me" };
@@ -32,6 +34,7 @@ function LibraryContent() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const [videos, setVideos] = React.useState<VideoWithState[]>([]);
+  const [fromCache, setFromCache] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<SortOption>("recently-added");
@@ -67,6 +70,7 @@ function LibraryContent() {
         if (!current || priority[video.source || "shared"] > priority[current.source || "shared"]) deduped.set(key, video);
       });
       setVideos(Array.from(deduped.values()));
+      setFromCache(getConnectivityState() !== "online");
     } finally {
       setLoading(false);
     }
@@ -104,7 +108,12 @@ function LibraryContent() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-5">
-        <div><h1 className="font-display text-2xl font-semibold">Library</h1><p className="text-sm text-muted-foreground">Search and discover videos you can access. Manage them from Playlists or Shared.</p></div>
+        <div>
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
+            Library <OfflineCopyBadge fromCache={fromCache} />
+          </h1>
+          <p className="text-sm text-muted-foreground">Search and discover videos you can access. Manage them from Playlists or Shared.</p>
+        </div>
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
           <div className="flex flex-col gap-2 md:flex-row">
             <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, creator, or playlist" className="flex-1" />

@@ -145,6 +145,18 @@ export async function fetchVideoMetadata(rawUrl: string, options: FetchVideoMeta
   return null;
 }
 
+export function fallbackTitleFromVideoUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "Untitled video";
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./i, "").trim();
+    return host || "Untitled video";
+  } catch {
+    return "Untitled video";
+  }
+}
+
 export function summarizeVideoMetadata(rawUrl: string, metadata: VideoMetadata | null) {
   const videoId = extractExternalVideoId(rawUrl);
   return {

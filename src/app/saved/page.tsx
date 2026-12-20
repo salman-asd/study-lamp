@@ -12,9 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAllVideos } from "@/hooks/useAllVideos";
 import { usePlan } from "@/components/plan/PlanProvider";
-import { listVideoBookmarks } from "@/lib/firestore/videoBookmarks";
-import { listLinks } from "@/lib/firestore/links";
+import { listVideoBookmarksLocalFirst } from "@/lib/firestore/videoBookmarks";
+import { listLinksLocalFirst } from "@/lib/firestore/links";
 import { listCategories } from "@/lib/firestore/categoriesTags";
+import { useLocalFirstList } from "@/hooks/useLocalFirstList";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { detectVideoPlatform } from "@/lib/video-platforms";
 import { SavedVideoMomentsTab, type MomentVideoInfo } from "@/components/saved/VideoMomentsTab";
 import { LinksTab } from "@/components/saved/LinksTab";
@@ -50,16 +52,35 @@ function SavedContent() {
   const activeTab = parseTab(searchParams.get("tab"));
   const uid = user?.uid;
 
-  const [momentsData, setMomentsData] = React.useState<{ uid: string; items: VideoBookmark[] } | null>(null);
-  const [linksData, setLinksData] = React.useState<{ uid: string; items: LinkBookmark[] } | null>(null);
-  const [categoriesData, setCategoriesData] = React.useState<{ uid: string; items: Category[] } | null>(null);
+  const momentsKey = uid && activeTab === "moments" ? `moments:${uid}` : null;
+  const linksKey = uid && activeTab === "links" ? `links:${uid}` : null;
 
-  // Keyed by uid: switching accounts never shows the previous user's list and
-  // a tab load needs no synchronous reset effect.
-  const moments = uid && momentsData?.uid === uid ? momentsData.items : [];
-  const links = uid && linksData?.uid === uid ? linksData.items : [];
-  const momentsLoaded = !!uid && momentsData?.uid === uid;
-  const linksLoaded = !!uid && linksData?.uid === uid;
+  const {
+    items: moments,
+    setItems: setMoments,
+    fromCache: momentsFromCache,
+    loading: momentsLoading,
+  } = useLocalFirstList<VideoBookmark>(
+    momentsKey,
+    (onFresh) => listVideoBookmarksLocalFirst(uid!, onFresh),
+    { onError: () => toast.error("Couldn't load your video moments.") },
+  );
+
+  const {
+    items: links,
+    setItems: setLinks,
+    fromCache: linksFromCache,
+    loading: linksLoading,
+  } = useLocalFirstList<LinkBookmark>(
+    linksKey,
+    (onFresh) => listLinksLocalFirst(uid!, onFresh),
+    { onError: () => toast.error("Couldn't load your saved links.") },
+  );
+
+  const [categoriesData, setCategoriesData] = React.useState<{ uid: string; items: Category[] } | null>(null);
+  const momentsLoaded = Boolean(uid) && activeTab === "moments" && !momentsLoading;
+  const linksLoaded = Boolean(uid) && activeTab === "links" && !linksLoading;
+  const activeFromCache = activeTab === "moments" ? momentsFromCache : linksFromCache;
 
   // Titles/platforms for the moments tab come from the shared AllVideos cache (no extra reads).
   const { videos } = useAllVideos(activeTab === "moments" ? uid : undefined);
@@ -76,42 +97,6 @@ function SavedContent() {
     }
     return map;
   }, [videos]);
-
-  // One query per tab, only for the tab shown, and only once per account.
-  const momentsUid = momentsData?.uid;
-  const linksUid = linksData?.uid;
-  React.useEffect(() => {
-    if (!uid) return;
-    if (activeTab === "moments" && momentsUid === uid) return;
-    if (activeTab === "links" && linksUid === uid) return;
-    let cancelled = false;
-    if (activeTab === "moments") {
-      listVideoBookmarks(uid)
-        .then((items) => {
-          if (!cancelled) setMomentsData({ uid, items });
-        })
-        .catch(() => {
-          if (!cancelled) {
-            toast.error("Couldn't load your video moments.");
-            setMomentsData({ uid, items: [] });
-          }
-        });
-    } else {
-      listLinks(uid)
-        .then((items) => {
-          if (!cancelled) setLinksData({ uid, items });
-        })
-        .catch(() => {
-          if (!cancelled) {
-            toast.error("Couldn't load your saved links.");
-            setLinksData({ uid, items: [] });
-          }
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [uid, activeTab, momentsUid, linksUid]);
 
   // Category names label roadmap chips/menus on the Links tab. listCategories
   // is cached for 10 minutes, so this is only a read on a cold /saved visit.
@@ -151,11 +136,14 @@ function SavedContent() {
   return (
     <AppShell>
       <div className="mx-auto max-w-5xl space-y-4">
-        <div>
-          <h1 className="font-display text-2xl font-semibold">Saved</h1>
-          <p className="text-sm text-muted-foreground">
-            Two separate kinds of saves: video moments (a time inside a video) and links (a web page to read later).
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h1 className="font-display text-2xl font-semibold">Saved</h1>
+            <p className="text-sm text-muted-foreground">
+              Two separate kinds of saves: video moments (a time inside a video) and links (a web page to read later).
+            </p>
+          </div>
+          <OfflineCopyBadge fromCache={activeFromCache} />
         </div>
 
         <Tabs value={activeTab} onValueChange={handleTabChange}>
@@ -182,11 +170,10 @@ function SavedContent() {
               loading={!momentsLoaded}
               videoInfo={videoInfo}
               onRemoved={(id) =>
-                setMomentsData((prev) =>
-                  prev && prev.uid === uid
-                    ? { ...prev, items: prev.items.filter((moment) => moment.id !== id) }
-                    : prev
-                )
+                setMoments((prev) => prev.filter((moment) => moment.id !== id))
+              }
+              onRenamed={(id, label) =>
+                setMoments((prev) => prev.map((moment) => (moment.id === id ? { ...moment, label } : moment)))
               }
             />
           </TabsContent>
@@ -197,11 +184,7 @@ function SavedContent() {
               loading={!linksLoaded}
               roadmaps={plan.state.roadmaps}
               categoryNames={categoryNames}
-              onLinksChange={(updater) =>
-                setLinksData((prev) =>
-                  prev && prev.uid === uid ? { ...prev, items: updater(prev.items) } : prev
-                )
-              }
+              onLinksChange={(updater) => setLinks((prev) => updater(prev))}
             />
           </TabsContent>
         </Tabs>

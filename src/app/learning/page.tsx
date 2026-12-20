@@ -15,6 +15,7 @@ import { WatchLaterTab } from "@/components/learning/WatchLaterTab";
 import { PriorityTab } from "@/components/learning/PriorityTab";
 import { FavoritesTab } from "@/components/learning/FavoritesTab";
 import { LEARNING_TAB_COPY, LEARNING_TAB_ORDER, learningTabHref, parseLearningTab, type LearningTab } from "@/lib/learningTabs";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { isResumeEligible } from "@/lib/watchProgress";
 import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
 
@@ -44,7 +45,7 @@ export default function LearningPage() {
 
 function LearningContent() {
   const { user } = useAuth();
-  const { videos } = useAllVideos(user?.uid);
+  const { videos, fromCache } = useAllVideos(user?.uid);
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = parseLearningTab(searchParams.get("tab"));
@@ -68,7 +69,9 @@ function LearningContent() {
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-4">
         <div className="mx-auto w-full">
-          <h1 className="font-display text-2xl font-semibold">{copy.title}</h1>
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
+            {copy.title} <OfflineCopyBadge fromCache={fromCache} />
+          </h1>
           <p className="text-sm text-muted-foreground">{copy.description}</p>
         </div>
         <PlanSuggestions max={1} />

@@ -10,8 +10,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  listNotifications, markAllNotificationsRead, markNotificationRead,
+  listNotificationsLocalFirst, markAllNotificationsRead, markNotificationRead,
 } from "@/lib/firestore/notifications";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { relativeTimeLabel, sortNotifications } from "@/lib/notificationUtils";
 import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/types";
@@ -35,6 +36,7 @@ function NotificationsContent() {
   const { user } = useAuth();
   const router = useRouter();
   const [notifications, setNotifications] = React.useState<AppNotification[]>([]);
+  const [fromCache, setFromCache] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [marking, setMarking] = React.useState(false);
 
@@ -42,7 +44,12 @@ function NotificationsContent() {
     if (!user?.uid) return;
     setLoading(true);
     try {
-      setNotifications(await listNotifications(user.uid, 100));
+      const res = await listNotificationsLocalFirst(user.uid, 100, (fresh) => {
+        setNotifications(fresh);
+        setFromCache(false);
+      });
+      setNotifications(res.notifications);
+      setFromCache(res.fromCache);
     } catch {
       setNotifications([]);
     } finally {
@@ -83,8 +90,9 @@ function NotificationsContent() {
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 font-display text-2xl font-semibold">
+            <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-semibold">
               <Bell className="h-5 w-5 text-accent" /> Notifications
+              <OfflineCopyBadge fromCache={fromCache} />
             </h1>
             <p className="text-sm text-muted-foreground">
               Pace nudges and roadmap updates land here.

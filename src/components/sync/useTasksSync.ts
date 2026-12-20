@@ -7,6 +7,7 @@ import { applyGoogleTasksSync, getGoogleTasksStatus, GoogleApiError, isAmbiguous
 import { readSyncConnectionId, readTasksFlag, writeSyncConnectionId, writeTasksFlag } from "@/lib/googleCalendarFlag";
 import { countActionableItems } from "@/lib/googleCalendarFlag";
 import { describeApplyOutcome, describeResultCode, summarizeApplyResults } from "@/lib/syncMessages";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { ConfirmApplyPayload } from "@/components/sync/ConfirmChangesDialog";
 
 export interface TasksSyncOutcome {
@@ -85,14 +86,18 @@ export function useTasksSync(options: UseTasksSyncOptions = {}): TasksSyncContro
     (async () => {
       let flag = readTasksFlag(user.uid);
       if (flag === null) {
-        try {
-          const status = await getGoogleTasksStatus(await user.getIdToken(), currentConnectionId());
-          flag = status.enabled;
-          writeTasksFlag(user.uid, flag);
-          if (flag && status.connectionId) writeSyncConnectionId(user.uid, "tasks", status.connectionId);
-        } catch (error) {
-          if (isAmbiguousConnectionError(error)) setConnectionProblem(true);
+        if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) {
           flag = false;
+        } else {
+          try {
+            const status = await getGoogleTasksStatus(await user.getIdToken(), currentConnectionId());
+            flag = status.enabled;
+            writeTasksFlag(user.uid, flag);
+            if (flag && status.connectionId) writeSyncConnectionId(user.uid, "tasks", status.connectionId);
+          } catch (error) {
+            if (isAmbiguousConnectionError(error)) setConnectionProblem(true);
+            flag = false;
+          }
         }
       }
       if (cancelled) return;
@@ -105,6 +110,7 @@ export function useTasksSync(options: UseTasksSyncOptions = {}): TasksSyncContro
 
   const check = useCallback<TasksSyncController["check"]>(async ({ openDialog = false, announceEmpty = false } = {}) => {
     if (!user) return;
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
     setChecking(true);
     try {
       const result = await planGoogleTasksSync(await user.getIdToken(), undefined, currentConnectionId());
@@ -122,6 +128,7 @@ export function useTasksSync(options: UseTasksSyncOptions = {}): TasksSyncContro
 
   const checkGoal = useCallback(async (goalId: string) => {
     if (!user || !enabledRef.current) return;
+    if (getConnectivityState() !== "online" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
     try {
       const result = await planGoogleTasksSync(await user.getIdToken(), [goalId], currentConnectionId());
       setConnectionProblem(false);

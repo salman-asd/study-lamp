@@ -3,7 +3,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { listenForOfflineWriteErrors } from "@/lib/firestore/offlineWrite";
+import { initFirestorePendingWatcher, listenForOfflineWriteErrors } from "@/lib/firestore/offlineWrite";
 import { flushOutbox } from "@/lib/offline/outbox";
 import { recordRecentRoute, scheduleAutoWarmUp } from "@/lib/offline/warmRoutes";
 import { auth } from "@/lib/firebase";
@@ -30,8 +30,9 @@ export function PwaManager() {
     if (pathname) recordRecentRoute(pathname);
   }, [pathname]);
 
-  // Listen for offline write errors, online/visibilitychange outbox flushes, and schedule warm-up.
+  // Listen for offline write errors, durable Firestore pending writes, online/visibilitychange outbox flushes, and schedule warm-up.
   React.useEffect(() => {
+    const stopWatcher = initFirestorePendingWatcher();
     const stopListeningForWriteErrors = listenForOfflineWriteErrors((message) => toast.error(message));
 
     const triggerFlush = () => {
@@ -53,6 +54,7 @@ export function PwaManager() {
     const cancelWarm = scheduleAutoWarmUp();
 
     return () => {
+      stopWatcher();
       stopListeningForWriteErrors();
       window.removeEventListener("online", triggerFlush);
       document.removeEventListener("visibilitychange", onVisibility);

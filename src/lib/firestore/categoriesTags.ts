@@ -1,4 +1,5 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, query, updateDoc, where } from "@/lib/firestore/instrumented";
+import { addDoc, collection, deleteDoc, doc, getDocs, limit, query, updateDoc, where } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { cachedRead, invalidate } from "@/lib/readCache";
 import { DEFAULT_TAXONOMY } from "@/lib/defaultTaxonomy";
@@ -9,13 +10,13 @@ const categoriesCol = (userId: string) => collection(db, "users", userId, "categ
 export async function listCategories(userId: string): Promise<Category[]> {
   // Cached 10 minutes; create/update/delete below invalidate it. Small per-user collection, capped anyway.
   return cachedRead(`categories:${userId}`, 10 * 60_000, async () => {
-    const snap = await getDocs(query(categoriesCol(userId), limit(500)));
+    const { data: snap } = await readLocalFirst(query(categoriesCol(userId), limit(500)));
     return snap.docs.map((d) => ({ id: d.id, ...d.data(), createdBy: userId }) as Category);
   });
 }
 
 export async function getCategory(userId: string, id: string): Promise<Category | null> {
-  const snap = await getDoc(doc(db, "users", userId, "categories", id));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", userId, "categories", id));
   return snap.exists() ? ({ id: snap.id, ...snap.data(), createdBy: userId } as Category) : null;
 }
 
@@ -76,7 +77,7 @@ export async function deleteCategory(userId: string, id: string) {
 
 export async function listTags(): Promise<Tag[]> {
   return cachedRead("tags", 10 * 60_000, async () => {
-    const snap = await getDocs(query(collection(db, "tags"), limit(500)));
+    const { data: snap } = await readLocalFirst(query(collection(db, "tags"), limit(500)));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Tag);
   });
 }

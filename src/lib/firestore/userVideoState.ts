@@ -1,6 +1,7 @@
 import {
-  collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, writeBatch,
+  collection, doc, limit, query, serverTimestamp, setDoc, writeBatch,
 } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { cachedRead, invalidate } from "@/lib/readCache";
 import type { PriorityLevel, UserVideoState, WatchStatus } from "@/types";
@@ -27,7 +28,7 @@ export function emptyState(videoId: string, playlistId: string): UserVideoState 
 /** Cached for 5 minutes; every write in this file invalidates it (P2). Reads are bounded by the cap below. */
 export async function getAllUserVideoStates(uid: string): Promise<Record<string, UserVideoState>> {
   return cachedRead(`videoStates:${uid}`, 5 * 60_000, async () => {
-    const snap = await getDocs(query(statesCol(uid), limit(2000)));
+    const { data: snap } = await readLocalFirst(query(statesCol(uid), limit(2000)));
     const map: Record<string, UserVideoState> = {};
     snap.docs.forEach((d) => (map[d.id] = d.data() as UserVideoState));
     return map;
@@ -35,7 +36,7 @@ export async function getAllUserVideoStates(uid: string): Promise<Record<string,
 }
 
 export async function getUserVideoState(uid: string, videoId: string): Promise<UserVideoState | null> {
-  const snap = await getDoc(stateDoc(uid, videoId));
+  const { data: snap } = await readDocLocalFirst(stateDoc(uid, videoId));
   return snap.exists() ? (snap.data() as UserVideoState) : null;
 }
 

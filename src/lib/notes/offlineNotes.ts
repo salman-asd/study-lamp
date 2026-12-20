@@ -1,5 +1,6 @@
 /**
- * Pure helpers for offline Note caching, eviction, and revision conflict handling (Step O5).
+ * Pure helpers for offline Note caching, eviction, revision conflict handling,
+ * ?new=1 shortcut parsing, and offline search/sync deduplication (Step O5 / P5).
  */
 
 export const AUTO_CACHE_NOTES_LIMIT = 30;
@@ -49,4 +50,42 @@ export function dedupeSyncedNoteIds(existingIds: string[], localId: string): str
     out.push(id);
   }
   return out;
+}
+
+export function conflictCopyTitle(title: string): string {
+  const clean = title.trim() || "Untitled";
+  return `${clean} (offline copy)`;
+}
+
+export function shouldCreateNewNoteFromQuery(params: {
+  newParam: string | null;
+  alreadyHandled: boolean;
+  loading: boolean;
+}): boolean {
+  return params.newParam === "1" && !params.alreadyHandled && !params.loading;
+}
+
+export function filterActiveNotesForSearch<T extends { id: string; status: string }>(
+  pages: T[],
+  metaMap: ReadonlyMap<string, { title: string; tags: string[]; excerpt: string; failed?: boolean }>,
+  queryText: string,
+): Array<{ pageId: string; title: string; tags: string[]; excerpt: string }> {
+  const needle = queryText.trim().toLowerCase();
+  if (!needle) return [];
+  const hits: Array<{ pageId: string; title: string; tags: string[]; excerpt: string }> = [];
+  for (const page of pages) {
+    if (page.status !== "active") continue;
+    const info = metaMap.get(page.id);
+    if (!info || info.failed) continue;
+    const haystack = `${info.title} ${info.excerpt} ${info.tags.join(" ")}`.toLowerCase();
+    if (haystack.includes(needle)) {
+      hits.push({
+        pageId: page.id,
+        title: info.title,
+        tags: info.tags,
+        excerpt: info.excerpt,
+      });
+    }
+  }
+  return hits;
 }

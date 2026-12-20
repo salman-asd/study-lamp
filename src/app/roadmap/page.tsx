@@ -71,6 +71,9 @@ import { RoadmapReferenceView } from "./components/RoadmapReferenceView";
 import { StepDrawer } from "./components/StepDrawer";
 import { ProgressRing } from "./components/ProgressRing";
 import { PromptBuilderPanel } from "./components/PromptBuilderPanel";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
+import { useConnectivity } from "@/hooks/useConnectivity";
 
 type RoadmapViewMode = "path" | "map" | "timeline" | "reference";
 
@@ -96,6 +99,7 @@ export default function RoadmapPage() {
 
 function RoadmapContent() {
   const { user } = useAuth();
+  const { isOnline } = useConnectivity();
   const router = useRouter();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
   const searchParams = useSearchParams();
@@ -684,9 +688,11 @@ function RoadmapContent() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <p className="text-sm font-medium uppercase tracking-[0.2em] text-accent">Roadmap</p>
-            <h1 className="font-display text-3xl font-semibold">Your learning path</h1>
+            <h1 className="flex flex-wrap items-center gap-2 font-display text-3xl font-semibold">
+              Your learning path <OfflineCopyBadge fromCache={!loading && !isOnline} />
+            </h1>
             <p className="text-sm text-muted-foreground">
-              One plan per interest and level â€” track real statuses across every view.
+              One plan per interest and level — track real statuses across every view.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -789,18 +795,20 @@ function RoadmapContent() {
                     >
                       <PlayCircle className="mr-1 h-3.5 w-3.5" /> Next up
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!languageReady}
-                      onClick={() => {
-                        if (!activeRoadmap) void generateOrRegenerate(selectedId, selectedLevel, undefined);
-                        else void generateOrRegenerate(selectedId, selectedLevel, activeRoadmap);
-                      }}
-                    >
-                      <Sparkles className="mr-1 h-3.5 w-3.5" />
-                      {activeRoadmap?.steps.length ? "Regenerate" : "Generate"}
-                    </Button>
+                    <OfflineGuard reason="Generating roadmaps needs an internet connection">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!languageReady}
+                        onClick={() => {
+                          if (!activeRoadmap) void generateOrRegenerate(selectedId, selectedLevel, undefined);
+                          else void generateOrRegenerate(selectedId, selectedLevel, activeRoadmap);
+                        }}
+                      >
+                        <Sparkles className="mr-1 h-3.5 w-3.5" />
+                        {activeRoadmap?.steps.length ? "Regenerate" : "Generate"}
+                      </Button>
+                    </OfflineGuard>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button size="sm" variant="outline" aria-label="More roadmap actions">
@@ -808,10 +816,10 @@ function RoadmapContent() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => void syncPlan()}>
+                        <DropdownMenuItem disabled={!isOnline} onSelect={() => void syncPlan()}>
                           <RefreshCw className="mr-2 h-3.5 w-3.5" /> Sync
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void openPrompt()}>
+                        <DropdownMenuItem disabled={!isOnline} onSelect={() => void openPrompt()}>
                           <Copy className="mr-2 h-3.5 w-3.5" /> Copy prompt
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => setEditing((value) => !value)}>
@@ -993,12 +1001,14 @@ function RoadmapContent() {
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            <Button
-                              disabled={!languageReady}
-                              onClick={() => void generateOrRegenerate(selectedId, selectedLevel, activeRoadmap)}
-                            >
-                              <Sparkles className="mr-1 h-4 w-4" /> Generate roadmap
-                            </Button>
+                            <OfflineGuard reason="Generating roadmaps needs an internet connection">
+                              <Button
+                                disabled={!languageReady}
+                                onClick={() => void generateOrRegenerate(selectedId, selectedLevel, activeRoadmap)}
+                              >
+                                <Sparkles className="mr-1 h-4 w-4" /> Generate roadmap
+                              </Button>
+                            </OfflineGuard>
                             <Button variant="outline" onClick={() => setEditing(true)}>
                               <PencilLine className="mr-1 h-4 w-4" /> Write my own
                             </Button>

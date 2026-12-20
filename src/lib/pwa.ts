@@ -61,6 +61,13 @@ export function shouldShowInstallHint(params: {
   return false;
 }
 
+export function shouldShowHeaderInstallOption(params: {
+  canInstall: boolean;
+  isStandalone: boolean;
+}): boolean {
+  return params.canInstall && !params.isStandalone;
+}
+
 export function mapAuthErrorCode(code: string | undefined): string {
   switch (code) {
     case "auth/account-exists-with-different-credential":

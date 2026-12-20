@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildClearDataConfirmText,
+  evaluateWipeGuard,
   runWipeSequence,
   shouldBlockSignOutForPending,
   shouldWipeOnAccountSwitch,
@@ -86,5 +87,41 @@ describe("offline wipe helpers", () => {
     assert.ok(buildClearDataConfirmText(4).includes("4 unsent changes"));
     assert.ok(buildClearDataConfirmText(1).includes("1 unsent change"));
     assert.ok(!buildClearDataConfirmText(0).includes("unsent"));
+  });
+
+  it("evaluates wipe guard decision table across pending stores and connectivity", () => {
+    const clean = {
+      firestorePendingCount: 0,
+      firestoreBooleanPending: false,
+      outboxCount: 0,
+      dirtyBlobCount: 0,
+      noteDraftCount: 0,
+    };
+    assert.deepEqual(evaluateWipeGuard(clean, { isOnline: true, waitedAlready: false }), { action: "proceed" });
+    assert.deepEqual(evaluateWipeGuard(clean, { isOnline: false, waitedAlready: false }), { action: "proceed" });
+
+    // Online with durable boolean pending: wait up to 10 s first.
+    const boolOnly = { ...clean, firestoreBooleanPending: true };
+    assert.deepEqual(
+      evaluateWipeGuard(boolOnly, { isOnline: true, waitedAlready: false }),
+      { action: "wait_then_recheck" },
+    );
+
+    // Still pending after wait -> confirm.
+    const afterWait = evaluateWipeGuard(boolOnly, { isOnline: true, waitedAlready: true, actionLabel: "sign_out" });
+    assert.equal(afterWait.action, "confirm");
+    if (afterWait.action === "confirm") {
+      assert.equal(afterWait.hasUnknownFirestoreCount, true);
+      assert.ok(afterWait.message.includes("not reached your account"));
+    }
+
+    // Offline with known counts (outbox + dirty blobs + drafts) -> confirm immediately without waiting.
+    const offlineMulti = { ...clean, outboxCount: 1, dirtyBlobCount: 2, noteDraftCount: 1 };
+    const offDecision = evaluateWipeGuard(offlineMulti, { isOnline: false, waitedAlready: false });
+    assert.equal(offDecision.action, "confirm");
+    if (offDecision.action === "confirm") {
+      assert.equal(offDecision.totalCount, 4);
+      assert.ok(offDecision.message.includes("4 changes have not reached your account"));
+    }
   });
 });

@@ -333,7 +333,7 @@ function GeneralSettingsContent() {
 
       <Section title="Account" description="The account you are signed in with.">
         <Row label={profile?.email ?? user?.email ?? "Signed in"}>
-          <Button type="button" variant="outline" size="sm" onClick={async () => { await logout(); router.push("/login"); toast.success("Logged out"); }}>Sign out</Button>
+          <Button type="button" variant="outline" size="sm" onClick={async () => { const signedOut = await logout(); if (!signedOut) return; router.push("/login"); toast.success("Logged out"); }}>Sign out</Button>
         </Row>
       </Section>
     </div>

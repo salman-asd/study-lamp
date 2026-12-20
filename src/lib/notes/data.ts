@@ -10,25 +10,27 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
-  getDoc,
+  getDocFromCache,
   getDocFromServer,
   collection,
   query,
   orderBy,
   limit,
-  getDocs,
   writeBatch,
   Timestamp,
 } from "@/lib/firestore/instrumented";
+import { readDoc, readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
+import { markItemUnsynced } from "@/lib/offline/syncIds";
 import { clearOfflineBody, loadOfflineBody, saveOfflineBody } from "./drafts";
 import { getNoteCryptoKey, getNoteKeyId } from "./keyCache";
 import { encryptString, decryptString, encodeBody, decodeBody, buildAAD, NoteCryptoError } from "./crypto";
 import type { NotePageMeta, NotePageBody, NoteTemplate, NoteSearchHit } from "@/types";
 import { getBlobClient } from "@/lib/blobClientBrowser";
-import { cachedRead, invalidate } from "@/lib/readCache";
+import { cachedReadWithMeta, invalidate, setCachedReadValue } from "@/lib/readCache";
 import { MAX_PAGES } from "./tree";
 
 const PAGES_COLLECTION = "notePages";
@@ -126,22 +128,56 @@ export async function encryptMetaFields(
   return { titleCiphertext, tagsCiphertext, excerptCiphertext };
 }
 
+export async function listPagesLocalFirst(
+  uid: string,
+  onFresh?: (pages: NotePageMeta[]) => void,
+): Promise<{ items: NotePageMeta[]; fromCache: boolean; refreshPromise?: Promise<unknown> }> {
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as NotePageMeta);
+
+  let refreshPromise: Promise<unknown> | undefined;
+  const res = await cachedReadWithMeta(
+    pagesCacheKey(uid),
+    10 * 60_000,
+    async () => {
+      const q = query(
+        collection(db, "users", uid, PAGES_COLLECTION),
+        orderBy("order"),
+        limit(MAX_PAGES + 50),
+      );
+      const readRes = await readLocalFirst(q, (freshSnap) => {
+        const freshItems = mapSnap(freshSnap);
+        setCachedReadValue(pagesCacheKey(uid), 10 * 60_000, freshItems, false);
+        onFresh?.(freshItems);
+      });
+      refreshPromise = readRes.refreshPromise;
+      return {
+        data: mapSnap(readRes.data),
+        fromCache: readRes.fromCache,
+      };
+    },
+    { isOffline: () => typeof window !== "undefined" && getConnectivityState() !== "online" },
+  );
+
+  return {
+    items: res.data,
+    fromCache: res.fromCache,
+    refreshPromise,
+  };
+}
+
 export async function listPages(uid: string): Promise<NotePageMeta[]> {
-  return cachedRead(pagesCacheKey(uid), 10 * 60_000, async () => {
-    const q = query(
-      collection(db, "users", uid, PAGES_COLLECTION),
-      orderBy("order"),
-      limit(MAX_PAGES + 50)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as NotePageMeta);
-  });
+  return (await listPagesLocalFirst(uid)).items;
 }
 
 export async function getPage(uid: string, pageId: string): Promise<NotePageMeta | null> {
-  const snap = await getDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as NotePageMeta;
+  try {
+    const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, PAGES_COLLECTION, pageId));
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...snap.data() } as NotePageMeta;
+  } catch {
+    return null;
+  }
 }
 
 export async function createPage(
@@ -170,10 +206,13 @@ export async function createPage(
   };
   const { id: _id, ...docData } = meta;
   void _id;
-  await awaitFirestoreWrite(
+  const writeResult = await awaitFirestoreWrite(
     setDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), docData),
     "Couldn't sync the new note. Reconnect and try again.",
   );
+  if (writeResult.queued) markItemUnsynced("note", pageId);
+  await saveOfflineBody(uid, pageId, { type: "doc", content: [{ type: "paragraph" }] }, 0, "inline")
+    .catch(() => {});
   invalidatePages(uid);
   return meta;
 }
@@ -200,10 +239,11 @@ type PageMetaUpdates = Partial<
 
 /** Structural changes only. `updatedAt` means "last edited text" and is not touched here. */
 export async function updatePageMeta(uid: string, pageId: string, updates: PageMetaUpdates): Promise<void> {
-  await awaitFirestoreWrite(
+  const writeResult = await awaitFirestoreWrite(
     updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...updates, updatedAt: Timestamp.now() }),
     "Couldn't sync the note changes. Reconnect and try again.",
   );
+  if (writeResult.queued) markItemUnsynced("note", pageId);
   invalidatePages(uid);
 }
 
@@ -257,10 +297,11 @@ export async function updatePageText(
     );
   }
   const updatedAt = Timestamp.now();
-  await awaitFirestoreWrite(
+  const writeResult = await awaitFirestoreWrite(
     updateDoc(doc(db, "users", uid, PAGES_COLLECTION, pageId), { ...patch, updatedAt }),
     "Couldn't sync the note details. Reconnect and try again.",
   );
+  if (writeResult.queued) markItemUnsynced("note", pageId);
   invalidatePages(uid);
   return { ...patch, updatedAt };
 }
@@ -312,6 +353,9 @@ export async function deletePage(uid: string, pageId: string, hard = false): Pro
  * A failure aborts and leaves the page retryable; nothing is silently orphaned.
  */
 export async function deletePagesPermanently(uid: string, pageIds: string[]): Promise<void> {
+  if (typeof window !== "undefined" && getConnectivityState() !== "online") {
+    throw new Error("Permanent delete requires an internet connection.");
+  }
   const client = getBlobClient(uid);
   for (const pageId of pageIds) {
     await client.deleteRemote("page", pageId);
@@ -370,8 +414,9 @@ export async function saveBody(
         ? { kind: "drive" as const, key: pageId, version: String(rev), bytes: storedBytes, rev }
         : { kind: "inline" as const, content: envelope, comp, bytes: storedBytes, rev };
       const write = setDoc(bodyRef, body);
-      if (opts.queueOffline && typeof navigator !== "undefined" && !navigator.onLine) {
-        await awaitFirestoreWrite(write, "Couldn't sync this note. Reconnect and try again.");
+      if (opts.queueOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        const res = await awaitFirestoreWrite(write, "Couldn't sync this note. Reconnect and try again.");
+        if (res.queued) markItemUnsynced("note", pageId);
       } else {
         await write;
       }
@@ -389,18 +434,12 @@ export async function saveBody(
   throw new NoteConflictError();
 }
 
-export async function loadBody(uid: string, pageId: string): Promise<LoadedBody> {
-  const cached = await loadOfflineBody(uid, pageId);
-  let snap;
-  try {
-    snap = await getDoc(doc(db, "users", uid, BODIES_COLLECTION, pageId));
-  } catch (error) {
-    if (cached) return cached;
-    throw error;
-  }
-  if (!snap.exists()) return cached ?? { content: null, rev: 0, store: "inline" };
-
-  const body = snap.data() as NotePageBody;
+async function decodeNoteBodySnapshot(
+  uid: string,
+  pageId: string,
+  body: NotePageBody,
+  cached: LoadedBody | null,
+): Promise<LoadedBody> {
   const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const aad = buildAAD(uid, pageId, "b");
 
@@ -440,9 +479,60 @@ export async function loadBody(uid: string, pageId: string): Promise<LoadedBody>
   }
 }
 
+export async function loadBody(
+  uid: string,
+  pageId: string,
+  options?: { onFresh?: (fresh: LoadedBody) => void },
+): Promise<LoadedBody> {
+  const cached = await loadOfflineBody(uid, pageId);
+  const bodyRef = doc(db, "users", uid, BODIES_COLLECTION, pageId);
+  const offline = typeof window !== "undefined" && getConnectivityState() !== "online";
+
+  // 1. Try Firestore local cache first for instant paint.
+  try {
+    const cacheSnap = await getDocFromCache(bodyRef);
+    if (cacheSnap.exists()) {
+      const body = cacheSnap.data() as NotePageBody;
+      const decoded = await decodeNoteBodySnapshot(uid, pageId, body, cached);
+      const best = cached && cached.rev > decoded.rev ? cached : decoded;
+      if (!offline && options?.onFresh) {
+        void readDoc(bodyRef)
+          .then(async ({ data: serverSnap }) => {
+            if (!serverSnap.exists()) return;
+            const serverBody = serverSnap.data() as NotePageBody;
+            const freshDecoded = await decodeNoteBodySnapshot(uid, pageId, serverBody, cached);
+            options.onFresh?.(freshDecoded);
+          })
+          .catch(() => {});
+      }
+      return best;
+    }
+  } catch {
+    // Cache miss — fall through to server (or encrypted offline body when offline).
+  }
+
+  if (offline) {
+    return cached ?? { content: null, rev: 0, store: "inline" };
+  }
+
+  let snap;
+  try {
+    snap = (await readDoc(bodyRef)).data;
+  } catch (error) {
+    if (cached) return cached;
+    throw error;
+  }
+  if (!snap.exists()) return cached ?? { content: null, rev: 0, store: "inline" };
+
+  const body = snap.data() as NotePageBody;
+  const decoded = await decodeNoteBodySnapshot(uid, pageId, body, cached);
+  if (cached && cached.rev > decoded.rev) return cached;
+  return decoded;
+}
+
 export async function listTemplates(uid: string): Promise<NoteTemplate[]> {
   const q = query(collection(db, "users", uid, TEMPLATES_COLLECTION), limit(30));
-  const snap = await getDocs(q);
+  const { data: snap } = await readLocalFirst(q);
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as NoteTemplate)
     .sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis());

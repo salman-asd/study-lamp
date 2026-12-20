@@ -7,6 +7,7 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { toBatches } from "@/lib/batches";
 import {
   loadStorageHealth, migrateAnnotationBatch, migrateTextBatch, previewCleanupRequest, runCleanupRequest, scanMigrations,
@@ -123,7 +124,9 @@ function StorageContent() {
         {CARDS.map((card) => (
           <Card key={card.action}><CardContent className="flex items-start justify-between gap-4 p-4">
             <div><p className="font-medium">{card.title}</p><p className="text-sm text-muted-foreground">{card.description}</p></div>
-            <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void review(card)}>{busy === card.action ? "Counting…" : "Review"}</Button>
+            <OfflineGuard reason="Storage cleanup needs an internet connection">
+              <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void review(card)}>{busy === card.action ? "Counting…" : "Review"}</Button>
+            </OfflineGuard>
           </CardContent></Card>
         ))}
       </section>
@@ -132,7 +135,9 @@ function StorageContent() {
         <h2 className="text-sm font-semibold">Move to Google Drive</h2>
         <Card><CardContent className="flex items-start justify-between gap-4 p-4">
           <div><p className="font-medium">Move large saved text</p><p className="text-sm text-muted-foreground">Moves annotations, long notes, summaries, transcripts and document text into your Google Drive folder. Each item is checked after copying before the old copy is removed.</p></div>
-          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void checkMigration()}>{busy === "scan" ? "Checking…" : "Check"}</Button>
+          <OfflineGuard reason="Moving data to Google Drive needs an internet connection">
+            <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void checkMigration()}>{busy === "scan" ? "Checking…" : "Check"}</Button>
+          </OfflineGuard>
         </CardContent></Card>
       </section>
 

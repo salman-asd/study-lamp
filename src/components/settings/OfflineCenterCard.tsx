@@ -1,12 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Check, HardDrive, Loader2, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, HardDrive, Loader2, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
@@ -15,6 +22,8 @@ import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { MAX_OFFLINE_CAP_MB, MIN_OFFLINE_CAP_MB } from "@/lib/generalPrefs";
 import {
+  buildModuleReadinessRows,
+  getInitialWarmChecklist,
   getLastWarmAt,
   getWarmChecklist,
   runWarmUp,
@@ -29,14 +38,25 @@ import {
   type PinRecord,
 } from "@/lib/offline/pins";
 import { countOfflineBodies } from "@/lib/notes/drafts";
+import { listPagesLocalFirst } from "@/lib/notes/data";
+import { runMakeAllNotesOffline, type MakeAllNotesProgress } from "@/lib/notes/offlineNotesSync";
 import {
   buildClearDataConfirmText,
+  collectPendingBreakdown,
+  evaluateWipeGuard,
   setKeepOfflineAfterSignout,
   setSharedDeviceMode,
   shouldKeepOfflineAfterSignout,
+  waitForPendingBeforeWipe,
   wipeDeviceData,
 } from "@/lib/offline/wipe";
-import { isSharedDeviceMode } from "@/lib/offline/outbox";
+import {
+  isSharedDeviceMode,
+  listFailed,
+  removeFailed,
+  retryFailed,
+  type FailedEntry,
+} from "@/lib/offline/outbox";
 
 function formatMb(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
@@ -47,7 +67,7 @@ export function OfflineCenterCard() {
   const { user } = useAuth();
   const { state: connectivityState, isOnline } = useConnectivity();
   const pwa = usePwaInstall();
-  const { totalPending } = usePendingWrites();
+  const { totalPending, hasPending, failedCount } = usePendingWrites();
   const { prefs, setPref } = useGeneralPrefs();
   const confirm = useConfirm();
 
@@ -55,21 +75,35 @@ export function OfflineCenterCard() {
   const [estimate, setEstimate] = React.useState({ usage: 0, quota: 0, persisted: false });
   const [pins, setPins] = React.useState<PinRecord[]>([]);
   const [noteCount, setNoteCount] = React.useState(0);
-  const [checklist, setChecklist] = React.useState<WarmChecklistItem[]>(() => getWarmChecklist());
+  const [totalNotes, setTotalNotes] = React.useState<number | null>(null);
+  const [failedOpen, setFailedOpen] = React.useState(false);
+  const [failedItems, setFailedItems] = React.useState<FailedEntry[]>([]);
+  const [failedBusyId, setFailedBusyId] = React.useState<string | null>(null);
+  const [checklist, setChecklist] = React.useState<WarmChecklistItem[]>(() => getInitialWarmChecklist());
   const [lastWarmAt, setLastWarmAt] = React.useState<number | null>(null);
   const [warming, setWarming] = React.useState(false);
   const [keepAfterSignout, setKeepAfterSignoutState] = React.useState(false);
   const [sharedMode, setSharedModeState] = React.useState(false);
+  const [notesJob, setNotesJob] = React.useState<MakeAllNotesProgress>({
+    running: false,
+    total: 0,
+    ready: 0,
+    cancelled: false,
+    error: null,
+  });
+  const notesAbortRef = React.useRef<AbortController | null>(null);
 
   const uid = user?.uid;
   const refresh = React.useCallback(async () => {
-    const [est, pinList, notes] = await Promise.all([
+    const [est, pinList, notes, pageRes, nextChecklist] = await Promise.all([
       getStorageEstimate(),
       listPins(uid),
       uid ? countOfflineBodies(uid) : Promise.resolve(0),
+      uid ? listPagesLocalFirst(uid).catch(() => null) : Promise.resolve(null),
+      getWarmChecklist(),
     ]);
     setLastWarmAt(getLastWarmAt());
-    setChecklist(getWarmChecklist());
+    setChecklist(nextChecklist);
     setKeepAfterSignoutState(shouldKeepOfflineAfterSignout());
     setSharedModeState(isSharedDeviceMode());
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -78,7 +112,19 @@ export function OfflineCenterCard() {
     setEstimate(est);
     setPins(pinList);
     setNoteCount(notes);
+    setTotalNotes(pageRes ? pageRes.items.filter((p) => p.status !== "trashed").length : null);
   }, [uid]);
+
+  React.useEffect(() => {
+    if (!failedOpen) return;
+    let active = true;
+    void listFailed().then((items) => {
+      if (active) setFailedItems(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [failedOpen, failedCount]);
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -106,6 +152,30 @@ export function OfflineCenterCard() {
     }
   }
 
+  async function handleMakeAllNotes() {
+    if (!uid) return;
+    if (!isOnline) {
+      toast.error("Connect to the internet to download all notes.");
+      return;
+    }
+    notesAbortRef.current?.abort();
+    const abort = new AbortController();
+    notesAbortRef.current = abort;
+    try {
+      const result = await runMakeAllNotesOffline(uid, setNotesJob, abort.signal);
+      if (result.error) {
+        toast.error(result.error);
+      } else if (result.cancelled) {
+        toast.info("Note download paused.");
+      } else {
+        toast.success(`${result.ready} of ${result.total} notes ready offline`);
+      }
+      await refresh();
+    } catch {
+      toast.error("Could not finish downloading notes.");
+    }
+  }
+
   async function handleRequestPersist() {
     const granted = await requestPersistentStorage();
     setEstimate((prev) => ({ ...prev, persisted: granted }));
@@ -114,9 +184,31 @@ export function OfflineCenterCard() {
   }
 
   async function handleClearAll() {
+    let breakdown = await collectPendingBreakdown(uid);
+    let decision = evaluateWipeGuard(breakdown, {
+      isOnline,
+      waitedAlready: false,
+      actionLabel: "clear_data",
+    });
+
+    if (decision.action === "wait_then_recheck") {
+      await waitForPendingBeforeWipe(uid, 10_000);
+      breakdown = await collectPendingBreakdown(uid);
+      decision = evaluateWipeGuard(breakdown, {
+        isOnline: navigator.onLine,
+        waitedAlready: true,
+        actionLabel: "clear_data",
+      });
+    }
+
+    const description =
+      decision.action === "confirm"
+        ? decision.message
+        : buildClearDataConfirmText(totalPending);
+
     const ok = await confirm({
       title: "Clear offline data on this device?",
-      description: buildClearDataConfirmText(totalPending),
+      description,
       confirmLabel: "Clear data",
       tone: "danger",
     });
@@ -125,8 +217,20 @@ export function OfflineCenterCard() {
   }
 
   const pinnedBytes = totalPinnedBytes(pins);
+  const moduleRows = React.useMemo(
+    () =>
+      buildModuleReadinessRows({
+        swActive,
+        checklist,
+        cachedNoteCount: noteCount,
+        totalNoteCount: totalNotes,
+        pinnedCount: pins.length,
+      }),
+    [swActive, checklist, noteCount, totalNotes, pins.length],
+  );
 
   return (
+    <>
     <Card>
       <CardContent className="space-y-4 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -198,13 +302,84 @@ export function OfflineCenterCard() {
               {warming ? "Preparing…" : "Prepare now"}
             </Button>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs sm:grid-cols-4">
-            {checklist.map((item) => (
-              <div key={item.route} className="flex items-center gap-1.5 rounded bg-muted/40 px-2 py-1">
-                <Check className={`h-3 w-3 shrink-0 ${item.ok ? "text-emerald-600" : "text-muted-foreground/40"}`} />
-                <span className="truncate">{item.label}</span>
-              </div>
-            ))}
+          {!swActive ? (
+            <p className="rounded bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+              Not ready: the app is not installed as an offline app in this browser
+            </p>
+          ) : (
+            <div className="grid gap-1.5 pt-1 text-xs sm:grid-cols-2">
+              {moduleRows.map((row) => (
+                <div
+                  key={row.route}
+                  className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2.5 py-1.5"
+                  title={row.detail}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Check
+                        className={`h-3 w-3 shrink-0 ${
+                          row.status === "ready"
+                            ? "text-emerald-600"
+                            : row.status === "partly"
+                              ? "text-amber-600"
+                              : "text-muted-foreground/40"
+                        }`}
+                      />
+                      <span className="truncate font-medium">{row.label}</span>
+                    </div>
+                    <p className="truncate pl-4 text-[11px] text-muted-foreground">{row.detail}</p>
+                  </div>
+                  <Badge
+                    variant={row.status === "ready" ? "secondary" : "outline"}
+                    className="shrink-0 text-[10px]"
+                  >
+                    {row.statusLabel}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-xs">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Sync &amp; queued writes</p>
+            <p className="text-muted-foreground">
+              {failedCount > 0
+                ? `${failedCount} failed · ${totalPending} pending`
+                : hasPending
+                  ? `${totalPending > 0 ? totalPending : "Some"} change(s) waiting to sync`
+                  : "All changes synced"}
+            </p>
+          </div>
+          {failedCount > 0 && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setFailedOpen(true)}>
+              <AlertTriangle className="mr-1.5 h-3.5 w-3.5 text-destructive" />
+              Inspect failed ({failedCount})
+            </Button>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-md border border-border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">Make all notes available offline</p>
+              <p className="text-xs text-muted-foreground">
+                Downloads encrypted note bodies for offline access ({notesJob.total > 0 ? `${notesJob.ready} of ${notesJob.total} ready` : `${noteCount} on device`}).
+              </p>
+              {notesJob.error && <p className="text-xs text-destructive">{notesJob.error}</p>}
+            </div>
+            <div className="flex items-center gap-2">
+              {notesJob.running ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => notesAbortRef.current?.abort()}>
+                  Cancel
+                </Button>
+              ) : (
+                <Button type="button" variant="outline" size="sm" onClick={() => void handleMakeAllNotes()} disabled={!uid || !isOnline}>
+                  Make all notes available
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -291,6 +466,31 @@ export function OfflineCenterCard() {
           </div>
         </div>
 
+        <div className="space-y-2 rounded-md border border-border p-3 text-xs">
+          <p className="text-sm font-medium">What works offline</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <p className="font-medium text-emerald-700 dark:text-emerald-400">Works offline</p>
+              <ul className="mt-1 list-inside list-disc space-y-0.5 text-muted-foreground">
+                <li>Edit &amp; create notes, search cached copies</li>
+                <li>Read &amp; annotate pinned PDFs, Word, and Excel files</li>
+                <li>Take already-generated quizzes (results queue to sync)</li>
+                <li>Save links, edit video moments, update goals &amp; roadmap steps</li>
+                <li>Browse cached playlists, library, dashboard &amp; notifications</li>
+              </ul>
+            </div>
+            <div>
+              <p className="font-medium text-amber-700 dark:text-amber-400">Needs a connection</p>
+              <ul className="mt-1 list-inside list-disc space-y-0.5 text-muted-foreground">
+                <li>Stream Drive, YouTube, or Facebook video</li>
+                <li>Import or download unpinned Drive files &amp; backups</li>
+                <li>AI summaries, quizzes, page explain, &amp; roadmap generation</li>
+                <li>Google Calendar &amp; Tasks sync, link/playlist sharing</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
           <div className="flex items-start gap-2 text-xs">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
@@ -305,5 +505,76 @@ export function OfflineCenterCard() {
         </div>
       </CardContent>
     </Card>
+    <Dialog open={failedOpen} onOpenChange={setFailedOpen}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Failed offline changes</DialogTitle>
+          <DialogDescription>
+            These changes could not be synced after several attempts. Retry when online or discard them.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-72 space-y-2 overflow-y-auto">
+          {failedItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No failed changes.</p>
+          ) : (
+            failedItems.map((item) => (
+              <div key={item.id} className="space-y-1.5 rounded-md border border-border p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{item.label}</span>
+                  <span className="text-muted-foreground">
+                    {new Date(item.createdAt).toLocaleTimeString()}
+                  </span>
+                </div>
+                <p className="text-destructive">{item.message || (item.status ? `HTTP ${item.status}` : "Sync failed")}</p>
+                <div className="flex items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={failedBusyId === item.id}
+                    onClick={async () => {
+                      setFailedBusyId(item.id);
+                      try {
+                        await retryFailed(item.id, async () => (user ? user.getIdToken() : null));
+                        setFailedItems(await listFailed());
+                      } finally {
+                        setFailedBusyId(null);
+                      }
+                    }}
+                  >
+                    <RefreshCw className="mr-1 h-3 w-3" /> Retry
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={failedBusyId === item.id}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: "Discard failed change?",
+                        description: `Discard "${item.label}"? This change will be permanently lost.`,
+                        confirmLabel: "Discard",
+                        tone: "danger",
+                      });
+                      if (!ok) return;
+                      setFailedBusyId(item.id);
+                      try {
+                        await removeFailed(item.id);
+                        setFailedItems(await listFailed());
+                      } finally {
+                        setFailedBusyId(null);
+                      }
+                    }}
+                  >
+                    <Trash2 className="mr-1 h-3 w-3" /> Discard
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>
   );
 }

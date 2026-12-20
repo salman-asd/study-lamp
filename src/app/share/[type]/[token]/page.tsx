@@ -152,7 +152,7 @@ export default function SharedItemPage() {
 
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <a href={externalWatchAction.href || share.videoUrl || "/library"} target="_blank" rel="noreferrer">
+                  <a href={externalWatchAction.href || share.videoUrl || "/library"} target="_blank" rel="noopener noreferrer">
                     {externalWatchAction.label}
                   </a>
                 </Button>

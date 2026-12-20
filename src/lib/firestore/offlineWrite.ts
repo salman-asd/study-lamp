@@ -1,4 +1,9 @@
+import { onSnapshotsInSync, waitForPendingWrites } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import type { ConnectivityState } from "@/lib/offline/connectivity";
 import { recordFailedWrite, updateAppBadge } from "@/lib/offline/outbox";
+import { broadcastStateMessage, subscribeStateChannel } from "@/lib/offline/stateChannel";
+import { clearAllUnsyncedIds } from "@/lib/offline/syncIds";
 
 type OfflineWriteResult<T> =
   | { queued: false; value: T }
@@ -6,13 +11,204 @@ type OfflineWriteResult<T> =
 
 const OFFLINE_WRITE_ERROR_EVENT = "study-lamp:offline-write-error";
 const WRITE_WAIT_MS = 5_000;
+const INITIAL_PENDING_PROBE_DELAY_MS = 60;
+
+export interface PendingSyncSnapshot {
+  firestoreCount: number;
+  firestoreBooleanPending: boolean;
+  outboxCount: number;
+  failedCount: number;
+}
+
+export type SyncChipDisplay =
+  | { mode: "idle" }
+  | { mode: "failed"; label: string; count: number }
+  | { mode: "offline"; label: string; count: number | null; hasBooleanPending: boolean }
+  | { mode: "syncing"; label: string; count: number | null };
+
+/**
+ * Pure state machine for the sync status chip (P4).
+ * Uses both the in-memory count and the durable Firestore boolean pending flag.
+ */
+export function derivePendingState(
+  snapshot: PendingSyncSnapshot,
+  connectivity: ConnectivityState,
+): SyncChipDisplay {
+  const knownCount = Math.max(0, snapshot.firestoreCount) + Math.max(0, snapshot.outboxCount);
+  const hasBoolean = Boolean(snapshot.firestoreBooleanPending);
+
+  if (snapshot.failedCount > 0) {
+    return {
+      mode: "failed",
+      label: `Sync failed (${snapshot.failedCount})`,
+      count: snapshot.failedCount,
+    };
+  }
+
+  if (connectivity !== "online") {
+    const prefix = connectivity === "unreachable" ? "Unreachable" : "Offline";
+    if (knownCount > 0) {
+      return { mode: "offline", label: `${prefix} · ${knownCount}`, count: knownCount, hasBooleanPending: hasBoolean };
+    }
+    if (hasBoolean) {
+      return { mode: "offline", label: `${prefix} · pending`, count: null, hasBooleanPending: true };
+    }
+    return { mode: "offline", label: prefix, count: null, hasBooleanPending: false };
+  }
+
+  if (knownCount > 0) {
+    return { mode: "syncing", label: `Syncing ${knownCount}`, count: knownCount };
+  }
+  if (hasBoolean) {
+    return { mode: "syncing", label: "Syncing...", count: null };
+  }
+  return { mode: "idle" };
+}
 
 let pendingCount = 0;
+let firestoreBooleanPending = false;
+let cachedPendingState = { count: 0, booleanPending: false };
 const pendingListeners = new Set<() => void>();
+let watcherInitialized = false;
+let pendingWaitPromise: Promise<void> | null = null;
+let unsubSnapshotsInSync: (() => void) | null = null;
 
-function emitPending(): void {
-  updateAppBadge(pendingCount);
+function emitPending(broadcast = true): void {
+  if (
+    cachedPendingState.count !== pendingCount ||
+    cachedPendingState.booleanPending !== firestoreBooleanPending
+  ) {
+    cachedPendingState = { count: pendingCount, booleanPending: firestoreBooleanPending };
+  }
+  updateAppBadge(pendingCount > 0 ? pendingCount : firestoreBooleanPending ? 1 : 0);
+  if (broadcast) {
+    broadcastStateMessage({
+      type: "SYNC_PENDING",
+      booleanPending: firestoreBooleanPending,
+      count: pendingCount,
+      ts: Date.now(),
+    });
+  }
   for (const listener of pendingListeners) listener();
+}
+
+function setBooleanPending(next: boolean, broadcast = true): void {
+  if (firestoreBooleanPending === next) return;
+  firestoreBooleanPending = next;
+  emitPending(broadcast);
+}
+
+export function watchFirestorePendingWrites(immediateBoolean = false): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (immediateBoolean) {
+    setBooleanPending(true);
+  }
+  if (pendingWaitPromise) return pendingWaitPromise;
+
+  let settled = false;
+  let probeTimer: number | undefined;
+  if (!immediateBoolean) {
+    probeTimer = window.setTimeout(() => {
+      if (!settled) setBooleanPending(true);
+    }, INITIAL_PENDING_PROBE_DELAY_MS);
+  }
+
+  pendingWaitPromise = waitForPendingWrites(db)
+    .then(() => {
+      settled = true;
+      if (probeTimer !== undefined) window.clearTimeout(probeTimer);
+      pendingWaitPromise = null;
+      setBooleanPending(false);
+      if (pendingCount === 0) {
+        clearAllUnsyncedIds();
+      }
+    })
+    .catch(() => {
+      settled = true;
+      if (probeTimer !== undefined) window.clearTimeout(probeTimer);
+      pendingWaitPromise = null;
+    });
+
+  return pendingWaitPromise;
+}
+
+export function initFirestorePendingWatcher(): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (!watcherInitialized) {
+    watcherInitialized = true;
+    void watchFirestorePendingWrites(false);
+
+    // Use onSnapshotsInSync only as a hint to re-check waitForPendingWrites.
+    try {
+      unsubSnapshotsInSync = onSnapshotsInSync(db, () => {
+        if (firestoreBooleanPending && !pendingWaitPromise) {
+          void watchFirestorePendingWrites(false);
+        }
+      });
+    } catch {
+      // Ignore if Firestore is terminated or unavailable.
+    }
+
+    subscribeStateChannel((msg) => {
+      if (msg.type === "SYNC_PENDING") {
+        if (msg.booleanPending !== firestoreBooleanPending) {
+          setBooleanPending(msg.booleanPending, false);
+          if (msg.booleanPending) void watchFirestorePendingWrites(false);
+        }
+      }
+    });
+  }
+
+  return () => {
+    if (unsubSnapshotsInSync) {
+      unsubSnapshotsInSync();
+      unsubSnapshotsInSync = null;
+    }
+    watcherInitialized = false;
+  };
+}
+
+export async function hasFirestorePendingWritesNow(probeTimeoutMs = 150): Promise<boolean> {
+  if (pendingCount > 0 || firestoreBooleanPending) return true;
+  if (typeof window === "undefined") return false;
+  let timer: number | undefined;
+  try {
+    const resolvedQuickly = await Promise.race([
+      waitForPendingWrites(db).then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = window.setTimeout(() => resolve(false), probeTimeoutMs);
+      }),
+    ]);
+    if (!resolvedQuickly) {
+      void watchFirestorePendingWrites(true);
+    }
+    return !resolvedQuickly;
+  } catch {
+    return firestoreBooleanPending;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+export async function waitForFirestorePendingWrites(maxWaitMs = 10_000): Promise<boolean> {
+  if (typeof window === "undefined") return true;
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      waitForPendingWrites(db).then(() => {
+        setBooleanPending(false);
+        if (pendingCount === 0) clearAllUnsyncedIds();
+        return true;
+      }),
+      new Promise<boolean>((resolve) => {
+        timer = window.setTimeout(() => resolve(false), maxWaitMs);
+      }),
+    ]);
+  } catch {
+    return false;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
 }
 
 export function incrementPendingWrite(): void {
@@ -29,8 +225,14 @@ export function getPendingWriteCount(): number {
   return pendingCount;
 }
 
+export function getPendingStateSnapshot(): { count: number; booleanPending: boolean } {
+  return cachedPendingState;
+}
+
 export function resetPendingWriteCountForTests(): void {
   pendingCount = 0;
+  firestoreBooleanPending = false;
+  cachedPendingState = { count: 0, booleanPending: false };
 }
 
 export function subscribePendingWrites(listener: () => void): () => void {
@@ -73,7 +275,7 @@ function waitForOffline(): { promise: Promise<void>; cancel: () => void } {
 /**
  * Firestore persists mutations locally and resolves the write promise after the
  * server acknowledges it. Return promptly during an outage while still
- * tracking pending counts and reporting any eventual rejection.
+ * tracking pending counts, watching waitForPendingWrites, and reporting errors.
  */
 export async function awaitFirestoreWrite<T>(
   write: Promise<T>,
@@ -83,6 +285,7 @@ export async function awaitFirestoreWrite<T>(
 
   const trackPending = () => {
     incrementPendingWrite();
+    void watchFirestorePendingWrites(true);
     void write.then(
       () => decrementPendingWrite(),
       (error: unknown) => {

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { driveStatus, errorMessage } from "@/lib/googleSettings";
 import type { DriveConnectionSummary } from "@/types";
 import { Eraser, HardDrive, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { toast } from "sonner";
 
 const STATUS_LABEL = { connected: "Connected", needs_reconnect: "Needs reconnecting", not_connected: "Not connected" } as const;
@@ -277,9 +278,11 @@ export function DriveCard({ highlight = false }: { highlight?: boolean }) {
                   Clean up old Drive records ({cleanable})
                 </Button>
               )}
-              <Button size="sm" className="gap-1.5" onClick={handleConnect} loading={connecting} loadingText="Redirecting…">
-                <Plus className="h-4 w-4" /> {status === "needs_reconnect" ? "Reconnect Google Drive" : "Connect Google Drive"}
-              </Button>
+              <OfflineGuard reason="Connecting Google Drive needs an internet connection">
+                <Button size="sm" className="gap-1.5" onClick={handleConnect} loading={connecting} loadingText="Redirecting…">
+                  <Plus className="h-4 w-4" /> {status === "needs_reconnect" ? "Reconnect Google Drive" : "Connect Google Drive"}
+                </Button>
+              </OfflineGuard>
             </div>
           </div>
 

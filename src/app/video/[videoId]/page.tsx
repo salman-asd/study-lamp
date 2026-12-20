@@ -1,7 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
+import { useOfflineRouteParams, resolveRouteParam } from "@/hooks/useOfflineRouteParams";
+import { useConnectivity } from "@/hooks/useConnectivity";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { OfflineVideoPlaceholder } from "@/components/video/OfflineVideoPlaceholder";
 import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -49,7 +54,10 @@ export default function VideoPage() {
 }
 
 function VideoPageContent() {
-  const { videoId } = useParams<{ videoId: string }>();
+  const params = useParams<{ videoId: string }>();
+  const { mounted, primaryId } = useOfflineRouteParams();
+  const videoId = resolveRouteParam(params?.videoId, primaryId);
+  const { isOnline } = useConnectivity();
   const searchParams = useSearchParams();
   const router = useRouter();
   const playlistId = searchParams.get("playlist") || "";
@@ -105,7 +113,11 @@ function VideoPageContent() {
   }, [videoId]);
 
   const load = React.useCallback(async () => {
-    if (!user || !playlistId) return;
+    if (!mounted) return;
+    if (!user || !playlistId || !videoId) {
+      if (user) setLoading(false);
+      return;
+    }
     setLoading(true);
     let results;
     try {
@@ -133,7 +145,7 @@ function VideoPageContent() {
     setSummary(sm?.content || "");
     setTranscript(tr?.content || "");
     setLoading(false);
-  }, [user, playlistId, videoId]);
+  }, [mounted, user, playlistId, videoId]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -374,13 +386,33 @@ function VideoPageContent() {
     await addVideoBookmark(user.uid, { videoId: video.id, seconds, label, playlistId: playlistId || null });
   }
 
-  if (loading || !video) {
+  if (!mounted || loading) {
     return (
       <AppShell>
         <div className="mx-auto max-w-4xl space-y-4">
           <Skeleton className="aspect-video w-full rounded-lg" />
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="h-10 w-full" />
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!video) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-lg space-y-3 py-12 text-center">
+          <p className="font-display text-lg font-medium">
+            {isOnline ? "Video not found." : "This video is not available offline yet"}
+          </p>
+          {!isOnline && (
+            <p className="text-sm text-muted-foreground">
+              Open this video while connected so its details and notes are saved on this device.
+            </p>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <Link href={playlistId ? `/playlists/${playlistId}` : "/library"}>Back to Library</Link>
+          </Button>
         </div>
       </AppShell>
     );
@@ -405,15 +437,22 @@ function VideoPageContent() {
         backHref={backToPlaylistHref}
         stickyPlayer={!!video.youtubeVideoId}
         player={
-          <VideoPlayer
-            youtubeVideoId={video.youtubeVideoId}
-            videoUrl={video.videoUrl}
-            startSeconds={seekTarget ?? (state?.status === "completed" ? 0 : state?.currentPositionSeconds || 0)}
-            className="max-md:rounded-none xl:max-h-[72vh]"
-            onProgress={handleProgress}
-            onPause={handleProgress}
-            onEnded={handleEnded}
-          />
+          isOnline ? (
+            <VideoPlayer
+              youtubeVideoId={video.youtubeVideoId}
+              videoUrl={video.videoUrl}
+              startSeconds={seekTarget ?? (state?.status === "completed" ? 0 : state?.currentPositionSeconds || 0)}
+              className="max-md:rounded-none xl:max-h-[72vh]"
+              onProgress={handleProgress}
+              onPause={handleProgress}
+              onEnded={handleEnded}
+            />
+          ) : (
+            <OfflineVideoPlaceholder
+              title={video.title}
+              positionSeconds={seekTarget ?? state?.currentPositionSeconds ?? 0}
+            />
+          )
         }
         title={<CollapsibleTitle key={video.id} title={video.title} />}
         durationSeconds={video.durationSeconds}
@@ -458,17 +497,19 @@ function VideoPageContent() {
                   showModeLabel={false}
                   toolbarActions={
                     <div className="ml-auto inline-flex h-6 shrink-0 items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-6 gap-1.5 border-border px-2 text-xs"
-                        onClick={handleGenerateSummary}
-                        loading={generatingSummary}
-                        loadingText="Generating…"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        AI Summary
-                      </Button>
+                      <OfflineGuard reason="AI summary needs an internet connection">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-6 gap-1.5 border-border px-2 text-xs"
+                          onClick={handleGenerateSummary}
+                          loading={generatingSummary}
+                          loadingText="Generating…"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          AI Summary
+                        </Button>
+                      </OfflineGuard>
                       <div className="border-l border-border pl-1">
                         <AiLanguagePicker
                           compact
@@ -549,9 +590,11 @@ function VideoPageContent() {
               <>
                 <div className="flex items-center justify-between gap-3">
                   <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || quizLoading} />
-                  <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady} loading={quizLoading} loadingText="Generating…">
-                    {quizQuestions.length ? "Generate a new quiz" : "Generate quiz"}
-                  </Button>
+                  <OfflineGuard reason="Generating a quiz needs an internet connection">
+                    <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady} loading={quizLoading} loadingText="Generating…">
+                      {quizQuestions.length ? "Generate a new quiz" : "Generate quiz"}
+                    </Button>
+                  </OfflineGuard>
                 </div>
 
                 {quizQuestions.length === 0 ? (

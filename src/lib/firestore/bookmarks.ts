@@ -1,14 +1,24 @@
-import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
+import { collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc } from "@/lib/firestore/instrumented";
+import { readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import type { Bookmark } from "@/types";
 
 const bookmarksCol = (uid: string, videoId: string) => collection(db, "users", uid, "bookmarks", videoId, "items");
 
-export async function listBookmarks(uid: string, videoId: string): Promise<Bookmark[]> {
+export async function listBookmarks(
+  uid: string,
+  videoId: string,
+  onFresh?: (items: Bookmark[]) => void,
+): Promise<Bookmark[]> {
   const q = query(bookmarksCol(uid, videoId), orderBy("timestampSeconds", "asc"), limit(100));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Bookmark);
+  const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Bookmark);
+  const { data: snap } = await readLocalFirst(
+    q,
+    onFresh ? (freshSnap) => onFresh(mapSnap(freshSnap)) : undefined,
+  );
+  return mapSnap(snap);
 }
 
 export async function addBookmark(uid: string, videoId: string, timestampSeconds: number, label: string) {

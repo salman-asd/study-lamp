@@ -21,6 +21,18 @@ export async function updateGeneralPrefsRemote(
   uid?: string,
 ): Promise<GeneralPrefs> {
   const key = makeIdempotencyKey();
+  if (uid && typeof window !== "undefined" && typeof navigator !== "undefined" && !navigator.onLine) {
+    await enqueueOutbox({
+      uid,
+      method: "PUT",
+      path: "/api/preferences/general",
+      body: partial,
+      idempotencyKey: key,
+      label: "Update preferences",
+    });
+    const cached = readCachedGeneralPrefs(uid);
+    return sanitizeGeneralPrefs({ ...(cached ?? {}), ...partial });
+  }
   try {
     return await request(idToken, {
       method: "PUT",

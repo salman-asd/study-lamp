@@ -1,3 +1,6 @@
+import { markItemUnsynced } from "@/lib/offline/syncIds";
+import { AUTO_CACHE_NOTES_LIMIT, selectNotesToEvict, type CachedNoteEntry } from "@/lib/notes/offlineNotes";
+
 /** Encrypted device-local Note drafts and offline key material. */
 const DB_NAME = "study-lamp-note-drafts";
 const DRAFTS_STORE = "drafts";
@@ -5,6 +8,8 @@ const OFFLINE_BODIES_STORE = "offlineBodies";
 const DEVICE_KEYS_STORE = "deviceKeys";
 const SECRETS_STORE = "offlineSecrets";
 const VERSION = 3;
+const PINNED_NOTES_KEY_PREFIX = "sl.pinnedNotes.";
+const MAKE_ALL_NOTES_KEY_PREFIX = "sl.makeAllNotes.";
 
 interface DraftRecord {
   key: string;
@@ -113,6 +118,53 @@ async function decryptLocal(uid: string, purpose: string, encrypted: { iv: Array
   return new TextDecoder().decode(plaintext);
 }
 
+export function getPinnedNoteIds(uid: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(`${PINNED_NOTES_KEY_PREFIX}${uid}`);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function isNotePinnedOffline(uid: string, pageId: string): boolean {
+  return getPinnedNoteIds(uid).has(pageId);
+}
+
+export function setNotePinnedOffline(uid: string, pageId: string, pinned: boolean): Set<string> {
+  const next = getPinnedNoteIds(uid);
+  if (pinned) next.add(pageId);
+  else next.delete(pageId);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(`${PINNED_NOTES_KEY_PREFIX}${uid}`, JSON.stringify(Array.from(next)));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return next;
+}
+
+export function isMakeAllNotesOfflineEnabled(uid: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(`${MAKE_ALL_NOTES_KEY_PREFIX}${uid}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setMakeAllNotesOfflineEnabled(uid: string, enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${MAKE_ALL_NOTES_KEY_PREFIX}${uid}`, enabled ? "1" : "0");
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export async function saveDraft(uid: string, pageId: string, json: unknown): Promise<void> {
   const dbp = openDb();
   if (!dbp) throw new Error("Encrypted offline note storage is unavailable");
@@ -124,6 +176,7 @@ export async function saveDraft(uid: string, pageId: string, json: unknown): Pro
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  markItemUnsynced("note", pageId);
 }
 
 export async function loadDraft(uid: string, pageId: string): Promise<{ json: unknown; savedAt: number } | null> {
@@ -166,6 +219,7 @@ export async function saveOfflineBody(
   content: unknown,
   rev: number,
   store: "inline" | "drive",
+  options?: { skipEvict?: boolean },
 ): Promise<void> {
   const dbp = openDb();
   if (!dbp) throw new Error("Encrypted offline note storage is unavailable");
@@ -185,31 +239,47 @@ export async function saveOfflineBody(
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
-  await pruneOfflineBodies(db);
+  await pruneOfflineBodies(db, uid, options?.skipEvict || isMakeAllNotesOfflineEnabled(uid));
 }
 
-async function pruneOfflineBodies(db: IDBDatabase): Promise<void> {
+async function pruneOfflineBodies(db: IDBDatabase, uid: string, keepAllForUser: boolean): Promise<void> {
   const records = await new Promise<OfflineBodyRecord[]>((resolve, reject) => {
     const request = db.transaction(OFFLINE_BODIES_STORE, "readonly").objectStore(OFFLINE_BODIES_STORE).getAll();
     request.onsuccess = () => resolve(request.result as OfflineBodyRecord[]);
     request.onerror = () => reject(request.error);
   });
-  records.sort((a, b) => b.savedAt - a.savedAt);
+
+  const keysToDelete = new Set<string>();
+
+  if (!keepAllForUser) {
+    const pinned = getPinnedNoteIds(uid);
+    const userEntries: CachedNoteEntry[] = records
+      .filter((r) => r.uid === uid)
+      .map((r) => ({ pageId: r.pageId, savedAt: r.savedAt, pinned: pinned.has(r.pageId) }));
+    for (const evictedPageId of selectNotesToEvict(userEntries, AUTO_CACHE_NOTES_LIMIT)) {
+      keysToDelete.add(keyOf(uid, evictedPageId));
+    }
+  }
+
+  // Hard device storage cap safety guard (100 MB across cached bodies).
+  const remaining = [...records]
+    .filter((r) => !keysToDelete.has(r.key))
+    .sort((a, b) => b.savedAt - a.savedAt);
   let totalBytes = 0;
-  const keep = new Set<string>();
-  for (const record of records) {
+  for (const record of remaining) {
     const size = record.encrypted.ciphertext.byteLength;
-    if (keep.size < 100 && totalBytes + size <= 100 * 1024 * 1024) {
-      keep.add(record.key);
+    if (totalBytes + size > 100 * 1024 * 1024) {
+      keysToDelete.add(record.key);
+    } else {
       totalBytes += size;
     }
   }
-  const staleKeys = records.filter((record) => !keep.has(record.key)).map((record) => record.key);
-  if (staleKeys.length === 0) return;
+
+  if (keysToDelete.size === 0) return;
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(OFFLINE_BODIES_STORE, "readwrite");
     const store = tx.objectStore(OFFLINE_BODIES_STORE);
-    for (const key of staleKeys) store.delete(key);
+    for (const key of keysToDelete) store.delete(key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -304,6 +374,22 @@ export async function listOfflineBodyIds(uid: string): Promise<string[]> {
 
 export async function countOfflineBodies(uid: string): Promise<number> {
   return (await listOfflineBodyIds(uid)).length;
+}
+
+export async function countDrafts(uid: string): Promise<number> {
+  const dbp = openDb();
+  if (!dbp) return 0;
+  try {
+    const db = await dbp;
+    const records = await new Promise<DraftRecord[]>((resolve, reject) => {
+      const request = db.transaction(DRAFTS_STORE, "readonly").objectStore(DRAFTS_STORE).getAll();
+      request.onsuccess = () => resolve(request.result as DraftRecord[]);
+      request.onerror = () => reject(request.error);
+    });
+    return records.filter((r) => r.uid === uid).length;
+  } catch {
+    return 0;
+  }
 }
 
 /**

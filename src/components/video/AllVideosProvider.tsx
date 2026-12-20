@@ -7,6 +7,7 @@ import { getAllUserVideoStates } from "@/lib/firestore/userVideoState";
 import { listAllPersonalVideos } from "@/lib/firestore/personalPlaylists";
 import { personalVideoToVideoWithState } from "@/lib/personalVideoAdapter";
 import { mapWithConcurrency, shouldApplyCachedSnapshot, videoKey } from "@/lib/allVideosUtils";
+import { getConnectivityState } from "@/lib/offline/connectivity";
 import type { Playlist, UserVideoState, VideoWithState } from "@/types";
 
 const CACHE_TTL_MS = 2 * 60_000;
@@ -15,6 +16,7 @@ const VIDEO_LOAD_CONCURRENCY = 8;
 interface VideoSnapshot {
   uid?: string;
   loading: boolean;
+  fromCache: boolean;
   playlists: Playlist[];
   videos: VideoWithState[];
   fetchedAt: number;
@@ -27,6 +29,7 @@ interface AllVideosContextValue extends VideoSnapshot {
 
 const EMPTY_SNAPSHOT: VideoSnapshot = {
   loading: false,
+  fromCache: false,
   playlists: [],
   videos: [],
   fetchedAt: 0,
@@ -93,7 +96,7 @@ export function AllVideosProvider({ children }: { children: React.ReactNode }) {
           updateSnapshot({ ...cached, loading: false });
         }
       } else if (current.uid !== uid || !current.loading) {
-        updateSnapshot({ uid, loading: true, playlists: [], videos: [], fetchedAt: 0 });
+        updateSnapshot({ uid, loading: true, fromCache: false, playlists: [], videos: [], fetchedAt: 0 });
       }
     }
 
@@ -113,9 +116,11 @@ export function AllVideosProvider({ children }: { children: React.ReactNode }) {
             source: "shared" as const,
           }));
         });
+        const offlineNow = typeof window !== "undefined" && getConnectivityState() !== "online";
         const next: VideoSnapshot = {
           uid,
           loading: false,
+          fromCache: offlineNow,
           playlists,
           videos: [...sharedVideoLists.flat(), ...personalVideos.map(personalVideoToVideoWithState)],
           fetchedAt: Date.now(),

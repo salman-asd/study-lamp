@@ -3,6 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useOfflineRouteParams, resolveRouteParam } from "@/hooks/useOfflineRouteParams";
+import { useConnectivity } from "@/hooks/useConnectivity";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { OfflineVideoPlaceholder } from "@/components/video/OfflineVideoPlaceholder";
 import { AppShell } from "@/components/layout/AppShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -58,7 +62,11 @@ export default function PersonalVideoPage() {
 }
 
 function PersonalVideoContent() {
-  const { playlistId, videoId } = useParams<{ playlistId: string; videoId: string }>();
+  const params = useParams<{ playlistId: string; videoId: string }>();
+  const { mounted, primaryId, secondaryId } = useOfflineRouteParams();
+  const playlistId = resolveRouteParam(params?.playlistId, primaryId);
+  const videoId = resolveRouteParam(params?.videoId, secondaryId);
+  const { isOnline } = useConnectivity();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
@@ -115,7 +123,11 @@ function PersonalVideoContent() {
   }, [videoId]);
 
   const load = React.useCallback(async () => {
-    if (!ownerId) return;
+    if (!mounted) return;
+    if (!ownerId || !playlistId || !videoId) {
+      if (ownerId) setLoading(false);
+      return;
+    }
     setLoading(true);
     let results;
     try {
@@ -141,7 +153,7 @@ function PersonalVideoContent() {
     setAutoPlay(!!pl?.autoPlay);
     setTranscript(tr?.content || "");
     setLoading(false);
-  }, [ownerId, playlistId, videoId, isViewingOther]);
+  }, [mounted, ownerId, playlistId, videoId, isViewingOther]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -400,12 +412,32 @@ function PersonalVideoContent() {
     }
   }
 
-  if (loading || !video) {
+  if (!mounted || loading) {
     return (
       <AppShell>
         <div className="mx-auto max-w-4xl space-y-4">
           <Skeleton className="aspect-video w-full rounded-lg" />
           <Skeleton className="h-6 w-1/2" />
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!video) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-lg space-y-3 py-12 text-center">
+          <p className="font-display text-lg font-medium">
+            {isOnline ? "Video not found." : "This video is not available offline yet"}
+          </p>
+          {!isOnline && (
+            <p className="text-sm text-muted-foreground">
+              Open this video while connected so its details and notes are saved on this device.
+            </p>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <Link href={backToPlaylistHref}>Back to Playlist</Link>
+          </Button>
         </div>
       </AppShell>
     );
@@ -431,19 +463,26 @@ function PersonalVideoContent() {
         backHref={backToPlaylistHref}
         stickyPlayer={!!video.youtubeVideoId || video.platform === "google_drive"}
         player={
-          <VideoPlayer
-            youtubeVideoId={video.youtubeVideoId}
-            videoUrl={video.videoUrl}
-            platform={video.platform}
-            driveFileId={video.driveFileId}
-            driveConnectionId={video.driveConnectionId}
-            startSeconds={seekTarget ?? (video.status === "completed" ? 0 : video.currentPositionSeconds || 0)}
-            autoPlay={autoPlayRequested}
-            className="max-md:rounded-none xl:max-h-[72vh]"
-            onProgress={handleProgress}
-            onPause={handleProgress}
-            onEnded={handleEnded}
-          />
+          isOnline ? (
+            <VideoPlayer
+              youtubeVideoId={video.youtubeVideoId}
+              videoUrl={video.videoUrl}
+              platform={video.platform}
+              driveFileId={video.driveFileId}
+              driveConnectionId={video.driveConnectionId}
+              startSeconds={seekTarget ?? (video.status === "completed" ? 0 : video.currentPositionSeconds || 0)}
+              autoPlay={autoPlayRequested}
+              className="max-md:rounded-none xl:max-h-[72vh]"
+              onProgress={handleProgress}
+              onPause={handleProgress}
+              onEnded={handleEnded}
+            />
+          ) : (
+            <OfflineVideoPlaceholder
+              title={video.title}
+              positionSeconds={seekTarget ?? video.currentPositionSeconds ?? 0}
+            />
+          )
         }
         title={<CollapsibleTitle key={video.id} title={video.title} icon={<Lock className="mt-1.5 h-4 w-4 shrink-0 text-accent" />} />}
         durationSeconds={video.durationSeconds}
@@ -489,18 +528,20 @@ function PersonalVideoContent() {
                   showModeLabel={false}
                   toolbarActions={!isViewingOther ? (
                     <div className="ml-auto inline-flex h-6 shrink-0 items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-6 gap-1.5 border-border px-2 text-xs"
-                        onClick={handleGenerateSummary}
-                        data-tour="w-generate-summary"
-                        loading={generatingSummary}
-                        loadingText="Generating…"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        AI Summary
-                      </Button>
+                      <OfflineGuard reason="AI summary needs an internet connection">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-6 gap-1.5 border-border px-2 text-xs"
+                          onClick={handleGenerateSummary}
+                          data-tour="w-generate-summary"
+                          loading={generatingSummary}
+                          loadingText="Generating…"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          AI Summary
+                        </Button>
+                      </OfflineGuard>
                       <div className="border-l border-border pl-1">
                         <AiLanguagePicker
                           compact
@@ -583,9 +624,11 @@ function PersonalVideoContent() {
               <>
                 <div className="flex items-center justify-between gap-3">
                   {!isViewingOther && <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || quizLoading} />}
-                  <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady || isViewingOther} loading={quizLoading} loadingText="Generating…">
-                    {quizQuestions.length ? "Generate a new quiz" : "Generate quiz"}
-                  </Button>
+                  <OfflineGuard reason="Generating a quiz needs an internet connection">
+                    <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady || isViewingOther} loading={quizLoading} loadingText="Generating…">
+                      {quizQuestions.length ? "Generate a new quiz" : "Generate quiz"}
+                    </Button>
+                  </OfflineGuard>
                 </div>
 
                 {quizQuestions.length === 0 ? (

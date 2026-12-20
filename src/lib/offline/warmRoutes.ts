@@ -18,6 +18,13 @@ export const SIDEBAR_WARM_ROUTES = [
   "/settings/general",
 ];
 
+export const DYNAMIC_SHELL_WARM_ROUTES = [
+  "/study-materials/__shell",
+  "/video/__shell",
+  "/playlists/__shell",
+  "/playlists/__shell/__shell",
+];
+
 const RECENT_ROUTES_KEY = "sl.recentRoutes";
 const LAST_WARM_KEY = "sl.lastWarmAt";
 const WARM_CHECKLIST_KEY = "sl.warmChecklist";
@@ -28,13 +35,30 @@ export interface WarmChecklistItem {
   route: string;
   label: string;
   ok: boolean;
+  html: boolean;
+  chunksFound: number;
+  chunksCached: number;
   preparedAt: number | null;
+}
+
+export interface SwRouteReadiness {
+  html: boolean;
+  chunksFound: number;
+  chunksCached: number;
+}
+
+export interface SwInfoResponse {
+  version: string;
+  caches: string[];
+  shellPaths: string[];
+  routes: Record<string, SwRouteReadiness>;
 }
 
 export const WARM_CHECKLIST_DEFS: Array<{ route: string; label: string }> = [
   { route: "/dashboard", label: "Dashboard" },
   { route: "/playlists", label: "Playlists" },
   { route: "/library", label: "Library" },
+  { route: "/saved", label: "Saved" },
   { route: "/notes", label: "Notes" },
   { route: "/study-materials", label: "Study Materials" },
   { route: "/goals", label: "Goals" },
@@ -105,24 +129,121 @@ export function getLastWarmAt(): number | null {
   }
 }
 
-export function getWarmChecklist(): WarmChecklistItem[] {
-  if (typeof window === "undefined") {
-    return WARM_CHECKLIST_DEFS.map((d) => ({ ...d, ok: false, preparedAt: null }));
-  }
+export function getInitialWarmChecklist(): WarmChecklistItem[] {
+  return WARM_CHECKLIST_DEFS.map((d) => ({
+    ...d,
+    ok: false,
+    html: false,
+    chunksFound: 0,
+    chunksCached: 0,
+    preparedAt: null,
+  }));
+}
+
+export function isRouteReady(info: SwRouteReadiness | undefined): boolean {
+  if (!info || info.html !== true) return false;
+  return info.chunksFound > 0 && info.chunksCached >= info.chunksFound;
+}
+
+export function mapWarmChecklistItems(
+  routeInfoMap: Record<string, SwRouteReadiness> | null | undefined,
+  preparedAtMap?: Record<string, number> | null,
+): WarmChecklistItem[] {
+  return WARM_CHECKLIST_DEFS.map((def) => {
+    const info = routeInfoMap?.[def.route];
+    const html = Boolean(info?.html);
+    const chunksFound = typeof info?.chunksFound === "number" ? info.chunksFound : 0;
+    const chunksCached = typeof info?.chunksCached === "number" ? info.chunksCached : 0;
+    const ok = isRouteReady({ html, chunksFound, chunksCached });
+    const rawPrep = preparedAtMap?.[def.route];
+    const preparedAt = typeof rawPrep === "number" ? rawPrep : null;
+    return {
+      ...def,
+      ok,
+      html,
+      chunksFound,
+      chunksCached,
+      preparedAt,
+    };
+  });
+}
+
+function readPreparedAtMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(WARM_CHECKLIST_KEY);
-    const stored = raw ? (JSON.parse(raw) as Record<string, { ok: boolean; preparedAt: number }>) : {};
-    return WARM_CHECKLIST_DEFS.map((def) => {
-      const hit = stored[def.route];
-      return {
-        ...def,
-        ok: Boolean(hit?.ok),
-        preparedAt: typeof hit?.preparedAt === "number" ? hit.preparedAt : null,
-      };
-    });
+    const parsed = raw ? (JSON.parse(raw) as Record<string, { preparedAt?: number }>) : {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v?.preparedAt === "number") out[k] = v.preparedAt;
+    }
+    return out;
   } catch {
-    return WARM_CHECKLIST_DEFS.map((d) => ({ ...d, ok: false, preparedAt: null }));
+    return {};
   }
+}
+
+export async function getSwInfo(
+  routes: string[] = WARM_CHECKLIST_DEFS.map((d) => d.route),
+): Promise<SwInfoResponse | null> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return null;
+  const controller = navigator.serviceWorker.controller;
+  let target: ServiceWorker | null = controller;
+  if (!target) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      target = reg?.active ?? null;
+    } catch {
+      target = null;
+    }
+  }
+  if (!target) return null;
+
+  return await new Promise<SwInfoResponse | null>((resolve) => {
+    const channel = new MessageChannel();
+    const timeout = window.setTimeout(() => resolve(null), 4_000);
+    channel.port1.onmessage = (
+      event: MessageEvent<{
+        type?: string;
+        version?: string;
+        caches?: string[];
+        shellPaths?: string[];
+        routes?: Record<string, SwRouteReadiness>;
+      }>,
+    ) => {
+      window.clearTimeout(timeout);
+      if (event.data?.type === "INFO") {
+        resolve({
+          version: String(event.data.version ?? ""),
+          caches: Array.isArray(event.data.caches) ? event.data.caches : [],
+          shellPaths: Array.isArray(event.data.shellPaths) ? event.data.shellPaths : [],
+          routes: event.data.routes ?? {},
+        });
+      } else {
+        resolve(null);
+      }
+    };
+    try {
+      target.postMessage({ type: "GET_INFO", routes }, [channel.port2]);
+    } catch {
+      window.clearTimeout(timeout);
+      resolve(null);
+    }
+  });
+}
+
+export async function getWarmChecklist(): Promise<WarmChecklistItem[]> {
+  if (typeof window === "undefined") {
+    return getInitialWarmChecklist();
+  }
+  const [info, preparedAtMap] = await Promise.all([
+    getSwInfo(WARM_CHECKLIST_DEFS.map((d) => d.route)),
+    Promise.resolve(readPreparedAtMap()),
+  ]);
+  if (!info) {
+    return mapWarmChecklistItems(null, preparedAtMap);
+  }
+  return mapWarmChecklistItems(info.routes, preparedAtMap);
 }
 
 export function clearWarmMetadata(): void {
@@ -180,21 +301,28 @@ export async function runWarmUp(options?: { force?: boolean }): Promise<WarmChec
     return getWarmChecklist();
   }
 
-  const urls = buildWarmList(SIDEBAR_WARM_ROUTES, getRecentRoutes(), 25);
+  const urls = buildWarmList([...SIDEBAR_WARM_ROUTES, ...DYNAMIC_SHELL_WARM_ROUTES], getRecentRoutes(), 30);
   const wasmUrl = getPdfiumWasmUrl();
   if (wasmUrl) urls.push(wasmUrl);
 
-  const results = new Map<string, boolean>();
+  const results = new Map<string, { ok: boolean; html: boolean; chunksFound: number; chunksCached: number }>();
 
   if ("serviceWorker" in navigator) {
     try {
       const reg = await navigator.serviceWorker.ready;
       const target = reg.active;
       if (target) {
-        const swResults = await new Promise<Array<{ url: string; ok: boolean }>>((resolve) => {
+        const swResults = await new Promise<
+          Array<{ url: string; ok: boolean; html?: boolean; chunks?: { found: number; cached: number } }>
+        >((resolve) => {
           const channel = new MessageChannel();
           const timeout = window.setTimeout(() => resolve([]), 25_000);
-          channel.port1.onmessage = (event: MessageEvent<{ type?: string; results?: Array<{ url: string; ok: boolean }> }>) => {
+          channel.port1.onmessage = (
+            event: MessageEvent<{
+              type?: string;
+              results?: Array<{ url: string; ok: boolean; html?: boolean; chunks?: { found: number; cached: number } }>;
+            }>,
+          ) => {
             window.clearTimeout(timeout);
             if (event.data?.type === "WARM_DONE" && Array.isArray(event.data.results)) {
               resolve(event.data.results);
@@ -204,7 +332,14 @@ export async function runWarmUp(options?: { force?: boolean }): Promise<WarmChec
           };
           target.postMessage({ type: "WARM", urls }, [channel.port2]);
         });
-        for (const item of swResults) results.set(item.url, item.ok);
+        for (const item of swResults) {
+          results.set(item.url, {
+            ok: Boolean(item.ok),
+            html: Boolean(item.html),
+            chunksFound: item.chunks?.found ?? 0,
+            chunksCached: item.chunks?.cached ?? 0,
+          });
+        }
       }
     } catch {
       // Service worker not active (e.g., dev mode).
@@ -219,11 +354,9 @@ export async function runWarmUp(options?: { force?: boolean }): Promise<WarmChec
     const raw = window.localStorage.getItem(WARM_CHECKLIST_KEY);
     const stored = raw ? (JSON.parse(raw) as Record<string, { ok: boolean; preparedAt: number }>) : {};
     for (const def of WARM_CHECKLIST_DEFS) {
-      if (results.has(def.route)) {
-        stored[def.route] = { ok: Boolean(results.get(def.route)), preparedAt };
-      } else if (options?.force) {
-        // Fallback: check if route is reachable in dev/no-SW context.
-        stored[def.route] = { ok: navigator.onLine, preparedAt };
+      const hit = results.get(def.route);
+      if (hit) {
+        stored[def.route] = { ok: hit.ok, preparedAt };
       }
     }
     window.localStorage.setItem(WARM_CHECKLIST_KEY, JSON.stringify(stored));
@@ -231,7 +364,7 @@ export async function runWarmUp(options?: { force?: boolean }): Promise<WarmChec
     // Ignore storage errors.
   }
 
-  return getWarmChecklist();
+  return await getWarmChecklist();
 }
 
 export function scheduleAutoWarmUp(): () => void {
@@ -264,4 +397,135 @@ export function scheduleAutoWarmUp(): () => void {
     void runWarmUp({ force: false });
   }, 5_000);
   return () => window.clearTimeout(timer);
+}
+
+export type ModuleReadinessStatus = "ready" | "partly" | "not_ready";
+
+export interface ModuleReadinessRow {
+  route: string;
+  label: string;
+  status: ModuleReadinessStatus;
+  statusLabel: "Ready" | "Partly" | "Not ready";
+  detail: string;
+}
+
+export function buildModuleReadinessRows(params: {
+  swActive: boolean;
+  checklist: WarmChecklistItem[];
+  cachedNoteCount: number;
+  totalNoteCount: number | null;
+  pinnedCount: number;
+}): ModuleReadinessRow[] {
+  return params.checklist.map((item) => {
+    if (!params.swActive) {
+      return {
+        route: item.route,
+        label: item.label,
+        status: "not_ready",
+        statusLabel: "Not ready",
+        detail: "Offline service worker is not active yet",
+      };
+    }
+
+    if (item.route === "/notes") {
+      const countsLabel =
+        params.totalNoteCount !== null
+          ? `${params.cachedNoteCount} of ${params.totalNoteCount} on device`
+          : `${params.cachedNoteCount} on device`;
+      const label = `${item.label} (${countsLabel})`;
+      if (!item.html) {
+        return {
+          route: item.route,
+          label,
+          status: "not_ready",
+          statusLabel: "Not ready",
+          detail: "Notes shell not cached yet",
+        };
+      }
+      if (!item.ok) {
+        return {
+          route: item.route,
+          label,
+          status: "partly",
+          statusLabel: "Partly",
+          detail: `${item.chunksCached}/${item.chunksFound} scripts cached · ${countsLabel}`,
+        };
+      }
+      if (params.totalNoteCount !== null && params.totalNoteCount > 0 && params.cachedNoteCount < params.totalNoteCount) {
+        return {
+          route: item.route,
+          label,
+          status: "partly",
+          statusLabel: "Partly",
+          detail: `${countsLabel} — tap "Make all notes available" for the rest`,
+        };
+      }
+      return {
+        route: item.route,
+        label,
+        status: "ready",
+        statusLabel: "Ready",
+        detail: `${countsLabel} · ${item.chunksCached}/${item.chunksFound} scripts`,
+      };
+    }
+
+    if (item.route === "/study-materials") {
+      const pinText = `${params.pinnedCount} pinned`;
+      const label = `${item.label} (${pinText})`;
+      if (!item.html) {
+        return {
+          route: item.route,
+          label,
+          status: "not_ready",
+          statusLabel: "Not ready",
+          detail: "Study Materials page not cached yet",
+        };
+      }
+      if (!item.ok) {
+        return {
+          route: item.route,
+          label,
+          status: "partly",
+          statusLabel: "Partly",
+          detail: `${item.chunksCached}/${item.chunksFound} scripts cached · ${pinText}`,
+        };
+      }
+      return {
+        route: item.route,
+        label,
+        status: params.pinnedCount > 0 ? "ready" : "partly",
+        statusLabel: params.pinnedCount > 0 ? "Ready" : "Partly",
+        detail:
+          params.pinnedCount > 0
+            ? `${pinText} · ${item.chunksCached}/${item.chunksFound} scripts`
+            : "Page cached · pin files inside a reader to read offline",
+      };
+    }
+
+    if (!item.html) {
+      return {
+        route: item.route,
+        label: item.label,
+        status: "not_ready",
+        statusLabel: "Not ready",
+        detail: "Page not cached yet",
+      };
+    }
+    if (!item.ok) {
+      return {
+        route: item.route,
+        label: item.label,
+        status: "partly",
+        statusLabel: "Partly",
+        detail: `${item.chunksCached}/${item.chunksFound} scripts cached`,
+      };
+    }
+    return {
+      route: item.route,
+      label: item.label,
+      status: "ready",
+      statusLabel: "Ready",
+      detail: `${item.chunksCached}/${item.chunksFound} scripts cached`,
+    };
+  });
 }

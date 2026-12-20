@@ -31,12 +31,29 @@ interface SwRoutingApi {
   shouldReloadOnControllerChange: (params: { hadController: boolean; userRequested: boolean }) => boolean;
   isDynamicRoutePath: (pathname: string) => boolean;
   staticSectionFallbackPath: (pathname: string) => string | null;
+  dynamicShellFallback: (pathname: string) => string | null;
   isCacheableResponse: (response: {
     type?: string;
     status: number;
     headers?: Record<string, string> | { get(name: string): string | null };
   }) => boolean;
-  keysToTrim: (keys: string[], maxEntries: number) => string[];
+  keysToTrim: (keys: string[], maxEntries: number, protectedPaths?: string[] | Set<string>) => string[];
+  isProtectedShellKey: (key: string | { url: string }, protectedPaths?: string[] | Set<string>) => boolean;
+  extractNextStaticAssets: (html: string, baseOrigin?: string) => string[];
+  isRouteReady: (info: { html: boolean; chunksFound: number; chunksCached: number } | undefined) => boolean;
+  mapRouteReadiness: (
+    defs: Array<{ route: string; label: string }>,
+    routeInfoMap: Record<string, { html: boolean; chunksFound: number; chunksCached: number }> | undefined,
+    preparedAtMap?: Record<string, number>,
+  ) => Array<{
+    route: string;
+    label: string;
+    ok: boolean;
+    html: boolean;
+    chunksFound: number;
+    chunksCached: number;
+    preparedAt: number | null;
+  }>;
   buildWarmUrls: (sidebarRoutes: string[], recentRoutes: string[], maxTotal?: number) => string[];
 }
 
@@ -112,6 +129,17 @@ describe("service worker routing (public/sw-routing.js)", () => {
     assert.equal(routing.staticSectionFallbackPath("/dashboard"), "/dashboard");
   });
 
+  it("maps dynamic section URLs to their offline shell paths", () => {
+    assert.equal(routing.dynamicShellFallback("/notes/abc"), "/notes");
+    assert.equal(routing.dynamicShellFallback("/study-materials/doc-1"), "/study-materials/__shell");
+    assert.equal(routing.dynamicShellFallback("/video/v-1"), "/video/__shell");
+    assert.equal(routing.dynamicShellFallback("/playlists/pl-1"), "/playlists/__shell");
+    assert.equal(routing.dynamicShellFallback("/playlists/pl-1/v-2"), "/playlists/__shell/__shell");
+    assert.equal(routing.dynamicShellFallback("/playlists/import"), null);
+    assert.equal(routing.dynamicShellFallback("/admin/users/u1"), null);
+    assert.equal(routing.dynamicShellFallback("/dashboard"), null);
+  });
+
   it("trims oldest cache keys and builds deduped warm URL lists", () => {
     assert.deepEqual(routing.keysToTrim(["a", "b", "c", "d"], 2), ["a", "b"]);
     assert.deepEqual(routing.keysToTrim(["a", "b"], 5), []);
@@ -119,5 +147,68 @@ describe("service worker routing (public/sw-routing.js)", () => {
       routing.buildWarmUrls(["/dashboard", "/notes", "/api/health"], ["/notes", "/goals", "//evil.com", "/__\/auth/x"], 4),
       ["/dashboard", "/notes", "/goals"],
     );
+  });
+
+  it("never trims protected sidebar or /offline shell keys", () => {
+    const keys = [
+      "https://app.example/dashboard",
+      "https://app.example/offline",
+      "https://app.example/video/v1",
+      "https://app.example/notes",
+      "https://app.example/video/v2",
+      "https://app.example/video/v3",
+    ];
+    const trimmed = routing.keysToTrim(keys, 4);
+    assert.deepEqual(trimmed, [
+      "https://app.example/video/v1",
+      "https://app.example/video/v2",
+    ]);
+    assert.equal(routing.isProtectedShellKey("https://app.example/dashboard"), true);
+    assert.equal(routing.isProtectedShellKey("https://app.example/offline"), true);
+    assert.equal(routing.isProtectedShellKey("https://app.example/video/v1"), false);
+  });
+
+  it("extracts and dedupes same-origin /_next/static assets while ignoring cross-origin and /api", () => {
+    const sampleHtml = `
+      <!doctype html><html><head>
+        <link rel="preload" as="script" href="/_next/static/chunks/webpack-123.js">
+        <link rel="stylesheet" href="https://app.example/_next/static/css/app-abc.css">
+        <script src="/_next/static/chunks/webpack-123.js"></script>
+        <script src="https://evil.example/_next/static/chunks/bad.js"></script>
+        <link rel="preload" href="/_next/static/media/font-xyz.woff2" as="font">
+        <script src="/api/_next/static/chunks/not-static.js"></script>
+        <script>self.__next_f.push([1,"\\/_next\\/static\\/chunks\\/app-page-999.js"])</script>
+      </head></html>
+    `;
+    const assets = routing.extractNextStaticAssets(sampleHtml, "https://app.example");
+    assert.deepEqual(assets, [
+      "/_next/static/chunks/webpack-123.js",
+      "/_next/static/css/app-abc.css",
+      "/_next/static/media/font-xyz.woff2",
+      "/_next/static/chunks/app-page-999.js",
+    ]);
+  });
+
+  it("maps route readiness strictly from html and chunk counts", () => {
+    const mapped = routing.mapRouteReadiness(
+      [
+        { route: "/dashboard", label: "Dashboard" },
+        { route: "/goals", label: "Goals" },
+        { route: "/notes", label: "Notes" },
+        { route: "/roadmap", label: "Roadmap" },
+      ],
+      {
+        "/dashboard": { html: true, chunksFound: 4, chunksCached: 4 },
+        "/goals": { html: true, chunksFound: 4, chunksCached: 3 },
+        "/notes": { html: false, chunksFound: 4, chunksCached: 4 },
+        "/roadmap": { html: true, chunksFound: 0, chunksCached: 0 },
+      },
+      { "/dashboard": 12345 },
+    );
+    assert.equal(mapped[0].ok, true);
+    assert.equal(mapped[0].preparedAt, 12345);
+    assert.equal(mapped[1].ok, false);
+    assert.equal(mapped[2].ok, false);
+    assert.equal(mapped[3].ok, false);
   });
 });

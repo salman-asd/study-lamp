@@ -98,3 +98,8 @@ The numbers below come from the code paths; no live browser session has been mea
 - **No new Firestore collections** and **no per-event writes**. Pinned Study Material files, the offline outbox, failed writes, and warm-up metadata are stored locally on the device (Cache Storage + IndexedDB + `localStorage`).
 - **Route warm-up** (`src/lib/offline/warmRoutes.ts`) runs at most once per 24 h when idle, online, and not on Data Saver/metered connections. It reuses existing page queries when routes are fetched rather than introducing new background Firestore queries (measure actual counts with `window.__fsUsage()` after deploy).
 - **`generalPrefs.offlineCapMb`** adds one small integer field (100–2048 MB, default 500 MB) to `users/{uid}.generalPrefs`, keeping the document well under the size cap.
+
+## Local-first reads (v15)
+
+- `readLocalFirst` and `readDocLocalFirst` (`src/lib/firestore/readThrough.ts`) serve Firestore's IndexedDB cache immediately when present and refresh quietly in the background while online, or read cache-only when offline/unreachable.
+- **Same Firestore read count as before:** one server read per page load when online (no extra reads or polling listeners). Only the order of cache and server changed so screens paint immediately.

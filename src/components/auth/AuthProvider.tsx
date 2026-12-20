@@ -32,10 +32,15 @@ import {
 } from "@/lib/offline/profileCache";
 import { readDoc } from "@/lib/firestore/readThrough";
 import {
+  collectPendingBreakdown,
+  evaluateWipeGuard,
   shouldKeepOfflineAfterSignout,
+  waitForPendingBeforeWipe,
   wipeDeviceData,
   wipeIfAccountChanged,
 } from "@/lib/offline/wipe";
+import { getConnectivityState } from "@/lib/offline/connectivity";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import type { UserProfile } from "@/types";
 import { isPwaStandalone, mapAuthErrorCode } from "@/lib/pwa";
 import { toast } from "sonner";
@@ -50,7 +55,7 @@ interface AuthContextValue {
   needsOnboarding: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
   resetPassword: (email: string) => Promise<void>;
   /** Creates the account and emails a verification link. The user is NOT left signed in. */
   register: (email: string, password: string, displayName: string) => Promise<{ emailSent: boolean }>;
@@ -102,6 +107,7 @@ const SEED_ADMIN_EMAILS = (process.env.NEXT_PUBLIC_SEED_ADMIN_EMAILS || "")
   .filter(Boolean);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const confirm = useConfirm();
   const [user, setUser] = React.useState<User | null>(null);
   const [profile, setProfile] = React.useState<UserProfile | null>(null);
   const [profileFromCache, setProfileFromCache] = React.useState(false);
@@ -319,8 +325,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const logout = React.useCallback(async () => {
+  const logout = React.useCallback(async (): Promise<boolean> => {
     const keepOffline = shouldKeepOfflineAfterSignout();
+    if (!keepOffline) {
+      const uid = auth.currentUser?.uid;
+      let breakdown = await collectPendingBreakdown(uid);
+      let decision = evaluateWipeGuard(breakdown, {
+        isOnline: getConnectivityState() === "online",
+        waitedAlready: false,
+        actionLabel: "sign_out",
+      });
+
+      if (decision.action === "wait_then_recheck") {
+        await waitForPendingBeforeWipe(uid, 10_000);
+        breakdown = await collectPendingBreakdown(uid);
+        decision = evaluateWipeGuard(breakdown, {
+          isOnline: getConnectivityState() === "online",
+          waitedAlready: true,
+          actionLabel: "sign_out",
+        });
+      }
+
+      if (decision.action === "confirm") {
+        const ok = await confirm({
+          title: "Unsynced changes on this device",
+          description: decision.message,
+          confirmLabel: "Sign out and lose them",
+          cancelLabel: "Stay signed in",
+          tone: "danger",
+        });
+        if (!ok) return false;
+      }
+    }
+
     await fbSignOut(auth);
     clearNoteKey();
     await clearLocalBlobs().catch(() => {});
@@ -330,7 +367,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearFirestore: !keepOffline,
       reloadAfter: false,
     }).catch(() => {});
-  }, []);
+    return true;
+  }, [confirm]);
 
   const resetPassword = React.useCallback(async (email: string) => {
     await sendPasswordResetEmail(auth, email);

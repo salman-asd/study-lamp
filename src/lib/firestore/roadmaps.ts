@@ -1,4 +1,5 @@
-import { addDoc, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where } from "@/lib/firestore/instrumented";
+import { addDoc, collection, doc, getDoc, limit, query, serverTimestamp, setDoc, updateDoc, where } from "@/lib/firestore/instrumented";
+import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { renumberSteps, sanitizeRoadmapSteps } from "@/lib/roadmapUtils";
 import { applyRoadmapStepStatus, createInitialRoadmapProgress, reconcileRoadmapProgress } from "@/lib/roadmapGoalUtils";
@@ -11,12 +12,12 @@ export function newRoadmapId(uid: string): string {
 }
 
 export async function listRoadmapTemplates(categoryId: string): Promise<RoadmapTemplate[]> {
-  const snap = await getDocs(query(collection(db, "roadmapTemplates"), where("categoryId", "==", categoryId)));
+  const { data: snap } = await readLocalFirst(query(collection(db, "roadmapTemplates"), where("categoryId", "==", categoryId)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as RoadmapTemplate));
 }
 
 export async function getRoadmapTemplate(categoryId: string, level: RoadmapLevel): Promise<RoadmapTemplate | null> {
-  const snap = await getDoc(doc(db, "roadmapTemplates", roadmapTemplateDocId(categoryId, level)));
+  const { data: snap } = await readDocLocalFirst(doc(db, "roadmapTemplates", roadmapTemplateDocId(categoryId, level)));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as RoadmapTemplate) : null;
 }
 
@@ -40,12 +41,12 @@ export async function saveRoadmapPlan(categoryId: string, plan: Record<RoadmapLe
 }
 
 export async function listLearningRoadmaps(uid: string): Promise<LearningRoadmap[]> {
-  const snap = await getDocs(query(collection(db, "users", uid, "learningRoadmaps"), limit(50)));
+  const { data: snap } = await readLocalFirst(query(collection(db, "users", uid, "learningRoadmaps"), limit(50)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as LearningRoadmap));
 }
 
 export async function getLearningRoadmap(uid: string, roadmapId: string): Promise<LearningRoadmap | null> {
-  const snap = await getDoc(doc(db, "users", uid, "learningRoadmaps", roadmapId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, "learningRoadmaps", roadmapId));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as LearningRoadmap) : null;
 }
 
@@ -95,7 +96,7 @@ export async function createLearningRoadmap(
 
 /** Gets the user's progress on a specific roadmap. */
 export async function getRoadmapProgress(uid: string, roadmapId: string): Promise<RoadmapProgress | null> {
-  const snap = await getDoc(doc(db, "users", uid, "roadmapProgress", roadmapId));
+  const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, "roadmapProgress", roadmapId));
   if (!snap.exists()) return null;
   return snap.data() as RoadmapProgress;
 }
@@ -122,7 +123,7 @@ export async function updateRoadmapStepStatus(
   status: RoadmapStepStatus
 ): Promise<RoadmapProgress> {
   const progressRef = doc(db, "users", uid, "roadmapProgress", roadmap.id);
-  const snap = await getDoc(progressRef);
+  const { data: snap } = await readDocLocalFirst(progressRef);
   const current = snap.exists()
     ? reconcileRoadmapProgress(roadmap, snap.data() as RoadmapProgress)
     : createInitialRoadmapProgress(roadmap);
@@ -135,6 +136,6 @@ export async function updateRoadmapStepStatus(
 
 /** Gets all roadmap progress docs for a user. */
 export async function listRoadmapProgress(uid: string): Promise<RoadmapProgress[]> {
-  const snap = await getDocs(query(collection(db, "users", uid, "roadmapProgress"), limit(50)));
+  const { data: snap } = await readLocalFirst(query(collection(db, "users", uid, "roadmapProgress"), limit(50)));
   return snap.docs.map((d) => d.data() as RoadmapProgress);
 }

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { PDFViewer, type PluginRegistry } from "@embedpdf/react-pdf-viewer";
 import { Button } from "@/components/ui/button";
+import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { BookOpenText, Download, ExternalLink, HardDrive, Minus, Plus, RotateCw, Maximize, StretchHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { MAX_PDF_PREVIEW_BYTES, formatBytes, readResponseWithLimit } from "@/lib/documentViewerUtils";
@@ -477,7 +478,11 @@ export function PdfReader({
             <span className="ml-2" role="status">· {annotationStatus.state === "saving" ? "Saving annotations…" : annotationStatus.code === "reconnect" || annotationStatus.code === "no_drive" ? "Reconnect Google Drive to save more annotations (offline copy only)" : "Annotations: offline copy only"}</span>
           )}
         </p>
-        {onExplainPage && <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => void explainCurrentPage().catch((error) => toast.error(error instanceof Error ? error.message : "Couldn't read this page."))} loading={explainingPage} loadingText="Explaining…"><BookOpenText className="h-4 w-4" />Explain this page</Button>}
+        {onExplainPage && (
+          <OfflineGuard reason="AI page explanation needs an internet connection">
+            <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => void explainCurrentPage().catch((error) => toast.error(error instanceof Error ? error.message : "Couldn't read this page."))} loading={explainingPage} loadingText="Explaining…"><BookOpenText className="h-4 w-4" />Explain this page</Button>
+          </OfflineGuard>
+        )}
       </div>
       <div ref={containerRef} className={`relative overflow-hidden bg-muted ${heightClass}`}>
         {!documentReady && (

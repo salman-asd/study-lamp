@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useNotesStore } from "./notesStore";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { cn } from "@/lib/utils";
 import { Search, FileText, ChevronRight } from "lucide-react";
 import type { NoteSearchHit } from "@/types";
@@ -24,6 +25,7 @@ function snippet(text: string, needle: string, radius = 70): string {
 
 export function SearchResults({ uid, query }: { uid: string; query: string }) {
   const { performSearch, setSelectedPageId, setView, setSearchQuery, pages, meta } = useNotesStore();
+  const { isOffline } = useConnectivity();
   const [hits, setHits] = React.useState<NoteSearchHit[]>([]);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [searching, setSearching] = React.useState(false);
@@ -125,10 +127,15 @@ export function SearchResults({ uid, query }: { uid: string; query: string }) {
       tabIndex={0}
       onKeyDown={handleKeyDown}
     >
-      <div className="mb-3 flex items-center justify-between px-2 text-xs text-muted-foreground">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-1 px-2 text-xs text-muted-foreground">
         <span className="font-semibold uppercase tracking-wide">
           {hits.length} result{hits.length === 1 ? "" : "s"} for &ldquo;{query}&rdquo;
         </span>
+        {isOffline && (
+          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+            Searching offline copies
+          </span>
+        )}
         {searching && <span>Searching…</span>}
       </div>
       {hits.map((hit, index) => {

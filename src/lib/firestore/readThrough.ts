@@ -14,6 +14,8 @@ import { getConnectivityState, reportNetworkError, type ConnectivityState } from
 export interface ReadResult<T> {
   data: T;
   fromCache: boolean;
+  /** Resolves when an asynchronous background server refresh finishes (only set on online cache hits). */
+  refreshPromise?: Promise<T | null>;
 }
 
 export const READ_TIMEOUT_MS = 6_000;
@@ -91,6 +93,54 @@ export async function decideRead<T>(params: {
   }
 }
 
+export async function decideLocalFirst<T>(params: {
+  connectivity: ConnectivityState;
+  readFromCache: () => Promise<T>;
+  readFromServer: () => Promise<T>;
+  hasCachedData: (data: T) => boolean;
+  onFresh?: (data: T) => void;
+  timeoutMs?: number;
+  onNetworkError?: () => void;
+}): Promise<ReadResult<T>> {
+  const timeoutMs = params.timeoutMs ?? READ_TIMEOUT_MS;
+  if (chooseReadStrategy(params.connectivity) === "cache-only") {
+    const data = await params.readFromCache();
+    return { data, fromCache: true };
+  }
+
+  let cached: T | undefined;
+  let cacheHasHit = false;
+  try {
+    cached = await params.readFromCache();
+    cacheHasHit = params.hasCachedData(cached);
+  } catch {
+    cacheHasHit = false;
+  }
+
+  if (cacheHasHit && cached !== undefined) {
+    const refreshPromise = withTimeout(params.readFromServer(), timeoutMs)
+      .then((fresh) => {
+        params.onFresh?.(fresh);
+        return fresh;
+      })
+      .catch((error: unknown) => {
+        if (isNetworkOrUnavailableError(error)) {
+          params.onNetworkError?.();
+        }
+        return null;
+      });
+    return { data: cached, fromCache: true, refreshPromise };
+  }
+
+  return decideRead({
+    connectivity: params.connectivity,
+    readFromServer: params.readFromServer,
+    readFromCache: params.readFromCache,
+    timeoutMs,
+    onNetworkError: params.onNetworkError,
+  });
+}
+
 export async function readDoc<T = DocumentData>(
   ref: DocumentReference<T>,
   timeoutMs = READ_TIMEOUT_MS,
@@ -114,6 +164,40 @@ export async function readDocs<T = DocumentData>(
     connectivity,
     readFromServer: () => getDocs(query),
     readFromCache: () => getDocsFromCache(query),
+    timeoutMs,
+    onNetworkError: reportNetworkError,
+  });
+}
+
+export async function readDocLocalFirst<T = DocumentData>(
+  ref: DocumentReference<T>,
+  onFresh?: (snap: DocumentSnapshot<T>) => void,
+  timeoutMs = READ_TIMEOUT_MS,
+): Promise<ReadResult<DocumentSnapshot<T>>> {
+  const connectivity = typeof window === "undefined" ? "online" : getConnectivityState();
+  return decideLocalFirst({
+    connectivity,
+    readFromCache: () => getDocFromCache(ref),
+    readFromServer: () => getDoc(ref),
+    hasCachedData: (snap) => snap.exists(),
+    onFresh,
+    timeoutMs,
+    onNetworkError: reportNetworkError,
+  });
+}
+
+export async function readLocalFirst<T = DocumentData>(
+  query: Query<T>,
+  onFresh?: (snap: QuerySnapshot<T>) => void,
+  timeoutMs = READ_TIMEOUT_MS,
+): Promise<ReadResult<QuerySnapshot<T>>> {
+  const connectivity = typeof window === "undefined" ? "online" : getConnectivityState();
+  return decideLocalFirst({
+    connectivity,
+    readFromCache: () => getDocsFromCache(query),
+    readFromServer: () => getDocs(query),
+    hasCachedData: (snap) => !snap.empty,
+    onFresh,
     timeoutMs,
     onNetworkError: reportNetworkError,
   });

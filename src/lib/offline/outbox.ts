@@ -4,6 +4,8 @@
  * Note text stays in encrypted study-lamp-note-drafts; AI calls and Google writes are never queued.
  */
 
+import { withWebLock } from "@/lib/offline/locks";
+
 export const OUTBOX_DB_NAME = "study-lamp-outbox";
 export const OUTBOX_DB_VERSION = 1;
 export const OUTBOX_QUEUE_STORE = "queue";
@@ -396,99 +398,107 @@ export async function flushOutbox(options: {
   if (flushPromise) return flushPromise;
 
   flushPromise = (async () => {
-    const fetchFn = options.fetchImpl ?? fetch;
-    const entries = await listOutbox();
-    let sent = 0;
-    let failed = 0;
-    const now = Date.now();
+    const locked = await withWebLock("sl-flush", async () => {
+      const fetchFn = options.fetchImpl ?? fetch;
+      const entries = await listOutbox();
+      let sent = 0;
+      let failed = 0;
+      const now = Date.now();
 
-    for (const entry of entries) {
-      if (options.currentUid && entry.uid !== options.currentUid) continue;
-      if (!options.force && entry.nextAttemptAt > now) continue;
+      for (const entry of entries) {
+        if (options.currentUid && entry.uid !== options.currentUid) continue;
+        if (!options.force && entry.nextAttemptAt > now) continue;
 
-      let token: string | null = null;
-      try {
-        token = await options.getToken();
-      } catch {
-        break;
-      }
-      if (!token) break;
+        let token: string | null = null;
+        try {
+          token = await options.getToken();
+        } catch {
+          break;
+        }
+        if (!token) break;
 
-      const attempts = entry.attempts + 1;
-      try {
-        const res = await fetchFn(entry.path, {
-          method: entry.method,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": entry.idempotencyKey,
-          },
-          body: entry.body !== undefined ? JSON.stringify(entry.body) : undefined,
-        });
-
-        const decision = classifyOutboxResult({ status: res.status, attemptsAfterTry: attempts });
-        if (decision === "done") {
-          memoryQueue.delete(entry.id);
-          await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
-          sent++;
-        } else if (decision === "failed") {
-          memoryQueue.delete(entry.id);
-          await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
-          await recordFailedWrite({
-            uid: entry.uid,
-            kind: "outbox",
-            label: entry.label ?? `${entry.method} ${entry.path}`,
-            message: `Server returned HTTP ${res.status}`,
-            status: res.status,
-            createdAt: entry.createdAt,
-            entry: { ...entry, attempts },
+        const attempts = entry.attempts + 1;
+        try {
+          const res = await fetchFn(entry.path, {
+            method: entry.method,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              "Idempotency-Key": entry.idempotencyKey,
+            },
+            body: entry.body !== undefined ? JSON.stringify(entry.body) : undefined,
           });
-          failed++;
-        } else {
+
+          const decision = classifyOutboxResult({ status: res.status, attemptsAfterTry: attempts });
+          if (decision === "done") {
+            memoryQueue.delete(entry.id);
+            await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
+            sent++;
+          } else if (decision === "failed") {
+            memoryQueue.delete(entry.id);
+            await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
+            await recordFailedWrite({
+              uid: entry.uid,
+              kind: "outbox",
+              label: entry.label ?? `${entry.method} ${entry.path}`,
+              message: `Server returned HTTP ${res.status}`,
+              status: res.status,
+              createdAt: entry.createdAt,
+              entry: { ...entry, attempts },
+            });
+            failed++;
+          } else {
+            const updated: OutboxEntry = {
+              ...entry,
+              attempts,
+              nextAttemptAt: Date.now() + backoffDelayMs(attempts),
+            };
+            if (isSharedDeviceMode() || typeof indexedDB === "undefined") {
+              memoryQueue.set(updated.id, updated);
+            } else {
+              await idbPut(OUTBOX_QUEUE_STORE, updated).catch(() => memoryQueue.set(updated.id, updated));
+            }
+          }
+        } catch {
+          // Network failure: stop flushing remaining entries for now, update backoff.
           const updated: OutboxEntry = {
             ...entry,
             attempts,
             nextAttemptAt: Date.now() + backoffDelayMs(attempts),
           };
-          if (isSharedDeviceMode() || typeof indexedDB === "undefined") {
+          if (attempts >= OUTBOX_MAX_ATTEMPTS) {
+            memoryQueue.delete(entry.id);
+            await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
+            await recordFailedWrite({
+              uid: entry.uid,
+              kind: "outbox",
+              label: entry.label ?? `${entry.method} ${entry.path}`,
+              message: "Network error after maximum retries",
+              createdAt: entry.createdAt,
+              entry: updated,
+            });
+            failed++;
+          } else if (isSharedDeviceMode() || typeof indexedDB === "undefined") {
             memoryQueue.set(updated.id, updated);
           } else {
             await idbPut(OUTBOX_QUEUE_STORE, updated).catch(() => memoryQueue.set(updated.id, updated));
           }
+          break;
         }
-      } catch {
-        // Network failure: stop flushing remaining entries for now, update backoff.
-        const updated: OutboxEntry = {
-          ...entry,
-          attempts,
-          nextAttemptAt: Date.now() + backoffDelayMs(attempts),
-        };
-        if (attempts >= OUTBOX_MAX_ATTEMPTS) {
-          memoryQueue.delete(entry.id);
-          await idbDelete(OUTBOX_QUEUE_STORE, entry.id).catch(() => {});
-          await recordFailedWrite({
-            uid: entry.uid,
-            kind: "outbox",
-            label: entry.label ?? `${entry.method} ${entry.path}`,
-            message: "Network error after maximum retries",
-            createdAt: entry.createdAt,
-            entry: updated,
-          });
-          failed++;
-        } else if (isSharedDeviceMode() || typeof indexedDB === "undefined") {
-          memoryQueue.set(updated.id, updated);
-        } else {
-          await idbPut(OUTBOX_QUEUE_STORE, updated).catch(() => memoryQueue.set(updated.id, updated));
-        }
-        break;
       }
-    }
 
-    const remainingList = await listOutbox();
-    cachedQueueCount = remainingList.length;
-    cachedFailedCount = (await listFailed()).length;
-    emit();
-    return { sent, failed, remaining: remainingList.length };
+      const remainingList = await listOutbox();
+      cachedQueueCount = remainingList.length;
+      cachedFailedCount = (await listFailed()).length;
+      emit();
+      return { sent, failed, remaining: remainingList.length };
+    });
+
+    if (!locked.acquired || !locked.result) {
+      const remainingList = await listOutbox();
+      return { sent: 0, failed: 0, remaining: remainingList.length };
+    }
+    return locked.result;
   })().finally(() => {
     flushPromise = null;
   });
