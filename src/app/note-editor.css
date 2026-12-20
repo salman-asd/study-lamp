@@ -425,14 +425,23 @@
 .note-content img.ProseMirror-selectednode { outline: 2px solid hsl(var(--primary)); }
 .note-content .sl-image {
   position: relative;
-  display: inline-block;
+  display: block;
+  width: fit-content;
+  margin-right: auto;
   max-width: 100%;
   line-height: 0;
   cursor: grab;
+  user-select: none;
 }
 .note-content .sl-image img { max-width: 100%; height: auto; }
 .note-content .sl-image.is-selected img,
 .note-content .sl-image:hover img { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }
+.note-content .sl-image[data-align="left"] {
+  display: block;
+  width: fit-content;
+  margin-right: auto;
+  margin-left: 0;
+}
 .note-content .sl-image[data-align="center"] {
   display: block;
   width: fit-content;
@@ -442,6 +451,7 @@
   display: block;
   width: fit-content;
   margin-left: auto;
+  margin-right: 0;
 }
 .note-content .sl-image-bar {
   position: absolute;

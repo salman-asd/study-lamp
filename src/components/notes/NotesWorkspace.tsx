@@ -184,7 +184,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
 
   const activePages = pages.filter((page) => page.status === "active");
   const favorites = activePages.filter((page) => page.isFavorite);
-  const recent = [...activePages].sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis()).slice(0, 10);
+  const recent = [...activePages].sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis()).slice(0, 5);
   const tags = [...new Set(activePages.flatMap((page) => meta.get(page.id)?.tags ?? []))].sort();
 
   return (

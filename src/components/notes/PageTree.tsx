@@ -542,18 +542,11 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
               dragTitle={drag ? (meta.get(drag.activeId)?.title ?? "Untitled") : ""}
               showPlaceholder={drag !== null && drag.edge === "end"}
             >
-              <p className="px-2 text-[10px] leading-relaxed text-muted-foreground/70">
-                {drag ? (
-                  "Drop here to move the page to the end of the list."
-                ) : (
-                  <>
-                    Reorder or nest pages with the{" "}
-                    <GripVertical className="inline h-3 w-3 align-[-2px]" aria-hidden /> handle (press and hold on
-                    touch screens). Top or bottom edge of a page = place above or below it, middle = make it a
-                    subpage.
-                  </>
-                )}
-              </p>
+              {drag && (
+                <p className="px-2 text-[10px] leading-relaxed text-muted-foreground/70">
+                  Drop here to move the page to the end of the list.
+                </p>
+              )}
             </RootDropZone>
           )}
         </>
@@ -642,8 +635,8 @@ function DropPlaceholderRow({
   return (
     <div
       aria-hidden
-      className="pointer-events-none my-0.5 flex items-center gap-1 rounded-md border border-dashed border-primary/60 bg-primary/10 py-1.5 pr-3 text-sm text-primary"
-      style={{ paddingLeft: `${8 + depth * 14}px` }}
+      className="pointer-events-none my-0.5 flex items-center gap-1 rounded-md border border-dashed border-primary/60 bg-primary/10 py-1.5 pl-2 pr-3 text-sm text-primary"
+      style={{ marginLeft: `${4 + depth * 14 + (asSubpage ? 12 : 0)}px` }}
     >
       <span className="flex h-5 w-5 shrink-0 items-center justify-center">
         <FileText className="h-3.5 w-3.5 opacity-80" />
