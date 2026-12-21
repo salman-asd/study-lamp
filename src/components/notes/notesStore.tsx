@@ -21,9 +21,16 @@ import {
   type LoadedBody,
   type SaveResult,
 } from "@/lib/notes/data";
-import { getPinnedNoteIds, listOfflineBodyIds, setNotePinnedOffline } from "@/lib/notes/drafts";
+import {
+  getPinnedNoteIds,
+  listOfflineBodyIds,
+  OFFLINE_NOTES_CHANGED_EVENT,
+  setNotesPinnedOffline,
+} from "@/lib/notes/drafts";
 import { dedupeSyncedNoteIds } from "@/lib/notes/offlineNotes";
+import { DRAFT_NOTE_CREATED_EVENT } from "@/lib/notes/draftSync";
 import { getConnectivityState } from "@/lib/offline/connectivity";
+import { markNotePerf, NOTE_PERF_MARKS } from "@/lib/notes/perf";
 import type { NotePageMeta, NoteTemplate, NoteSearchHit } from "@/types";
 import {
   canMove,
@@ -74,7 +81,11 @@ interface NotesState {
   loadPages: (uid: string) => Promise<void>;
   loadTemplates: (uid: string) => Promise<void>;
   refreshOfflineNoteState: (uid: string) => Promise<void>;
-  togglePinOffline: (uid: string, pageId: string) => Promise<void>;
+  togglePinOffline: (
+    uid: string,
+    pageId: string,
+    options?: { pageIds?: string[]; pinned?: boolean },
+  ) => Promise<void>;
   setView: (view: NotesView) => void;
   setSelectedPageId: (pageId: string | null) => void;
   setSearchQuery: (query: string) => void;
@@ -115,7 +126,7 @@ interface NotesState {
     uid: string,
     pageId: string,
     content: unknown,
-    opts: { expectedRev: number; store: "inline" | "drive" }
+    opts: { expectedRev: number; store: "inline" | "drive"; queueOffline?: boolean }
   ) => Promise<SaveResult>;
   savePageText: (
     uid: string,
@@ -146,6 +157,32 @@ const NotesContext = React.createContext<NotesState | null>(null);
 
 const cipherKeyOf = (page: Pick<NotePageMeta, "titleCiphertext" | "tagsCiphertext" | "excerptCiphertext">) =>
   `${page.titleCiphertext}\u0000${page.tagsCiphertext}\u0000${page.excerptCiphertext}`;
+
+/** Rows the user can currently see in the tree: roots plus children of expanded pages. */
+function visibleTreePageIds(
+  pages: NotePageMeta[],
+  expanded: Set<string> | null,
+  selectedPageId: string | null,
+): Set<string> {
+  const ids = new Set(pages.map((page) => page.id));
+  const byParent = new Map<string | null, NotePageMeta[]>();
+  for (const page of pages) {
+    const parentId = page.parentId && ids.has(page.parentId) ? page.parentId : null;
+    const group = byParent.get(parentId) ?? [];
+    group.push(page);
+    byParent.set(parentId, group);
+  }
+  const visible = new Set<string>();
+  const walk = (parentId: string | null) => {
+    for (const page of byParent.get(parentId) ?? []) {
+      visible.add(page.id);
+      if (!expanded || expanded.has(page.id)) walk(page.id);
+    }
+  };
+  walk(null);
+  if (selectedPageId) visible.add(selectedPageId);
+  return visible;
+}
 
 const messageOf = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -236,6 +273,7 @@ export function NotesProvider({
         setPagesFromCache(false);
         dispatch({ type: "set", pages: mergeWithLocalPages(fresh) });
       });
+      markNotePerf(NOTE_PERF_MARKS.listReceived, { fromCache: res.fromCache });
       setPagesFromCache(res.fromCache);
       dispatch({ type: "set", pages: mergeWithLocalPages(res.items) });
       void refreshOfflineNoteState(userId);
@@ -278,43 +316,73 @@ export function NotesProvider({
   );
 
   // Decrypt only pages whose ciphertext changed; every list reads this map.
+  // Visible rows go first, hidden subpages are decrypted when the browser is idle.
   React.useEffect(() => {
     let active = true;
     const pending = pages.filter((page) => metaRef.current.get(page.id)?.cipher !== cipherKeyOf(page));
     if (pending.length === 0) return;
-    void Promise.all(
-      pending.map(async (page) => {
-        try {
-          const decrypted = await decryptMetaFields(uid, page.id, page);
-          return {
-            id: page.id,
-            info: { cipher: cipherKeyOf(page), ...decrypted } satisfies PageMetaInfo,
-          };
-        } catch {
-          return {
-            id: page.id,
-            info: {
-              cipher: cipherKeyOf(page),
-              title: "Can't decrypt this page",
-              tags: [],
-              excerpt: "",
-              failed: true,
-            } satisfies PageMetaInfo,
-          };
-        }
-      })
-    ).then((entries) => {
+    const allVisible = view !== "tree" && view !== "archive";
+    const visibleIds = allVisible
+      ? new Set(pending.map((page) => page.id))
+      : visibleTreePageIds(pages, expandedPageIds, selectedPageId);
+    const visible = pending.filter((page) => visibleIds.has(page.id));
+    const rest = pending.filter((page) => !visibleIds.has(page.id));
+
+    const decryptPage = async (page: NotePageMeta) => {
+      try {
+        const decrypted = await decryptMetaFields(uid, page.id, page);
+        return {
+          id: page.id,
+          info: { cipher: cipherKeyOf(page), ...decrypted } satisfies PageMetaInfo,
+        };
+      } catch {
+        return {
+          id: page.id,
+          info: {
+            cipher: cipherKeyOf(page),
+            title: "Can't decrypt this page",
+            tags: [],
+            excerpt: "",
+            failed: true,
+          } satisfies PageMetaInfo,
+        };
+      }
+    };
+
+    const apply = async (batch: NotePageMeta[], markTitles: boolean) => {
+      if (batch.length === 0) return;
+      const entries = await Promise.all(batch.map(decryptPage));
       if (!active) return;
       setMeta((previous) => {
         const next = new Map(previous);
         for (const entry of entries) next.set(entry.id, entry.info);
         return next;
       });
-    });
+      if (markTitles) markNotePerf(NOTE_PERF_MARKS.titlesShown);
+    };
+
+    void apply(visible, true);
+
+    let idleHandle: number | null = null;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    if (rest.length > 0) {
+      const scheduleRest = () => {
+        if (active) void apply(rest, false);
+      };
+      if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+        idleHandle = window.requestIdleCallback(scheduleRest, { timeout: 1500 });
+      } else {
+        timeoutHandle = setTimeout(scheduleRest, 150);
+      }
+    }
     return () => {
       active = false;
+      if (idleHandle !== null && typeof window !== "undefined" && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) clearTimeout(timeoutHandle);
     };
-  }, [pages, uid]);
+  }, [pages, uid, expandedPageIds, selectedPageId, view]);
 
   const createNewPage = React.useCallback(
     async (userId: string, parentId: string | null = null) => {
@@ -733,7 +801,7 @@ export function NotesProvider({
       userId: string,
       pageId: string,
       content: unknown,
-      opts: { expectedRev: number; store: "inline" | "drive" }
+      opts: { expectedRev: number; store: "inline" | "drive"; queueOffline?: boolean }
     ) => {
       const saved = await saveBody(userId, pageId, content, opts);
       dispatch({
@@ -750,13 +818,20 @@ export function NotesProvider({
   );
 
   const togglePinOffline = React.useCallback(
-    async (userId: string, pageId: string) => {
+    async (userId: string, pageId: string, options?: { pageIds?: string[]; pinned?: boolean }) => {
+      const pageIds = options?.pageIds && options.pageIds.length > 0 ? options.pageIds : [pageId];
       const currentlyPinned = pinnedNoteIds.has(pageId);
-      const nextSet = setNotePinnedOffline(userId, pageId, !currentlyPinned);
+      const nextPinned = options?.pinned ?? !currentlyPinned;
+      const nextSet = setNotesPinnedOffline(userId, pageIds, nextPinned);
       setPinnedNoteIds(new Set(nextSet));
-      if (!currentlyPinned && getConnectivityState() === "online") {
-        await loadBody(userId, pageId).catch(() => {});
-        await refreshOfflineNoteState(userId);
+      window.dispatchEvent(new Event(OFFLINE_NOTES_CHANGED_EVENT));
+      if (nextPinned) {
+        if (getConnectivityState() === "online") {
+          await Promise.all(pageIds.map((id) => loadBody(userId, id).catch(() => {})));
+          await refreshOfflineNoteState(userId);
+        } else {
+          toast.info("Will download when online");
+        }
       }
     },
     [pinnedNoteIds, refreshOfflineNoteState],
@@ -829,6 +904,24 @@ export function NotesProvider({
     void loadPages(uid);
     void loadTemplates(uid);
   }, [uid, loadPages, loadTemplates]);
+
+  // Background draft sync can create a recovered/offline-copy page outside this store.
+  React.useEffect(() => {
+    const onCreated = () => {
+      void loadPages(uid);
+    };
+    window.addEventListener(DRAFT_NOTE_CREATED_EVENT, onCreated);
+    return () => window.removeEventListener(DRAFT_NOTE_CREATED_EVENT, onCreated);
+  }, [uid, loadPages]);
+
+  // Offline pins/copies changed elsewhere (settings cleanup, background download).
+  React.useEffect(() => {
+    const onOfflineNotesChanged = () => {
+      void refreshOfflineNoteState(uid);
+    };
+    window.addEventListener(OFFLINE_NOTES_CHANGED_EVENT, onOfflineNotesChanged);
+    return () => window.removeEventListener(OFFLINE_NOTES_CHANGED_EVENT, onOfflineNotesChanged);
+  }, [uid, refreshOfflineNoteState]);
 
   // Retention purge once per session after the first load (D53).
   React.useEffect(() => {

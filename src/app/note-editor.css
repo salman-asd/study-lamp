@@ -61,28 +61,40 @@
 }
 
 /* ── Surface themes (N2). Default: Paper. ─────────────────────────────────── */
-.note-surface {
+.note-surface,
+[data-note-bg="paper"] {
   --note-bg: 40 33% 98%;
+}
+.note-surface {
   background: hsl(var(--note-bg));
 }
 
-.dark .note-surface {
+.dark .note-surface,
+.dark [data-note-bg="paper"] {
   --note-bg: 160 16% 12%;
 }
 
-.note-surface[data-note-bg="sage"] { --note-bg: 140 25% 95%; }
-.note-surface[data-note-bg="sky"] { --note-bg: 205 60% 96%; }
-.note-surface[data-note-bg="blush"] { --note-bg: 350 60% 97%; }
-.note-surface[data-note-bg="sand"] { --note-bg: 38 45% 93%; }
-.note-surface[data-note-bg="slate"] { --note-bg: 215 18% 95%; }
-.note-surface[data-note-bg="plain"] { --note-bg: 0 0% 100%; }
+[data-note-bg="sage"] { --note-bg: 140 25% 95%; }
+[data-note-bg="sky"] { --note-bg: 205 60% 96%; }
+[data-note-bg="blush"] { --note-bg: 350 60% 97%; }
+[data-note-bg="sand"] { --note-bg: 38 45% 93%; }
+[data-note-bg="slate"] { --note-bg: 215 18% 95%; }
+[data-note-bg="plain"] { --note-bg: 0 0% 100%; }
 
-.dark .note-surface[data-note-bg="sage"] { --note-bg: 150 16% 12%; }
-.dark .note-surface[data-note-bg="sky"] { --note-bg: 210 22% 13%; }
-.dark .note-surface[data-note-bg="blush"] { --note-bg: 345 14% 13%; }
-.dark .note-surface[data-note-bg="sand"] { --note-bg: 35 14% 13%; }
-.dark .note-surface[data-note-bg="slate"] { --note-bg: 220 14% 12%; }
-.dark .note-surface[data-note-bg="plain"] { --note-bg: 0 0% 9%; }
+.dark [data-note-bg="sage"] { --note-bg: 150 16% 12%; }
+.dark [data-note-bg="sky"] { --note-bg: 210 22% 13%; }
+.dark [data-note-bg="blush"] { --note-bg: 345 14% 13%; }
+.dark [data-note-bg="sand"] { --note-bg: 35 14% 13%; }
+.dark [data-note-bg="slate"] { --note-bg: 220 14% 12%; }
+.dark [data-note-bg="plain"] { --note-bg: 0 0% 9%; }
+
+/* Active menu items use the note page colour on every screen. */
+.nav-active {
+  background: hsl(var(--note-bg));
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  box-shadow: inset 3px 0 0 0 hsl(var(--primary));
+}
 
 /* Width and font preferences. The header uses the same column so the title,
    tags and status line sit exactly above the text. */
@@ -135,6 +147,19 @@
     min-width: 2.25rem;
     justify-content: center;
   }
+  .note-selection-toolbar button {
+    min-height: 2.25rem;
+    min-width: 2.25rem;
+    justify-content: center;
+  }
+}
+
+/* Selection toolbar docked above the on-screen keyboard or at the top edge. */
+.note-selection-dock-bottom {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+}
+.note-selection-dock-top {
+  padding-top: max(0.25rem, env(safe-area-inset-top));
 }
 
 /* ── Content typography ───────────────────────────────────────────────────── */

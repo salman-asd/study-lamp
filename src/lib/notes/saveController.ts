@@ -9,7 +9,9 @@ export type SaveStatus =
   | "offline"
   | "conflict"
   | "error"
-  | "local-only";
+  | "local-only"
+  /** Saved locally (draft kept) but the server has not confirmed the save yet. */
+  | "device";
 
 /**
  * Thrown by a `write` implementation that cannot save until the user chooses a
@@ -24,8 +26,9 @@ export class NoteHoldError extends Error {
 }
 
 export interface SaveDeps<T> {
-  write(value: T, expectedRev: number): Promise<{ rev: number }>;
-  saveDraft(value: T): Promise<void>;
+  write(value: T, expectedRev: number): Promise<{ rev: number; confirmed?: boolean }>;
+  /** `baseRev` is the last server-confirmed revision the draft is based on. */
+  saveDraft(value: T, baseRev: number): Promise<void>;
   clearDraft(): Promise<void>;
   isOnline(): boolean;
   onStatus(status: SaveStatus): void;
@@ -35,6 +38,8 @@ export interface SaveDeps<T> {
   idleMs?: number;
   minIntervalMs?: number;
   draftMs?: number;
+  /** After this long an unconfirmed save is treated as saved on this device only (default 5 s). */
+  writeTimeoutMs?: number;
 }
 
 export interface SaveController<T> {
@@ -42,6 +47,8 @@ export interface SaveController<T> {
   flush(): Promise<void>;
   hasUnsaved(): boolean;
   rev(): number;
+  /** Last server-confirmed revision; drafts are based on this revision. */
+  baseRev(): number;
   setLocalOnly(value: boolean): void;
   reset(next: { value: T; rev: number }): void;
   dispose(): Promise<void>;
@@ -54,8 +61,11 @@ export function createSaveController<T>(
   const idle = deps.idleMs ?? 2000;
   const gap = deps.minIntervalMs ?? 10_000;
   const draftGap = deps.draftMs ?? 600;
+  const writeTimeout = deps.writeTimeoutMs ?? 5_000;
 
   let rev = initial.rev;
+  /** Last revision the server confirmed; drafts are based on this, not on queued local writes. */
+  let confirmedRev = initial.rev;
   let saved = initial.value;
   let latest = initial.value;
   let saveTimer: unknown;
@@ -87,7 +97,7 @@ export function createSaveController<T>(
     stop(draftTimer);
     draftTimer = deps.setTimer(() => {
       draftTimer = undefined;
-      void deps.saveDraft(latest).catch(() => deps.onStatus("error"));
+      void deps.saveDraft(latest, confirmedRev).catch(() => deps.onStatus("error"));
     }, draftGap);
     if (conflict || localOnly) return;
     if (!dirty()) {
@@ -109,36 +119,79 @@ export function createSaveController<T>(
       return;
     }
     const value = latest;
+    const baseRevForDraft = confirmedRev;
+    const writeRev = rev;
     busy = (async () => {
       deps.onStatus("saving");
+      let timeoutHandle: unknown;
       try {
-        const result = await deps.write(value, rev);
-        rev = result.rev;
-        saved = value;
-        lastWrite = deps.now();
-        failures = 0;
-        if (dirty()) {
-          deps.onStatus("dirty");
-          if (!disposed) schedule(gap);
-        } else {
-          await deps.clearDraft();
-          deps.onStatus("saved");
-        }
-      } catch (error) {
-        if (error instanceof Error && error.name === "NoteConflictError") {
-          conflict = true;
-          deps.onStatus("conflict");
-        } else if (error instanceof Error && error.name === "NoteHoldError") {
-          // The planner needs a user decision (ask / local-only / too large).
-          // Nothing is lost: the draft is already kept and `latest` stays dirty.
-          localOnly = true;
-          deps.onStatus("local-only");
-        } else {
+        const writePromise = deps.write(value, writeRev);
+        const outcome = await Promise.race([
+          writePromise.then(
+            (result) => ({ kind: "ok" as const, result }),
+            (error: unknown) => ({ kind: "error" as const, error }),
+          ),
+          new Promise<{ kind: "timeout" }>((resolve) => {
+            timeoutHandle = deps.setTimer(() => resolve({ kind: "timeout" }), writeTimeout);
+          }),
+        ]);
+        stop(timeoutHandle);
+        timeoutHandle = undefined;
+
+        if (outcome.kind === "ok") {
+          const result = outcome.result;
+          const confirmed = result.confirmed !== false;
+          rev = result.rev;
+          if (confirmed) {
+            confirmedRev = result.rev;
+          }
+          saved = value;
+          lastWrite = deps.now();
+          failures = 0;
+          if (confirmed) {
+            if (dirty()) {
+              deps.onStatus("dirty");
+              if (!disposed) schedule(gap);
+            } else {
+              await deps.clearDraft();
+              deps.onStatus("saved");
+            }
+          } else {
+            // Queued locally: keep the draft until the server confirms it.
+            await deps.saveDraft(latest, baseRevForDraft).catch(() => {});
+            if (dirty()) {
+              deps.onStatus("dirty");
+              if (!disposed) schedule(gap);
+            } else {
+              deps.onStatus("device");
+            }
+          }
+        } else if (outcome.kind === "timeout") {
+          // Not confirmed in time: keep the draft and retry. The underlying write may still
+          // settle in the background; its result is ignored.
+          void writePromise.catch(() => {});
           failures += 1;
-          deps.onStatus("error");
-          if (!disposed) schedule(Math.min(60_000, 2000 * 2 ** failures));
+          await deps.saveDraft(latest, baseRevForDraft).catch(() => {});
+          deps.onStatus("device");
+          if (!disposed) schedule(5000);
+        } else {
+          const error = outcome.error;
+          if (error instanceof Error && error.name === "NoteConflictError") {
+            conflict = true;
+            deps.onStatus("conflict");
+          } else if (error instanceof Error && error.name === "NoteHoldError") {
+            // The planner needs a user decision (ask / local-only / too large).
+            // Nothing is lost: the draft is already kept and `latest` stays dirty.
+            localOnly = true;
+            deps.onStatus("local-only");
+          } else {
+            failures += 1;
+            deps.onStatus("error");
+            if (!disposed) schedule(Math.min(60_000, 2000 * 2 ** failures));
+          }
         }
       } finally {
+        stop(timeoutHandle);
         busy = null;
       }
     })();
@@ -150,6 +203,7 @@ export function createSaveController<T>(
     flush,
     hasUnsaved: dirty,
     rev: () => rev,
+    baseRev: () => confirmedRev,
     setLocalOnly(next: boolean) {
       localOnly = next;
       deps.onStatus(next ? "local-only" : dirty() ? "dirty" : "saved");
@@ -158,6 +212,7 @@ export function createSaveController<T>(
     reset(next) {
       conflict = false;
       rev = next.rev;
+      confirmedRev = next.rev;
       saved = next.value;
       latest = next.value;
       deps.onStatus("saved");
@@ -165,7 +220,7 @@ export function createSaveController<T>(
     async dispose() {
       disposed = true;
       stop(draftTimer);
-      if (dirty()) await deps.saveDraft(latest).catch(() => {});
+      if (dirty()) await deps.saveDraft(latest, confirmedRev).catch(() => {});
       await flush();
       stop(saveTimer);
     },

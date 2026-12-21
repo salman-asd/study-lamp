@@ -22,6 +22,8 @@ import { updateAiPreferences } from "@/lib/aiPreferencesClient";
 import { VIEWER_COPY, VIEWER_LABELS, type ViewerPrefKey } from "@/lib/documentViewer";
 import type { GeneralPrefs } from "@/lib/generalPrefs";
 import { NOTE_BG_DEFAULT, NOTE_PALETTES, isNoteBg } from "@/lib/notes/noteThemes";
+import { TOOLBAR_POSITION_OPTIONS, type NoteToolbarPosition } from "@/lib/notes/toolbarPosition";
+import { useNoteToolbarLayout } from "@/hooks/useNoteToolbarLayout";
 import { Check, Loader2, RotateCcw } from "lucide-react";
 
 export default function GeneralSettingsPage() {
@@ -78,6 +80,32 @@ function PrefSelect<K extends keyof GeneralPrefs>({
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>
     </Select>
+  );
+}
+
+function ToolbarPositionRow() {
+  const { preference, setPreference } = useNoteToolbarLayout();
+  return (
+    <Row
+      label="Toolbar position"
+      hint="Where the text selection toolbar appears. Auto docks it above the keyboard on phones and tablets, and floats it on desktop. Kept in this browser."
+    >
+      <Select
+        value={preference}
+        onValueChange={(value) => {
+          if (value === "auto" || value === "top" || value === "bottom" || value === "floating") {
+            setPreference(value as NoteToolbarPosition);
+          }
+        }}
+      >
+        <SelectTrigger className="w-36" aria-label="Toolbar position"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {TOOLBAR_POSITION_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Row>
   );
 }
 
@@ -258,6 +286,7 @@ function GeneralSettingsContent() {
             width="w-32"
           />
         </Row>
+        <ToolbarPositionRow />
         <Row label="Reset appearance" hint="Return background, width and font to Paper, Normal and Sans.">
           <Button
             type="button"

@@ -1,4 +1,8 @@
-import { markItemUnsynced } from "@/lib/offline/syncIds";
+import {
+  clearAllDraftUnsyncedIds,
+  clearDraftUnsynced,
+  markDraftUnsynced,
+} from "@/lib/offline/syncIds";
 import { AUTO_CACHE_NOTES_LIMIT, selectNotesToEvict, type CachedNoteEntry } from "@/lib/notes/offlineNotes";
 
 /** Encrypted device-local Note drafts and offline key material. */
@@ -17,7 +21,15 @@ interface DraftRecord {
   pageId: string;
   encrypted?: { iv: ArrayBuffer; ciphertext: ArrayBuffer };
   json?: unknown;
+  /** Server body revision the draft was based on. Missing on legacy drafts. */
+  baseRev?: number;
   savedAt: number;
+}
+
+export interface NoteDraft {
+  json: unknown;
+  savedAt: number;
+  baseRev: number | null;
 }
 
 interface DeviceKeyRecord {
@@ -65,6 +77,49 @@ function openDb(): Promise<IDBDatabase> | null {
 }
 
 const keyOf = (uid: string, pageId: string) => `${uid}:${pageId}`;
+
+const draftListeners = new Set<() => void>();
+
+/** Subscribe to local draft additions/removals (for the sync chip and background sender). */
+export function subscribeDrafts(listener: () => void): () => void {
+  draftListeners.add(listener);
+  return () => draftListeners.delete(listener);
+}
+
+function notifyDraftsChanged(): void {
+  for (const listener of draftListeners) listener();
+}
+
+const localLockTails = new Map<string, Promise<void>>();
+
+/**
+ * Serializes read/save/delete work for one page draft across tabs via the Web Locks API,
+ * with an in-tab queue fallback when Web Locks is unavailable. Not re-entrant: callers
+ * that already hold the lock for a page use the `*Unlocked` helpers.
+ */
+export async function withDraftLock<T>(uid: string, pageId: string, fn: () => Promise<T>): Promise<T> {
+  const name = `study-lamp-note-draft:${uid}:${pageId}`;
+  const locks = typeof navigator !== "undefined" && "locks" in navigator
+    ? (navigator.locks as unknown as { request?: (name: string, callback: () => Promise<T>) => Promise<T> })
+    : null;
+  if (locks && typeof locks.request === "function") {
+    return locks.request(name, () => fn());
+  }
+  const previous = localLockTails.get(name) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  localLockTails.set(name, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (localLockTails.get(name) === tail) localLockTails.delete(name);
+  }
+}
 
 function readRecord<T>(db: IDBDatabase, storeName: string, key: IDBValidKey): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
@@ -129,22 +184,31 @@ export function getPinnedNoteIds(uid: string): Set<string> {
   }
 }
 
+export const OFFLINE_NOTES_CHANGED_EVENT = "study-lamp:offline-notes-changed";
+
 export function isNotePinnedOffline(uid: string, pageId: string): boolean {
   return getPinnedNoteIds(uid).has(pageId);
 }
 
-export function setNotePinnedOffline(uid: string, pageId: string, pinned: boolean): Set<string> {
+export function setNotesPinnedOffline(uid: string, pageIds: string[], pinned: boolean): Set<string> {
   const next = getPinnedNoteIds(uid);
-  if (pinned) next.add(pageId);
-  else next.delete(pageId);
+  for (const pageId of pageIds) {
+    if (pinned) next.add(pageId);
+    else next.delete(pageId);
+  }
   if (typeof window !== "undefined") {
     try {
-      window.localStorage.setItem(`${PINNED_NOTES_KEY_PREFIX}${uid}`, JSON.stringify(Array.from(next)));
+      if (next.size === 0) window.localStorage.removeItem(`${PINNED_NOTES_KEY_PREFIX}${uid}`);
+      else window.localStorage.setItem(`${PINNED_NOTES_KEY_PREFIX}${uid}`, JSON.stringify(Array.from(next)));
     } catch {
       // Ignore storage errors.
     }
   }
   return next;
+}
+
+export function setNotePinnedOffline(uid: string, pageId: string, pinned: boolean): Set<string> {
+  return setNotesPinnedOffline(uid, [pageId], pinned);
 }
 
 export function isMakeAllNotesOfflineEnabled(uid: string): boolean {
@@ -165,33 +229,62 @@ export function setMakeAllNotesOfflineEnabled(uid: string, enabled: boolean): vo
   }
 }
 
-export async function saveDraft(uid: string, pageId: string, json: unknown): Promise<void> {
+export async function saveDraft(
+  uid: string,
+  pageId: string,
+  json: unknown,
+  baseRev?: number | null,
+): Promise<void> {
+  return withDraftLock(uid, pageId, () => saveDraftUnlocked(uid, pageId, json, baseRev));
+}
+
+/** Draft writer for callers that already hold `withDraftLock(uid, pageId)`. */
+export async function saveDraftUnlocked(
+  uid: string,
+  pageId: string,
+  json: unknown,
+  baseRev?: number | null,
+): Promise<void> {
   const dbp = openDb();
   if (!dbp) throw new Error("Encrypted offline note storage is unavailable");
   const db = await dbp;
   const encrypted = await encryptLocal(uid, `draft:${pageId}`, JSON.stringify(json));
+  const record: DraftRecord = {
+    key: keyOf(uid, pageId),
+    uid,
+    pageId,
+    encrypted,
+    savedAt: Date.now(),
+  };
+  if (typeof baseRev === "number" && Number.isFinite(baseRev)) record.baseRev = baseRev;
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(DRAFTS_STORE, "readwrite");
-    tx.objectStore(DRAFTS_STORE).put({ key: keyOf(uid, pageId), uid, pageId, encrypted, savedAt: Date.now() } satisfies DraftRecord);
+    tx.objectStore(DRAFTS_STORE).put(record);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
-  markItemUnsynced("note", pageId);
+  markDraftUnsynced("note", pageId);
+  notifyDraftsChanged();
 }
 
-export async function loadDraft(uid: string, pageId: string): Promise<{ json: unknown; savedAt: number } | null> {
+export async function loadDraft(uid: string, pageId: string): Promise<NoteDraft | null> {
   const dbp = openDb();
   if (!dbp) return null;
   try {
     const db = await dbp;
     const record = await readRecord<DraftRecord>(db, DRAFTS_STORE, keyOf(uid, pageId));
     if (!record) return null;
+    const baseRev = typeof record.baseRev === "number" && Number.isFinite(record.baseRev) ? record.baseRev : null;
     if (record.encrypted) {
-      return { json: JSON.parse(await decryptLocal(uid, `draft:${pageId}`, record.encrypted)) as unknown, savedAt: record.savedAt };
+      return {
+        json: JSON.parse(await decryptLocal(uid, `draft:${pageId}`, record.encrypted)) as unknown,
+        savedAt: record.savedAt,
+        baseRev,
+      };
     }
     if (record.json !== undefined) {
-      const legacy = { json: record.json, savedAt: record.savedAt };
-      await saveDraft(uid, pageId, legacy.json);
+      const legacy = { json: record.json, savedAt: record.savedAt, baseRev };
+      await saveDraftUnlocked(uid, pageId, legacy.json, legacy.baseRev);
       return legacy;
     }
     throw new Error("Saved note draft has an unsupported format");
@@ -202,6 +295,11 @@ export async function loadDraft(uid: string, pageId: string): Promise<{ json: un
 }
 
 export async function clearDraft(uid: string, pageId: string): Promise<void> {
+  return withDraftLock(uid, pageId, () => clearDraftUnlocked(uid, pageId));
+}
+
+/** Draft deleter for callers that already hold `withDraftLock(uid, pageId)`. */
+export async function clearDraftUnlocked(uid: string, pageId: string): Promise<void> {
   const dbp = openDb();
   if (!dbp) return;
   const db = await dbp;
@@ -211,6 +309,44 @@ export async function clearDraft(uid: string, pageId: string): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  clearDraftUnsynced("note", pageId);
+  notifyDraftsChanged();
+}
+
+/** All decryptable drafts for a user, used by the background sender. */
+export async function listDrafts(uid: string): Promise<Array<NoteDraft & { pageId: string }>> {
+  const dbp = openDb();
+  if (!dbp) return [];
+  try {
+    const db = await dbp;
+    const records = await new Promise<DraftRecord[]>((resolve, reject) => {
+      const request = db.transaction(DRAFTS_STORE, "readonly").objectStore(DRAFTS_STORE).getAll();
+      request.onsuccess = () => resolve(request.result as DraftRecord[]);
+      request.onerror = () => reject(request.error);
+    });
+    const out: Array<NoteDraft & { pageId: string }> = [];
+    for (const record of records) {
+      if (record.uid !== uid) continue;
+      try {
+        const baseRev = typeof record.baseRev === "number" && Number.isFinite(record.baseRev) ? record.baseRev : null;
+        if (record.encrypted) {
+          out.push({
+            pageId: record.pageId,
+            json: JSON.parse(await decryptLocal(uid, `draft:${record.pageId}`, record.encrypted)) as unknown,
+            savedAt: record.savedAt,
+            baseRev,
+          });
+        } else if (record.json !== undefined) {
+          out.push({ pageId: record.pageId, json: record.json, savedAt: record.savedAt, baseRev });
+        }
+      } catch (error) {
+        console.error("Could not read an encrypted note draft", error);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export async function saveOfflineBody(
@@ -354,11 +490,18 @@ export async function clearAllDrafts(): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  clearAllDraftUnsyncedIds();
+  notifyDraftsChanged();
 }
 
 export async function listOfflineBodyIds(uid: string): Promise<string[]> {
+  return Object.keys(await listOfflineBodyRevs(uid));
+}
+
+/** Cached offline body revisions per page, used to refresh changed notes. */
+export async function listOfflineBodyRevs(uid: string): Promise<Record<string, number>> {
   const dbp = openDb();
-  if (!dbp) return [];
+  if (!dbp) return {};
   try {
     const db = await dbp;
     const records = await new Promise<OfflineBodyRecord[]>((resolve, reject) => {
@@ -366,9 +509,77 @@ export async function listOfflineBodyIds(uid: string): Promise<string[]> {
       request.onsuccess = () => resolve(request.result as OfflineBodyRecord[]);
       request.onerror = () => reject(request.error);
     });
-    return records.filter((r) => r.uid === uid).map((r) => r.pageId);
+    const out: Record<string, number> = {};
+    for (const record of records) {
+      if (record.uid === uid) out[record.pageId] = record.rev;
+    }
+    return out;
   } catch {
-    return [];
+    return {};
+  }
+}
+
+/** Space used by encrypted offline note copies and drafts (bytes), never counting other files. */
+export async function getOfflineNoteStorageBytes(uid: string): Promise<number> {
+  const dbp = openDb();
+  if (!dbp) return 0;
+  try {
+    const db = await dbp;
+    const bodies = await new Promise<OfflineBodyRecord[]>((resolve, reject) => {
+      const request = db.transaction(OFFLINE_BODIES_STORE, "readonly").objectStore(OFFLINE_BODIES_STORE).getAll();
+      request.onsuccess = () => resolve(request.result as OfflineBodyRecord[]);
+      request.onerror = () => reject(request.error);
+    });
+    const drafts = await new Promise<DraftRecord[]>((resolve, reject) => {
+      const request = db.transaction(DRAFTS_STORE, "readonly").objectStore(DRAFTS_STORE).getAll();
+      request.onsuccess = () => resolve(request.result as DraftRecord[]);
+      request.onerror = () => reject(request.error);
+    });
+    let bytes = 0;
+    for (const record of bodies) {
+      if (record.uid === uid) bytes += record.encrypted.ciphertext.byteLength;
+    }
+    for (const record of drafts) {
+      if (record.uid === uid && record.encrypted) bytes += record.encrypted.ciphertext.byteLength;
+    }
+    return bytes;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Removes cached offline note copies and pins so space can be freed.
+ * Unsent drafts are always kept.
+ */
+export async function removeAllOfflineNoteCopies(uid: string): Promise<void> {
+  const dbp = openDb();
+  if (dbp) {
+    try {
+      const db = await dbp;
+      const records = await new Promise<OfflineBodyRecord[]>((resolve, reject) => {
+        const request = db.transaction(OFFLINE_BODIES_STORE, "readonly").objectStore(OFFLINE_BODIES_STORE).getAll();
+        request.onsuccess = () => resolve(request.result as OfflineBodyRecord[]);
+        request.onerror = () => reject(request.error);
+      });
+      const keys = records.filter((record) => record.uid === uid).map((record) => record.key);
+      if (keys.length > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(OFFLINE_BODIES_STORE, "readwrite");
+          const store = tx.objectStore(OFFLINE_BODIES_STORE);
+          for (const key of keys) store.delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+    } catch (error) {
+      console.error("Could not remove offline note copies", error);
+    }
+  }
+  setNotesPinnedOffline(uid, Array.from(getPinnedNoteIds(uid)), false);
+  setMakeAllNotesOfflineEnabled(uid, false);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OFFLINE_NOTES_CHANGED_EVENT));
   }
 }
 
@@ -406,6 +617,8 @@ export async function deleteNoteDraftsDb(): Promise<void> {
     }
     dbPromise = null;
   }
+  clearAllDraftUnsyncedIds();
+  notifyDraftsChanged();
   if (typeof indexedDB === "undefined") return;
   await new Promise<void>((resolve) => {
     const request = indexedDB.deleteDatabase(DB_NAME);
@@ -413,17 +626,4 @@ export async function deleteNoteDraftsDb(): Promise<void> {
     request.onerror = () => resolve();
     request.onblocked = () => resolve();
   });
-}
-
-/** Drafts older than 30 days are useless; delete them when a page opens (F10). */
-export async function clearStaleDraft(
-  uid: string,
-  pageId: string,
-  maxAgeMs = 30 * 24 * 60 * 60 * 1000
-): Promise<boolean> {
-  const draft = await loadDraft(uid, pageId);
-  if (!draft) return false;
-  if (Date.now() - draft.savedAt < maxAgeMs) return false;
-  await clearDraft(uid, pageId);
-  return true;
 }
