@@ -1065,10 +1065,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
                 <Archive className="h-4 w-4" />
                 {page?.status === "archived" ? "Unarchive" : "Archive"}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setAppearanceOpen(true)}>
+              <DropdownMenuItem onSelect={() => { window.setTimeout(() => setAppearanceOpen(true), 0); }}>
                 <Palette className="h-4 w-4" /> Appearance…
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setShareOpen(true)} disabled={loadState.kind !== "ready"}>
+              <DropdownMenuItem onSelect={() => { window.setTimeout(() => setShareOpen(true), 0); }} disabled={loadState.kind !== "ready"}>
                 <Share2 className="h-4 w-4" /> Share…
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -1083,7 +1083,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               <DropdownMenuItem
                 onSelect={() => {
                   setTemplateName(title);
-                  setTemplateOpen(true);
+                  window.setTimeout(() => setTemplateOpen(true), 0);
                 }}
               >
                 Save as template

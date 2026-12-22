@@ -103,6 +103,31 @@ export function clearDraftUnsynced(kind: UnsyncedItemKind, id: string): void {
   emit();
 }
 
+/** Keeps local draft markers aligned with the actual drafts stored on this device. */
+export function reconcileDraftUnsyncedIds(kind: UnsyncedItemKind, activeIds: ReadonlySet<string>): void {
+  ensureHydrated();
+  const prefix = `${kind}:`;
+  let changed = false;
+  for (const key of Array.from(draftIds)) {
+    if (!key.startsWith(prefix)) continue;
+    const id = key.slice(prefix.length);
+    if (!activeIds.has(id)) {
+      draftIds.delete(key);
+      changed = true;
+    }
+  }
+  for (const id of activeIds) {
+    const key = keyOf(kind, id);
+    if (!draftIds.has(key)) {
+      draftIds.add(key);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  persist();
+  emit();
+}
+
 export function clearAllDraftUnsyncedIds(): void {
   ensureHydrated();
   if (draftIds.size === 0) return;

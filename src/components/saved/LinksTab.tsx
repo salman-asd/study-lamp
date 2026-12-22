@@ -330,7 +330,7 @@ export function LinksTab({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onSelect={() => { setEditLink(link); setAddPrefill(undefined); setAddOpen(true); }}>
+              <DropdownMenuItem onSelect={() => { setEditLink(link); setAddPrefill(undefined); window.setTimeout(() => setAddOpen(true), 0); }}>
                 <PencilLine className="h-4 w-4" /> Edit
               </DropdownMenuItem>
               <DropdownMenuSeparator />

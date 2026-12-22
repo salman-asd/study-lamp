@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { initFirestorePendingWatcher, listenForOfflineWriteErrors } from "@/lib/firestore/offlineWrite";
 import { flushOutbox } from "@/lib/offline/outbox";
 import { recordRecentRoute, scheduleAutoWarmUp } from "@/lib/offline/warmRoutes";
+import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { flushLocalBlobs } from "@/lib/blobClientBrowser";
 import { PwaInstallHint } from "@/components/pwa/PwaInstallHint";
@@ -49,6 +50,9 @@ export function PwaManager() {
 
     window.addEventListener("online", triggerFlush);
     document.addEventListener("visibilitychange", onVisibility);
+    const unsubAuth = onAuthStateChanged(auth, (signedInUser) => {
+      if (signedInUser) triggerFlush();
+    });
     triggerFlush();
 
     const cancelWarm = scheduleAutoWarmUp();
@@ -56,6 +60,7 @@ export function PwaManager() {
     return () => {
       stopWatcher();
       stopListeningForWriteErrors();
+      unsubAuth();
       window.removeEventListener("online", triggerFlush);
       document.removeEventListener("visibilitychange", onVisibility);
       cancelWarm();

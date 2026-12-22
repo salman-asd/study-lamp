@@ -24,8 +24,8 @@ import { getConnectivityState } from "@/lib/offline/connectivity";
 import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
-import { markItemUnsynced } from "@/lib/offline/syncIds";
-import { clearOfflineBody, loadOfflineBody, saveOfflineBody } from "./drafts";
+import { clearItemUnsynced, markItemUnsynced } from "@/lib/offline/syncIds";
+import { clearDraftsForPage, clearOfflineBody, loadOfflineBody, saveOfflineBody } from "./drafts";
 import { getNoteCryptoKey, getNoteKeyId, refreshNoteKey } from "./keyCache";
 import { encryptString, decryptString, encodeBody, decodeBody, buildAAD, NoteCryptoError } from "./crypto";
 import type { NotePageMeta, NotePageBody, NoteTemplate, NoteSearchHit } from "@/types";
@@ -481,6 +481,8 @@ export async function deletePagesPermanently(uid: string, pageIds: string[]): Pr
   }
   for (const pageId of pageIds) {
     await clearOfflineBody(uid, pageId);
+    await clearDraftsForPage(uid, pageId).catch(() => {});
+    clearItemUnsynced("note", pageId);
   }
   for (let start = 0; start < pageIds.length; start += 400) {
     const chunk = pageIds.slice(start, start + 400);

@@ -505,7 +505,7 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
                     )}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setMovingId(page.id)}>Move to…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { window.setTimeout(() => setMovingId(page.id), 0); }}>Move to…</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void moveUpDown(page, -1)}>Move up</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void moveUpDown(page, 1)}>Move down</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void indent(page)}>Indent</DropdownMenuItem>

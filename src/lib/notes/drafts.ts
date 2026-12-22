@@ -2,6 +2,7 @@ import {
   clearAllDraftUnsyncedIds,
   clearDraftUnsynced,
   markDraftUnsynced,
+  reconcileDraftUnsyncedIds,
 } from "@/lib/offline/syncIds";
 import { AUTO_CACHE_NOTES_LIMIT, selectNotesToEvict, type CachedNoteEntry } from "@/lib/notes/offlineNotes";
 
@@ -191,6 +192,10 @@ export async function runIfNoteClosed<T>(uid: string, pageId: string, skipped: T
   const request = lockRequest();
   if (!request) return fn();
   return (await request(name, { mode: "exclusive", ifAvailable: true }, (lock) => (lock ? fn() : skipped))) as T;
+}
+
+export function isNoteOpenInTab(uid: string, pageId: string): boolean {
+  return openNotesInTab.has(openNoteName(uid, pageId));
 }
 
 /** SHA-256 of a note's JSON, used to recognise our own unconfirmed writes later. */
@@ -427,6 +432,32 @@ export async function clearDraft(uid: string, pageId: string): Promise<void> {
   return withDraftLock(uid, pageId, () => clearDraftUnlocked(uid, pageId));
 }
 
+export async function clearDraftByKey(uid: string, pageId: string, draftKey?: string): Promise<void> {
+  return withDraftLock(uid, pageId, () => clearDraftUnlocked(uid, pageId, draftKey));
+}
+
+/** Deletes all drafts (live and stashed) for a page, e.g. when permanently deleting the note. */
+export async function clearDraftsForPage(uid: string, pageId: string): Promise<void> {
+  return withDraftLock(uid, pageId, async () => {
+    const dbp = openDb();
+    if (!dbp) return;
+    const db = await dbp;
+    const records = await readDraftRecords(db);
+    const keys = records.filter((r) => r.uid === uid && r.pageId === pageId).map((r) => r.key);
+    if (keys.length > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(DRAFTS_STORE, "readwrite");
+        const store = tx.objectStore(DRAFTS_STORE);
+        for (const key of keys) store.delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    clearDraftUnsynced("note", pageId);
+    notifyDraftsChanged();
+  });
+}
+
 /** Deletes the live draft only if nothing was typed since it was read. */
 export async function clearDraftIfUnchanged(uid: string, pageId: string, savedAt: number): Promise<void> {
   return withDraftLock(uid, pageId, async () => {
@@ -457,9 +488,11 @@ export async function listDrafts(uid: string): Promise<ListedDraft[]> {
   if (!dbp) return [];
   try {
     const db = await dbp;
+    const records = await readDraftRecords(db);
+    const userRecords = records.filter((r) => r.uid === uid);
+    reconcileDraftUnsyncedIds("note", new Set(userRecords.map((r) => r.pageId)));
     const out: ListedDraft[] = [];
-    for (const record of await readDraftRecords(db)) {
-      if (record.uid !== uid) continue;
+    for (const record of userRecords) {
       try {
         out.push({
           ...(await readDraftRecord(uid, record)),
@@ -725,7 +758,9 @@ export async function countDrafts(uid: string): Promise<number> {
       request.onsuccess = () => resolve(request.result as DraftRecord[]);
       request.onerror = () => reject(request.error);
     });
-    return records.filter((r) => r.uid === uid).length;
+    const userRecords = records.filter((r) => r.uid === uid);
+    reconcileDraftUnsyncedIds("note", new Set(userRecords.map((r) => r.pageId)));
+    return userRecords.length;
   } catch {
     return 0;
   }

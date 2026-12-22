@@ -101,6 +101,38 @@ let cachedQueueCount = 0;
 let cachedFailedCount = 0;
 let cachedCountsSnapshot: { queued: number; failed: number } = { queued: 0, failed: 0 };
 let listenersAttached = false;
+let retryTimer: number | null = null;
+let lastFlushOptions: {
+  getToken: () => Promise<string | null>;
+  currentUid?: string;
+  fetchImpl?: typeof fetch;
+} | null = null;
+
+function clearScheduledRetry(): void {
+  if (retryTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
+
+function scheduleNextOutboxRetry(entries: OutboxEntry[]): void {
+  clearScheduledRetry();
+  if (typeof window === "undefined" || !lastFlushOptions || entries.length === 0) return;
+  const now = Date.now();
+  let earliest = Infinity;
+  for (const entry of entries) {
+    if (lastFlushOptions.currentUid && entry.uid !== lastFlushOptions.currentUid) continue;
+    if (entry.nextAttemptAt < earliest) earliest = entry.nextAttemptAt;
+  }
+  if (!Number.isFinite(earliest)) return;
+  const delayMs = Math.max(250, earliest - now);
+  const opts = lastFlushOptions;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    void flushOutbox(opts).catch(() => {});
+  }, delayMs);
+}
 
 function emit(): void {
   if (
@@ -342,6 +374,7 @@ export async function removeOutbox(id: string): Promise<void> {
 }
 
 export async function clearOutbox(): Promise<void> {
+  clearScheduledRetry();
   memoryQueue.clear();
   memoryFailed.clear();
   await idbClear(OUTBOX_QUEUE_STORE).catch(() => {});
@@ -350,6 +383,7 @@ export async function clearOutbox(): Promise<void> {
 }
 
 export async function deleteOutboxDb(): Promise<void> {
+  clearScheduledRetry();
   memoryQueue.clear();
   memoryFailed.clear();
   if (dbPromise) {
@@ -395,6 +429,11 @@ export async function flushOutbox(options: {
   force?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<{ sent: number; failed: number; remaining: number }> {
+  lastFlushOptions = {
+    getToken: options.getToken,
+    currentUid: options.currentUid,
+    fetchImpl: options.fetchImpl,
+  };
   if (flushPromise) return flushPromise;
 
   flushPromise = (async () => {
@@ -491,6 +530,7 @@ export async function flushOutbox(options: {
       cachedQueueCount = remainingList.length;
       cachedFailedCount = (await listFailed()).length;
       emit();
+      scheduleNextOutboxRetry(remainingList);
       return { sent, failed, remaining: remainingList.length };
     });
 
