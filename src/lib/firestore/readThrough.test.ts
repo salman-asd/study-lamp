@@ -142,6 +142,19 @@ describe("readThrough helper", () => {
     assert.deepEqual(result, { data: "cached-offline", fromCache: true });
   });
 
+  it("times out a hanging cache read instead of blocking forever", async () => {
+    await assert.rejects(
+      () =>
+        decideRead({
+          connectivity: "offline",
+          timeoutMs: 20,
+          readFromServer: async () => "server",
+          readFromCache: () => new Promise<string>(() => {}),
+        }),
+      /read-timeout/,
+    );
+  });
+
   it("never shows Offline copy badge when online", () => {
     assert.equal(shouldShowOfflineCopyBadge(true, "online"), false);
     assert.equal(shouldShowOfflineCopyBadge(false, "online"), false);

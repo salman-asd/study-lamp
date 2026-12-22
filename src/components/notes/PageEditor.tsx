@@ -887,7 +887,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="min-w-0 flex-1 overflow-auto print:overflow-visible"
+          className="min-w-0 flex-1 overflow-auto [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
         >
       {!reading && (
       <div className="note-column-header border-b border-border py-2 print:hidden">

@@ -280,6 +280,7 @@ function waitForOffline(): { promise: Promise<void>; cancel: () => void } {
 export async function awaitFirestoreWrite<T>(
   write: Promise<T>,
   failureMessage: string,
+  timeoutMs = WRITE_WAIT_MS,
 ): Promise<OfflineWriteResult<T>> {
   if (typeof window === "undefined") return { queued: false, value: await write };
 
@@ -307,7 +308,7 @@ export async function awaitFirestoreWrite<T>(
       write.then((value) => ({ kind: "completed" as const, value })),
       offline.promise.then(() => ({ kind: "offline" as const })),
       new Promise<{ kind: "timeout" }>((resolve) => {
-        timer = window.setTimeout(() => resolve({ kind: "timeout" }), WRITE_WAIT_MS);
+        timer = window.setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
       }),
     ]);
 

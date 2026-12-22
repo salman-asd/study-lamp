@@ -216,7 +216,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <button
                 type="button"
                 onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
-                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                className={cn(
+                  "cursor-pointer rounded p-2 transition-colors",
+                  view === "tree" ? "bg-primary/20 text-primary" : "hover:bg-secondary"
+                )}
                 aria-label="Open page list"
               >
                 <BookOpen className="h-4 w-4" />
@@ -226,7 +229,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <button
                 type="button"
                 onClick={() => { setSidebarCollapsed(false); setView("archive"); }}
-                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                className={cn(
+                  "cursor-pointer rounded p-2 transition-colors",
+                  view === "archive" ? "bg-primary/20 text-primary" : "hover:bg-secondary"
+                )}
                 aria-label="Open archive"
               >
                 <Archive className="h-4 w-4" />
@@ -236,7 +242,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <button
                 type="button"
                 onClick={() => { setSidebarCollapsed(false); setView("trash"); }}
-                className="cursor-pointer rounded p-2 hover:bg-secondary"
+                className={cn(
+                  "cursor-pointer rounded p-2 transition-colors",
+                  view === "trash" ? "bg-primary/20 text-primary" : "hover:bg-secondary"
+                )}
                 aria-label="Open trash"
               >
                 <Trash2 className="h-4 w-4" />
@@ -319,7 +328,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                       className={cn(
                         "flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
                         isActive
-                          ? "min-w-0 flex-1 bg-primary text-primary-foreground"
+                          ? "min-w-0 flex-1 bg-primary/20 text-primary"
                           : noTabActive
                             ? "min-w-0 flex-1 text-foreground/70 hover:bg-secondary hover:text-foreground"
                             : "shrink-0 text-foreground/70 hover:bg-secondary hover:text-foreground",

@@ -377,11 +377,11 @@ export async function deleteOutboxDb(): Promise<void> {
 export async function requestBackgroundSync(): Promise<void> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    const syncReg = reg as ServiceWorkerRegistration & {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const syncReg = reg as (ServiceWorkerRegistration & {
       sync?: { register: (tag: string) => Promise<void> };
-    };
-    if (syncReg.sync) {
+    }) | undefined;
+    if (syncReg?.sync) {
       await syncReg.sync.register("sl-outbox");
     }
   } catch {

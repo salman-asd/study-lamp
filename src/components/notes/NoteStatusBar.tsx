@@ -14,6 +14,7 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   conflict: "Changed elsewhere",
   error: "Couldn't save — will retry",
   "local-only": "Not saved to the cloud",
+  device: "Saved on this device, will sync",
 };
 
 /** Live word count for the page header. */

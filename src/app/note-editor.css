@@ -102,6 +102,53 @@
 .note-surface[data-note-width="wide"] .note-column,
 .note-surface[data-note-width="wide"] .note-column-header { max-width: 68rem; }
 
+/* The editing toolbar: always 100% opaque so scrolled note content never bleeds through,
+   with a smooth visual dock transition when stuck at the top of the scroll container. */
+.note-toolbar {
+  background-color: hsl(var(--note-bg, var(--card)));
+}
+@supports (container-type: scroll-state) {
+  .note-toolbar {
+    container-type: scroll-state;
+    container-name: note-toolbar;
+  }
+}
+.note-toolbar-surface {
+  background-color: hsl(var(--note-bg, var(--card)));
+  border-bottom: 1px solid hsl(var(--border));
+  box-shadow: 0 0 0 0 rgb(0 0 0 / 0);
+  transition:
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .note-toolbar-scroll {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .note-toolbar[data-stuck="true"] .note-toolbar-scroll {
+    transform: translateY(0.5px);
+  }
+  @container note-toolbar scroll-state(stuck: top) {
+    .note-toolbar-scroll {
+      transform: translateY(0.5px);
+    }
+  }
+}
+.note-toolbar[data-stuck="true"] .note-toolbar-surface {
+  box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.16), 0 1px 3px 0 rgb(0 0 0 / 0.06);
+}
+.dark .note-toolbar[data-stuck="true"] .note-toolbar-surface {
+  box-shadow: 0 8px 22px -6px rgb(0 0 0 / 0.52), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+}
+@container note-toolbar scroll-state(stuck: top) {
+  .note-toolbar-surface {
+    box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.16), 0 1px 3px 0 rgb(0 0 0 / 0.06);
+  }
+  .dark .note-toolbar-surface {
+    box-shadow: 0 8px 22px -6px rgb(0 0 0 / 0.52), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+  }
+}
+
 /* The editing toolbar: tools scroll sideways on narrow screens while the actions on the right
    (appearance, read, more) stay pinned. Soft edge fades show that there is more to scroll to. */
 .note-toolbar-scroll {
@@ -135,6 +182,28 @@
     min-width: 2.25rem;
     justify-content: center;
   }
+  .note-selection-toolbar button {
+    min-block-size: 2.25rem;
+    min-inline-size: 2.25rem;
+    justify-content: center;
+  }
+}
+
+/* Selection toolbar drag handle and safe-area docks (mobile & floating). */
+.note-selection-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.note-selection-drag-handle:active {
+  cursor: grabbing;
+}
+.note-selection-dock-bottom {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
+}
+.note-selection-dock-top {
+  padding-top: max(0.25rem, env(safe-area-inset-top, 0px));
 }
 
 /* ── Content typography ───────────────────────────────────────────────────── */

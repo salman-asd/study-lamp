@@ -1,0 +1,30 @@
+import { Skeleton } from "@/components/ui/skeleton";
+
+/** Placeholder title, toolbar and text lines shown while a note body decrypts. */
+export function EditorSkeleton() {
+  return (
+    <div
+      className="note-surface flex h-full min-w-0 flex-col"
+      role="status"
+      aria-label="Loading note"
+      aria-busy="true"
+    >
+      <div className="note-column-header w-full border-b border-border py-2">
+        <Skeleton className="mb-2 h-3 w-24" />
+        <Skeleton className="h-7 w-2/3" />
+      </div>
+      <div className="sticky top-0 flex gap-2 border-b border-border p-2">
+        <Skeleton className="h-8 w-8" />
+        <Skeleton className="h-8 w-8" />
+        <Skeleton className="h-8 w-8" />
+        <Skeleton className="h-8 w-20" />
+      </div>
+      <div className="note-column w-full space-y-4">
+        <Skeleton className="h-5 w-3/4" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-5/6" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+    </div>
+  );
+}

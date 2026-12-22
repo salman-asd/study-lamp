@@ -207,29 +207,38 @@ export async function runWipeSequence(
 }
 
 async function postSwClear(): Promise<void> {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const worker = reg.active;
-    if (!worker) return;
-    await new Promise<void>((resolve) => {
-      const ch = new MessageChannel();
-      const timer = window.setTimeout(resolve, 3_000);
-      ch.port1.onmessage = () => {
-        window.clearTimeout(timer);
-        resolve();
-      };
-      worker.postMessage({ type: "CLEAR" }, [ch.port2]);
-    });
-  } catch {
-    // Fallback: delete directly from Cache Storage if SW message fails.
-    if (typeof caches !== "undefined") {
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    try {
+      // Never await navigator.serviceWorker.ready here: when no service worker is
+      // registered (such as in next dev), .ready stays pending forever.
+      const reg = await navigator.serviceWorker.getRegistration();
+      const worker = reg?.active;
+      if (worker) {
+        await new Promise<void>((resolve) => {
+          const ch = new MessageChannel();
+          const timer = window.setTimeout(resolve, 3_000);
+          ch.port1.onmessage = () => {
+            window.clearTimeout(timer);
+            resolve();
+          };
+          worker.postMessage({ type: "CLEAR" }, [ch.port2]);
+        });
+        return;
+      }
+    } catch {
+      // Fall through to direct Cache Storage cleanup.
+    }
+  }
+  if (typeof caches !== "undefined") {
+    try {
       const keys = await caches.keys();
       await Promise.all(
         keys
           .filter((k) => k.startsWith("sl-") && (k.endsWith("-shell") || k.endsWith("-rsc") || k === "sl-img"))
           .map((k) => caches.delete(k)),
       );
+    } catch {
+      // Ignore Cache Storage errors.
     }
   }
 }

@@ -140,7 +140,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               data-tour="nav-settings"
               className={cn(
                 "flex h-10 w-full cursor-pointer items-center justify-center rounded-md transition-colors",
-                settingsActive ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+                settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
               )}
             >
               <Settings className="h-4 w-4" />
@@ -153,7 +153,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               onClick={() => setSettingsOpen((open) => !open)}
               className={cn(
                 "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
-                settingsActive ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+                settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
               )}
               aria-expanded={settingsOpen}
               aria-controls="settings-navigation"
@@ -274,7 +274,7 @@ function SidebarLink({
       className={cn(
         "flex items-center rounded-md text-sm font-medium transition-colors",
         rail ? "h-10 w-full justify-center" : "gap-2.5 px-2.5 py-2",
-        active ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+        active ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
       )}
     >
       <Icon className={cn("shrink-0", rail ? "h-[18px] w-[18px]" : "h-4 w-4")} />

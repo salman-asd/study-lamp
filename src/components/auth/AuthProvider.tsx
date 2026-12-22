@@ -30,7 +30,7 @@ import {
   isAdminFromProfile,
   readCachedUserProfile,
 } from "@/lib/offline/profileCache";
-import { readDoc } from "@/lib/firestore/readThrough";
+import { isNetworkOrUnavailableError, readDoc } from "@/lib/firestore/readThrough";
 import {
   collectPendingBreakdown,
   evaluateWipeGuard,
@@ -116,6 +116,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // login()/register()/resend briefly hold an unverified session. While one of those runs, the auth
   // listener must not sign the user out underneath it.
   const flowRef = React.useRef(0);
+  // Monotonic token to ignore stale async auth sync completions when auth state changes again.
+  const authRunRef = React.useRef(0);
   // Bumped when user.reload() changes emailVerified in place (the User object is mutated, not replaced).
   const [, setVerifiedTick] = React.useState(0);
   // Gated on the explicit "finished or skipped" flag, not on "has interests" —
@@ -137,7 +139,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (!isMounted) return;
+      const runId = ++authRunRef.current;
+      const isActiveRun = () => isMounted && authRunRef.current === runId;
+      if (!isActiveRun()) return;
 
       if (!fbUser) {
         setUser(null);
@@ -149,17 +153,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // O9: never keep a previous account's offline data if a different account signs in.
-      await wipeIfAccountChanged(fbUser.uid).catch(() => {});
+      await Promise.race([
+        wipeIfAccountChanged(fbUser.uid).catch(() => false),
+        new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 4_000)),
+      ]);
+      if (!isActiveRun()) return;
 
       try {
         const ref = doc(db, "users", fbUser.uid);
         const { data: snap, fromCache } = await readDoc(ref);
+        if (!isActiveRun()) return;
 
         // Email-verification gate: a NEW account (no profile yet) must confirm its email before it
         // counts as signed in. We don't create a profile, categories or any data for it, and we treat
         // it as signed out. Existing accounts with a profile are grandfathered (see emailVerification.ts).
         if (!fromCache && shouldBlockUnverified({ emailVerified: fbUser.emailVerified, hasProfile: !!snap?.exists() })) {
-          if (isMounted) { setUser(null); setProfile(null); setProfileFromCache(false); setLoading(false); }
+          if (isActiveRun()) { setUser(null); setProfile(null); setProfileFromCache(false); setLoading(false); }
           if (flowRef.current === 0) await fbSignOut(auth).catch(() => {});
           return;
         }
@@ -170,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!snap.exists()) {
           if (fromCache) {
             const cached = readCachedUserProfile(fbUser.uid);
-            if (cached && isMounted) {
+            if (cached && isActiveRun()) {
               setProfile({
                 uid: cached.uid,
                 email: fbUser.email || "",
@@ -185,7 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setProfileFromCache(true);
               return;
             }
-            if (isMounted) {
+            if (isActiveRun()) {
               setProfile(null);
               setProfileFromCache(false);
               setProfileError("offline-no-profile");
@@ -207,10 +216,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
 
           await setDoc(ref, newProfile);
+          if (!isActiveRun()) return;
           void ensureUserHasDefaultCategories(fbUser.uid).catch(() => {});
           const fullProfile: UserProfile = { uid: fbUser.uid, ...newProfile };
           cacheUserProfile(fullProfile);
-          if (isMounted) {
+          if (isActiveRun()) {
             setProfile(fullProfile);
             setProfileFromCache(false);
           }
@@ -225,7 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!fromCache) {
             cacheUserProfile(nextProfile);
           }
-          if (isMounted) {
+          if (isActiveRun()) {
             setProfile(nextProfile);
             setProfileFromCache(fromCache);
           }
@@ -241,9 +251,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const cached = readCachedUserProfile(fbUser.uid);
         const isOfflineError =
           (typeof navigator !== "undefined" && !navigator.onLine) ||
-          (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "unavailable");
+          isNetworkOrUnavailableError(error);
 
-        if (isMounted) {
+        if (isActiveRun()) {
           setUser(fbUser);
           if (cached && isOfflineError) {
             setProfile({
@@ -270,7 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } finally {
-        if (isMounted) setLoading(false);
+        if (isActiveRun()) setLoading(false);
       }
     });
 
@@ -367,6 +377,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearFirestore: !keepOffline,
       reloadAfter: false,
     }).catch(() => {});
+    // terminate(db) in wipeDeviceData permanently closes the singleton Firestore client
+    // for this JS context, so a full navigation to /login ensures a fresh db if the user signs back in.
+    if (!keepOffline && typeof window !== "undefined") {
+      window.location.assign("/login");
+    }
     return true;
   }, [confirm]);
 

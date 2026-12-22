@@ -309,8 +309,8 @@ export async function runWarmUp(options?: { force?: boolean }): Promise<WarmChec
 
   if ("serviceWorker" in navigator) {
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const target = reg.active;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const target = reg?.active;
       if (target) {
         const swResults = await new Promise<
           Array<{ url: string; ok: boolean; html?: boolean; chunks?: { found: number; cached: number } }>

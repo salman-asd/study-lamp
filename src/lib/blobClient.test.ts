@@ -31,6 +31,15 @@ describe("blob client", () => {
     assert.equal(calls.length, 2);
   });
 
+  it("readRemote bypasses the local copy without replacing it", async () => {
+    const { client, local, calls } = setup(() => ({ status: 200, body: { json: { v: 2 } } }));
+    await client.seedLocal("page", "p1", { v: 1 });
+    const result = await client.readRemote("page", "p1");
+    assert.deepEqual(result, { source: "remote", json: { v: 2 } });
+    assert.deepEqual((await local.get(client.idOf("page", "p1")))?.json, { v: 1 });
+    assert.equal(calls.length, 1);
+  });
+
   it("404 reads as none; other failures read as error with a code", async () => {
     assert.equal((await setup(() => ({ status: 404, body: {} })).client.readThrough("annotations", "d")).source, "none");
     const err = await setup(() => ({ status: 409, body: { code: "reconnect" } })).client.readThrough("annotations", "d");

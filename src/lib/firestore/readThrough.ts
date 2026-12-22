@@ -65,14 +65,15 @@ export async function decideRead<T>(params: {
   timeoutMs?: number;
   onNetworkError?: () => void;
 }): Promise<ReadResult<T>> {
+  const timeoutMs = params.timeoutMs ?? READ_TIMEOUT_MS;
   const strategy = chooseReadStrategy(params.connectivity);
   if (strategy === "cache-only") {
-    const data = await params.readFromCache();
+    const data = await withTimeout(params.readFromCache(), timeoutMs);
     return { data, fromCache: true };
   }
 
   try {
-    const data = await withTimeout(params.readFromServer(), params.timeoutMs ?? READ_TIMEOUT_MS);
+    const data = await withTimeout(params.readFromServer(), timeoutMs);
     return { data, fromCache: false };
   } catch (error: unknown) {
     if (isPermissionDeniedError(error)) {
@@ -80,12 +81,12 @@ export async function decideRead<T>(params: {
     }
     if (isNetworkOrUnavailableError(error)) {
       params.onNetworkError?.();
-      const cached = await params.readFromCache();
+      const cached = await withTimeout(params.readFromCache(), timeoutMs);
       return { data: cached, fromCache: true };
     }
     // For unexpected errors, still try cache unless permission-denied.
     try {
-      const cached = await params.readFromCache();
+      const cached = await withTimeout(params.readFromCache(), timeoutMs);
       return { data: cached, fromCache: true };
     } catch {
       throw error;
@@ -104,14 +105,14 @@ export async function decideLocalFirst<T>(params: {
 }): Promise<ReadResult<T>> {
   const timeoutMs = params.timeoutMs ?? READ_TIMEOUT_MS;
   if (chooseReadStrategy(params.connectivity) === "cache-only") {
-    const data = await params.readFromCache();
+    const data = await withTimeout(params.readFromCache(), timeoutMs);
     return { data, fromCache: true };
   }
 
   let cached: T | undefined;
   let cacheHasHit = false;
   try {
-    cached = await params.readFromCache();
+    cached = await withTimeout(params.readFromCache(), timeoutMs);
     cacheHasHit = params.hasCachedData(cached);
   } catch {
     cacheHasHit = false;

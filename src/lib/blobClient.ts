@@ -133,6 +133,21 @@ export function createBlobClient(deps: BlobClientDeps) {
       }
     },
 
+    /** Reads the server copy, bypassing the local IndexedDB cache (used by background draft sync). */
+    async readRemote(kind: BlobKind, key: string): Promise<ReadResult> {
+      try {
+        const response = await deps.request("GET", kind, key);
+        if (response.status === 200) {
+          const body = (response.body as { json?: unknown; version?: unknown } | null) ?? {};
+          return { source: "remote", json: body.json ?? null };
+        }
+        if (response.status === 404) return { source: "none", json: null };
+        return { source: "error", json: null, code: codeOf(response) };
+      } catch {
+        return { source: "error", json: null, code: "network" };
+      }
+    },
+
     /** Stores a value obtained elsewhere (for example the legacy Firestore copy) as a clean local copy. */
     seedLocal: (kind: BlobKind, key: string, json: unknown) => saveLocal(kind, key, json, null, false),
 

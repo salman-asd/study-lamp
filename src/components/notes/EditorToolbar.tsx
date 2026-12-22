@@ -101,6 +101,42 @@ function useToolbarScroll(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref]);
 }
 
+/**
+ * Tracks when the sticky toolbar is docked at the top of its scroll container so
+ * browsers without CSS scroll-state container queries still get the stuck style.
+ */
+function useToolbarStuck(ref: React.RefObject<HTMLDivElement | null>) {
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (typeof CSS !== "undefined" && CSS.supports?.("container-type", "scroll-state")) {
+      return;
+    }
+
+    let root: HTMLElement | null = el.parentElement;
+    while (root && root !== document.body && root !== document.documentElement) {
+      const style = getComputedStyle(root);
+      if (/(auto|scroll)/.test(style.overflowY)) break;
+      root = root.parentElement;
+    }
+    const observerRoot = root && root !== document.body && root !== document.documentElement ? root : null;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        el.dataset.stuck = String(entry.intersectionRatio < 1);
+      },
+      {
+        root: observerRoot,
+        threshold: [1],
+        rootMargin: "-1px 0px 0px 0px",
+      },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+}
+
 const ALIGN_ICONS = {
   left: AlignLeft,
   center: AlignCenter,
@@ -118,14 +154,18 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
   const blockLabel = activeBlockLabel(editor);
   const alignment = activeAlignment(editor);
   const AlignIcon = ALIGN_ICONS[alignment];
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   useToolbarScroll(scrollRef);
+  useToolbarStuck(toolbarRef);
 
   return (
     <div
-      className="note-toolbar sticky top-0 z-20 flex w-full items-center border-b border-border bg-muted/30 print:hidden"
+      ref={toolbarRef}
+      className="note-toolbar sticky top-0 z-20 w-full print:hidden"
       data-note-toolbar
     >
+      <div className="note-toolbar-surface flex w-full items-center">
       {/* Tools: one line that scrolls sideways when the screen is narrow. */}
       <div
         ref={scrollRef}
@@ -325,7 +365,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
         <ClearFormattingControl editor={editor} />
         <FormatPainterControl editor={editor} disabled={!editor.isEditable} />
       </div>
-
+      </div>
     </div>
   );
 }
