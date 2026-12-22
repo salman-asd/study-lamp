@@ -33,6 +33,22 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-maskable-512.v2.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
       { src: "/icons/icon-monochrome-512.v2.png", sizes: "512x512", type: "image/png", purpose: "monochrome" },
     ],
+    screenshots: [
+      {
+        src: "/screenshots/notes-narrow.png",
+        sizes: "1080x1920",
+        type: "image/png",
+        form_factor: "narrow",
+        label: "Notes on a phone",
+      },
+      {
+        src: "/screenshots/notes-wide.png",
+        sizes: "1920x1080",
+        type: "image/png",
+        form_factor: "wide",
+        label: "Notes on desktop",
+      },
+    ],
     shortcuts: [
       {
         name: "New Note",

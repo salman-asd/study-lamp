@@ -19,7 +19,7 @@ import { listFailed, removeFailed, retryFailed, type FailedEntry } from "@/lib/o
 
 export function SyncStatusChip() {
   const { state, isOffline, probe } = useConnectivity();
-  const { firestorePending, firestoreBooleanPending, outboxPending, failedCount } = usePendingWrites();
+  const { firestorePending, firestoreBooleanPending, outboxPending, draftPending, failedCount } = usePendingWrites();
   const { user } = useAuth();
   const confirm = useConfirm();
   const [open, setOpen] = React.useState(false);
@@ -46,6 +46,7 @@ export function SyncStatusChip() {
       firestoreCount: firestorePending,
       firestoreBooleanPending,
       outboxCount: outboxPending,
+      draftCount: draftPending,
       failedCount,
     },
     state,

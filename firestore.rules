@@ -846,24 +846,58 @@ service cloud.firestore {
     // v16 N7: read-only encrypted snapshots of one note. Each share has its own key.
     match /noteShares/{shareId} {
       function noteShareActive(data) {
-        return data.revokedAt == null && (data.expiresAt == null || data.expiresAt > request.time);
+        return (!('revokedAt' in data) || data.revokedAt == null) &&
+          (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt > request.time);
       }
       function noteShareRecipient(data) {
         return isSignedIn() &&
           request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          ('recipientEmails' in data) &&
           request.auth.token.email.lower() in data.recipientEmails;
+      }
+      function noteShareEmailOk(data, i) {
+        return data.recipientEmails[i] is string &&
+          data.recipientEmails[i].size() > 0 &&
+          data.recipientEmails[i].size() <= 320;
+      }
+      function validNoteShareEmails(data) {
+        return data.recipientEmails is list &&
+          data.recipientEmails.size() <= 20 &&
+          (data.recipientEmails.size() < 1 || noteShareEmailOk(data, 0)) &&
+          (data.recipientEmails.size() < 2 || noteShareEmailOk(data, 1)) &&
+          (data.recipientEmails.size() < 3 || noteShareEmailOk(data, 2)) &&
+          (data.recipientEmails.size() < 4 || noteShareEmailOk(data, 3)) &&
+          (data.recipientEmails.size() < 5 || noteShareEmailOk(data, 4)) &&
+          (data.recipientEmails.size() < 6 || noteShareEmailOk(data, 5)) &&
+          (data.recipientEmails.size() < 7 || noteShareEmailOk(data, 6)) &&
+          (data.recipientEmails.size() < 8 || noteShareEmailOk(data, 7)) &&
+          (data.recipientEmails.size() < 9 || noteShareEmailOk(data, 8)) &&
+          (data.recipientEmails.size() < 10 || noteShareEmailOk(data, 9)) &&
+          (data.recipientEmails.size() < 11 || noteShareEmailOk(data, 10)) &&
+          (data.recipientEmails.size() < 12 || noteShareEmailOk(data, 11)) &&
+          (data.recipientEmails.size() < 13 || noteShareEmailOk(data, 12)) &&
+          (data.recipientEmails.size() < 14 || noteShareEmailOk(data, 13)) &&
+          (data.recipientEmails.size() < 15 || noteShareEmailOk(data, 14)) &&
+          (data.recipientEmails.size() < 16 || noteShareEmailOk(data, 15)) &&
+          (data.recipientEmails.size() < 17 || noteShareEmailOk(data, 16)) &&
+          (data.recipientEmails.size() < 18 || noteShareEmailOk(data, 17)) &&
+          (data.recipientEmails.size() < 19 || noteShareEmailOk(data, 18)) &&
+          (data.recipientEmails.size() < 20 || noteShareEmailOk(data, 19));
       }
       function validNoteShare(data) {
         return data.keys().hasOnly(['ownerUid', 'titleCipher', 'bodyCipher', 'comp', 'bytes', 'linkEnabled',
             'recipientEmails', 'createdAt', 'updatedAt', 'expiresAt', 'revokedAt']) &&
           data.keys().hasAll(['ownerUid', 'titleCipher', 'bodyCipher', 'comp', 'bytes', 'linkEnabled',
             'recipientEmails', 'createdAt', 'updatedAt', 'expiresAt', 'revokedAt']) &&
+          data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
           data.titleCipher is string && data.titleCipher.size() <= 8000 &&
           data.bodyCipher is string && data.bodyCipher.size() <= 716800 &&
           data.comp in ['gz', 'none'] &&
-          data.bytes is int &&
+          data.bytes is int && data.bytes >= 0 && data.bytes <= 716800 &&
           data.linkEnabled is bool &&
-          data.recipientEmails is list && data.recipientEmails.size() <= 20 &&
+          validNoteShareEmails(data) &&
           data.createdAt is timestamp &&
           data.updatedAt is timestamp &&
           (data.expiresAt == null || data.expiresAt is timestamp) &&
@@ -880,6 +914,7 @@ service cloud.firestore {
         (isSelf(resource.data.ownerUid) || noteShareRecipient(resource.data));
       allow create: if isActive() &&
         request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.revokedAt == null &&
         validNoteShare(request.resource.data);
       allow update: if isSelf(resource.data.ownerUid) &&
         request.resource.data.ownerUid == resource.data.ownerUid &&
@@ -889,27 +924,45 @@ service cloud.firestore {
 
       // getAfter: the parent may be created in the same batch as these documents.
       match /private/key {
+        function shareExists() {
+          return exists(/databases/$(database)/documents/noteShares/$(shareId));
+        }
         function share() {
           return get(/databases/$(database)/documents/noteShares/$(shareId)).data;
         }
-        allow get: if isSignedIn() &&
+        allow get: if isSignedIn() && shareExists() &&
           (isSelf(share().ownerUid) || (noteShareActive(share()) && noteShareRecipient(share())));
         allow create, update: if isSignedIn() &&
           isSelf(getAfter(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid) &&
           request.resource.data.keys().hasOnly(['key']) &&
-          request.resource.data.key is string && request.resource.data.key.size() <= 64;
-        allow delete: if isSignedIn() && isSelf(share().ownerUid);
+          request.resource.data.keys().hasAll(['key']) &&
+          request.resource.data.key is string &&
+          request.resource.data.key.size() > 0 &&
+          request.resource.data.key.size() <= 64;
+        allow delete: if isSignedIn() && shareExists() && isSelf(share().ownerUid);
       }
 
       match /private/owner {
-        allow get: if isSignedIn() &&
-          isSelf(get(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid);
+        function shareExists() {
+          return exists(/databases/$(database)/documents/noteShares/$(shareId));
+        }
+        function shareOwnerUid() {
+          return get(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid;
+        }
+        allow get: if isSignedIn() && shareExists() && isSelf(shareOwnerUid());
         allow create, update: if isSignedIn() &&
           isSelf(getAfter(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid) &&
           request.resource.data.keys().hasOnly(['key', 'sourcePageId', 'digest']) &&
-          request.resource.data.key is string && request.resource.data.key.size() <= 64;
-        allow delete: if isSignedIn() &&
-          isSelf(get(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid);
+          request.resource.data.keys().hasAll(['key', 'sourcePageId', 'digest']) &&
+          request.resource.data.key is string &&
+          request.resource.data.key.size() > 0 &&
+          request.resource.data.key.size() <= 64 &&
+          request.resource.data.sourcePageId is string &&
+          request.resource.data.sourcePageId.size() > 0 &&
+          request.resource.data.sourcePageId.size() <= 128 &&
+          request.resource.data.digest is string &&
+          request.resource.data.digest.size() <= 128;
+        allow delete: if isSignedIn() && shareExists() && isSelf(shareOwnerUid());
       }
     }
 

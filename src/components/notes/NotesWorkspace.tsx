@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { PageTree } from "./PageTree";
-import { PageEditor } from "./PageEditor";
+import { EditorSkeleton } from "./NoteSkeletons";
 import { TrashView } from "./TrashView";
 import { SearchResults } from "./SearchResults";
 import { TemplatesDialog } from "./TemplatesDialog";
@@ -41,6 +42,12 @@ import type { NotePageMeta } from "@/types";
 
 const SIDEBAR_WIDTH_KEY = "sl:notes-sidebar-width";
 const SIDEBAR_WIDTH_EVENT = "sl:notes-sidebar-width-change";
+
+// The editor (Tiptap and its extensions) is loaded only when a note is opened.
+const PageEditor = dynamic(() => import("./PageEditor").then((mod) => mod.PageEditor), {
+  ssr: false,
+  loading: () => <EditorSkeleton />,
+});
 
 function readStoredSidebarWidth(): number {
   try {
@@ -188,7 +195,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const tags = [...new Set(activePages.flatMap((page) => meta.get(page.id)?.tags ?? []))].sort();
 
   return (
-    <div className={cn("flex h-full bg-background print:block print:h-auto print:bg-white", focusMode && "bg-transparent")}>
+    <div
+      className={cn("flex h-full bg-background print:block print:h-auto print:bg-white", focusMode && "bg-transparent")}
+      data-note-bg={prefs.noteBg}
+    >
       {!focusMode && (
       <aside
         style={{ "--notes-sidebar-width": `${effectiveSidebarWidth}px` } as React.CSSProperties}
@@ -527,9 +537,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         )}
 
         {loading && pages.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          </div>
+          <EditorSkeleton />
         ) : selectedPageId && !selectedExists ? (
           <div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground">
             <div>

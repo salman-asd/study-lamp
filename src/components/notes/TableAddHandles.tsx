@@ -67,7 +67,21 @@ export function TableAddHandles({ editor }: { editor: Editor }) {
 
     const onMouseMove = (event: MouseEvent) => {
       if (hoveringHandleRef.current) return;
-      setHandle(computeHandle(event));
+      const next = computeHandle(event);
+      if (!next) {
+        setHandle(null);
+        return;
+      }
+      // Keep the edge handle above the docked selection toolbar.
+      const dock = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--note-dock-height"),
+      );
+      const clearance = Number.isFinite(dock) && dock > 0 ? dock : 0;
+      if (next.top + 24 > window.innerHeight - clearance) {
+        setHandle(null);
+        return;
+      }
+      setHandle(next);
     };
 
     const onClear = () => {

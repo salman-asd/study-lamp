@@ -14,6 +14,8 @@ import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { Toaster } from "sonner";
 import { ScrollbarHover } from "@/components/layout/ScrollbarHover";
 import { PwaManager } from "@/components/pwa/PwaManager";
+import { DraftSyncManager } from "@/components/notes/DraftSyncManager";
+import { OfflineNotesManager } from "@/components/notes/OfflineNotesManager";
 
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-study-display", display: "swap" });
 const inter = Inter({ subsets: ["latin"], variable: "--font-study-sans", display: "swap" });
@@ -59,6 +61,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <TooltipProvider delayDuration={250} skipDelayDuration={120}>
             <ConfirmProvider>
               <AuthProvider>
+                <DraftSyncManager />
+                <OfflineNotesManager />
                 <AiLanguageProvider>
                   <GeneralPrefsProvider>
                     <PlanProvider>

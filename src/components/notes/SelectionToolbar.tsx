@@ -62,7 +62,7 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   const [visible, setVisible] = React.useState(false);
   const [anchor, setAnchor] = React.useState<Point>({ x: 0, y: 0 });
   const [dragPos, setDragPos] = React.useState<Point | null>(null);
-  const [pinnedPos, setPinnedPos] = React.useState<Point | null>(null);
+  const [pinnedPos, setPinnedPos] = React.useState<Point | null>(() => getPinnedToolbarPosition());
   const [viewport, setViewport] = React.useState<ViewportBox>({ left: 0, top: 0, width: 0, height: 0 });
   const [barSize, setBarSize] = React.useState({ width: 0, height: 0 });
   const [announcement, setAnnouncement] = React.useState("");
@@ -75,10 +75,6 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     offsetX: number;
     offsetY: number;
   } | null>(null);
-
-  React.useEffect(() => {
-    setPinnedPos(getPinnedToolbarPosition());
-  }, []);
 
   const announce = React.useCallback((message: string) => {
     setAnnouncement(message);

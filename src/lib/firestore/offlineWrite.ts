@@ -18,6 +18,8 @@ export interface PendingSyncSnapshot {
   firestoreBooleanPending: boolean;
   outboxCount: number;
   failedCount: number;
+  /** Unsent encrypted note drafts (not Firestore writes, but still awaiting sync). */
+  draftCount?: number;
 }
 
 export type SyncChipDisplay =
@@ -34,7 +36,10 @@ export function derivePendingState(
   snapshot: PendingSyncSnapshot,
   connectivity: ConnectivityState,
 ): SyncChipDisplay {
-  const knownCount = Math.max(0, snapshot.firestoreCount) + Math.max(0, snapshot.outboxCount);
+  const knownCount =
+    Math.max(0, snapshot.firestoreCount) +
+    Math.max(0, snapshot.outboxCount) +
+    Math.max(0, snapshot.draftCount ?? 0);
   const hasBoolean = Boolean(snapshot.firestoreBooleanPending);
 
   if (snapshot.failedCount > 0) {
@@ -98,6 +103,16 @@ function setBooleanPending(next: boolean, broadcast = true): void {
   emitPending(broadcast);
 }
 
+export const FIRESTORE_SETTLED_EVENT = "study-lamp:firestore-settled";
+
+function notifyQueuesSettled(): void {
+  if (typeof window === "undefined") return;
+  if (pendingCount === 0) {
+    clearAllUnsyncedIds();
+  }
+  window.dispatchEvent(new Event(FIRESTORE_SETTLED_EVENT));
+}
+
 export function watchFirestorePendingWrites(immediateBoolean = false): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   if (immediateBoolean) {
@@ -119,9 +134,7 @@ export function watchFirestorePendingWrites(immediateBoolean = false): Promise<v
       if (probeTimer !== undefined) window.clearTimeout(probeTimer);
       pendingWaitPromise = null;
       setBooleanPending(false);
-      if (pendingCount === 0) {
-        clearAllUnsyncedIds();
-      }
+      notifyQueuesSettled();
     })
     .catch(() => {
       settled = true;
@@ -197,7 +210,7 @@ export async function waitForFirestorePendingWrites(maxWaitMs = 10_000): Promise
     return await Promise.race([
       waitForPendingWrites(db).then(() => {
         setBooleanPending(false);
-        if (pendingCount === 0) clearAllUnsyncedIds();
+        notifyQueuesSettled();
         return true;
       }),
       new Promise<boolean>((resolve) => {

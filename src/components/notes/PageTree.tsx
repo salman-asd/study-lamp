@@ -18,6 +18,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { useNotesStore } from "./notesStore";
+import { PageListSkeleton } from "./NoteSkeletons";
 import { SyncDot } from "@/components/pwa/SyncDot";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import {
@@ -33,6 +34,7 @@ import {
 import { computeDropMove, dropFailureMessage, dropPositionFor, resolveTreeRowDropPosition, type DropPosition } from "@/lib/notes/treeDrop";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/ui/tooltip";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -45,6 +47,8 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  CloudOff,
+  Download,
   FileText,
   FolderOpen,
   GripVertical,
@@ -54,7 +58,6 @@ import {
   Plus,
   Search,
   Star,
-  WifiOff,
 } from "lucide-react";
 import type { NotePageMeta } from "@/types";
 
@@ -95,13 +98,30 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
     cachedNoteIds,
     pinnedNoteIds,
     togglePinOffline,
+    loading,
+    loadPageBody,
   } = useNotesStore();
   const { isOffline } = useConnectivity();
+  const confirm = useConfirm();
 
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
   const [renameValue, setRenameValue] = React.useState("");
   const [movingId, setMovingId] = React.useState<string | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const prefetchedRef = React.useRef<Map<string, number>>(new Map());
+  const prefetchBody = React.useCallback(
+    (pageId: string) => {
+      if (isOffline) return;
+      const now = Date.now();
+      const last = prefetchedRef.current.get(pageId) ?? 0;
+      if (now - last < 120_000) return;
+      prefetchedRef.current.set(pageId, now);
+      void loadPageBody(uid, pageId).catch(() => {
+        prefetchedRef.current.delete(pageId);
+      });
+    },
+    [isOffline, loadPageBody, uid],
+  );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
@@ -314,6 +334,25 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
     }
   };
 
+  const togglePin = async (page: NotePageMeta) => {
+    const subtree = getSubtreeIds(pages, page.id);
+    const currentlyPinned = pinnedNoteIds.has(page.id);
+    let pageIds = [page.id];
+    if (subtree.length > 1) {
+      const count = subtree.length - 1;
+      const include = await confirm({
+        title: currentlyPinned ? "Remove offline pin" : "Keep on this device",
+        description: currentlyPinned
+          ? `This note has ${count} subpage${count === 1 ? "" : "s"}. Remove the offline pin from them too?`
+          : `This note has ${count} subpage${count === 1 ? "" : "s"}. Keep subpages on this device too?`,
+        confirmLabel: "Include subpages",
+        cancelLabel: "This note only",
+      });
+      if (include) pageIds = subtree;
+    }
+    await togglePinOffline(uid, page.id, { pageIds, pinned: !currentlyPinned });
+  };
+
   const renderRow = (page: NotePageMeta, depth: number): React.ReactNode => {
     const rowChildren = children.get(page.id) ?? [];
     const hasChildren = rowChildren.length > 0;
@@ -352,6 +391,8 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
             aria-expanded={hasChildren ? expanded : undefined}
             tabIndex={selected ? 0 : -1}
             onClick={() => setSelectedPageId(page.id)}
+            onMouseEnter={() => prefetchBody(page.id)}
+            onPointerDown={() => prefetchBody(page.id)}
             onKeyDown={(event) => handleKeyDown(event, row)}
             className={cn(
               "flex cursor-pointer items-center gap-1 rounded-md py-1.5 pr-9 text-sm transition-colors",
@@ -420,21 +461,18 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
                 </span>
               </AppTooltip>
             )}
-            {isOffline && (
-              cachedNoteIds.has(page.id) ? (
-                <AppTooltip label="On this device" side="top" disabled={dragging}>
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
-                    aria-label="On this device"
-                  />
-                </AppTooltip>
-              ) : (
-                <AppTooltip label="Needs a connection" side="top" disabled={dragging}>
-                  <span aria-label="Needs a connection">
-                    <WifiOff className="h-3 w-3 shrink-0 text-muted-foreground/60" aria-hidden />
-                  </span>
-                </AppTooltip>
-              )
+            {cachedNoteIds.has(page.id) ? (
+              <AppTooltip label="On this device" side="top" disabled={dragging}>
+                <span aria-label="On this device">
+                  <Download className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden />
+                </span>
+              </AppTooltip>
+            ) : (
+              <AppTooltip label={isOffline ? "Needs a connection" : "Not on this device yet"} side="top" disabled={dragging}>
+                <span aria-label={isOffline ? "Needs a connection" : "Not on this device yet"}>
+                  <CloudOff className="h-3 w-3 shrink-0 text-muted-foreground/50" aria-hidden />
+                </span>
+              </AppTooltip>
             )}
           </div>
 
@@ -459,7 +497,7 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
                   <DropdownMenuItem onSelect={() => void toggleFavorite(uid, page.id)}>
                     <Star className="mr-2 h-4 w-4" /> {page.isFavorite ? "Remove from favorites" : "Favorite"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void togglePinOffline(uid, page.id)}>
+                  <DropdownMenuItem onSelect={() => void togglePin(page)}>
                     {pinnedNoteIds.has(page.id) ? (
                       <><PinOff className="mr-2 h-4 w-4" /> Remove offline pin</>
                     ) : (
@@ -518,7 +556,9 @@ export function PageTree({ uid, mode = "active" }: { uid: string; mode?: "active
       }}
     >
     <div ref={containerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 py-2" role="tree" aria-label={mode === "archive" ? "Archived pages" : "Note pages"}>
-      {roots.length === 0 ? (
+      {loading && pages.length === 0 ? (
+        <PageListSkeleton rows={7} />
+      ) : roots.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground/50">
           <FolderOpen className="mb-2 h-12 w-12 opacity-30" />
           <p className="text-sm">{mode === "archive" ? "No archived pages" : "No pages yet"}</p>
