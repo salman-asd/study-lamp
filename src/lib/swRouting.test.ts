@@ -85,6 +85,13 @@ describe("service worker routing (public/sw-routing.js)", () => {
     assert.equal(routing.classifyRequest("not a url", "GET", "navigate"), null);
   });
 
+  it("never caches shared note pages", () => {
+    const origin = "https://app.example";
+    const url = "https://app.example/share/note/abc";
+    assert.equal(routing.classifyRequest(url, "GET", "navigate", undefined, origin), null);
+    assert.equal(routing.classifyRequest(url, "GET", "cors", { RSC: "1" }, origin), null);
+  });
+
   it("parses cache names and preserves current, image, and pinned caches on activate", () => {
     const current = routing.cacheNamesForVersion("abc123");
     assert.deepEqual(routing.parseCacheVersion("sl-abc123-static"), { kind: "static", version: "abc123" });

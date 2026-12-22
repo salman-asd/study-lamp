@@ -813,9 +813,13 @@ service cloud.firestore {
       // Owners need to read their own inactive records so the share dialog
       // can find and update an existing share after it was revoked/expired.
       // Inactive records remain hidden from everyone else.
-      allow read: if isSelf(resource.data.ownerUid) || isAdmin() ||
+      allow get: if isSelf(resource.data.ownerUid) || isAdmin() ||
         (isShareActive(resource.data) &&
           (resource.data.visibility != 'private' || (('recipientUid' in resource.data) && isSelf(resource.data.recipientUid))));
+      // Never let a public/recipient list query enumerate another owner's unlisted shares.
+      allow list: if isSelf(resource.data.ownerUid) || isAdmin() ||
+        (isShareActive(resource.data) &&
+          ('recipientUid' in resource.data) && isSelf(resource.data.recipientUid));
       allow create: if isSignedIn() &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.shareToken == shareToken &&
@@ -837,6 +841,76 @@ service cloud.firestore {
           request.resource.data.shareToken == shareToken &&
           request.resource.data.approvalStatus in ['accepted', 'rejected']);
       allow delete: if isSelf(resource.data.ownerUid) || isAdmin();
+    }
+
+    // v16 N7: read-only encrypted snapshots of one note. Each share has its own key.
+    match /noteShares/{shareId} {
+      function noteShareActive(data) {
+        return data.revokedAt == null && (data.expiresAt == null || data.expiresAt > request.time);
+      }
+      function noteShareRecipient(data) {
+        return isSignedIn() &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email.lower() in data.recipientEmails;
+      }
+      function validNoteShare(data) {
+        return data.keys().hasOnly(['ownerUid', 'titleCipher', 'bodyCipher', 'comp', 'bytes', 'linkEnabled',
+            'recipientEmails', 'createdAt', 'updatedAt', 'expiresAt', 'revokedAt']) &&
+          data.keys().hasAll(['ownerUid', 'titleCipher', 'bodyCipher', 'comp', 'bytes', 'linkEnabled',
+            'recipientEmails', 'createdAt', 'updatedAt', 'expiresAt', 'revokedAt']) &&
+          data.titleCipher is string && data.titleCipher.size() <= 8000 &&
+          data.bodyCipher is string && data.bodyCipher.size() <= 716800 &&
+          data.comp in ['gz', 'none'] &&
+          data.bytes is int &&
+          data.linkEnabled is bool &&
+          data.recipientEmails is list && data.recipientEmails.size() <= 20 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp &&
+          (data.expiresAt == null || data.expiresAt is timestamp) &&
+          (data.revokedAt == null || data.revokedAt is timestamp);
+      }
+
+      allow get: if isAdmin() ||
+        (resource != null && (isSelf(resource.data.ownerUid) ||
+          (noteShareActive(resource.data) &&
+            (resource.data.linkEnabled == true || noteShareRecipient(resource.data)))));
+      // Only your own shares, or shares that list your verified email. Never a public list.
+      // (Expired or stopped shares can be listed by a recipient, but their key is not readable.)
+      allow list: if isSignedIn() &&
+        (isSelf(resource.data.ownerUid) || noteShareRecipient(resource.data));
+      allow create: if isActive() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        validNoteShare(request.resource.data);
+      allow update: if isSelf(resource.data.ownerUid) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        validNoteShare(request.resource.data);
+      allow delete: if isSelf(resource.data.ownerUid) || isAdmin();
+
+      // getAfter: the parent may be created in the same batch as these documents.
+      match /private/key {
+        function share() {
+          return get(/databases/$(database)/documents/noteShares/$(shareId)).data;
+        }
+        allow get: if isSignedIn() &&
+          (isSelf(share().ownerUid) || (noteShareActive(share()) && noteShareRecipient(share())));
+        allow create, update: if isSignedIn() &&
+          isSelf(getAfter(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid) &&
+          request.resource.data.keys().hasOnly(['key']) &&
+          request.resource.data.key is string && request.resource.data.key.size() <= 64;
+        allow delete: if isSignedIn() && isSelf(share().ownerUid);
+      }
+
+      match /private/owner {
+        allow get: if isSignedIn() &&
+          isSelf(get(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid);
+        allow create, update: if isSignedIn() &&
+          isSelf(getAfter(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid) &&
+          request.resource.data.keys().hasOnly(['key', 'sourcePageId', 'digest']) &&
+          request.resource.data.key is string && request.resource.data.key.size() <= 64;
+        allow delete: if isSignedIn() &&
+          isSelf(get(/databases/$(database)/documents/noteShares/$(shareId)).data.ownerUid);
+      }
     }
 
     match /tags/{tagId} {

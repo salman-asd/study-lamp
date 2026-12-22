@@ -21,6 +21,7 @@ import {
   PinOff,
   Save,
   WifiOff,
+  Share2,
 } from "lucide-react";
 import { useNotesStore } from "./notesStore";
 import { SyncDot } from "@/components/pwa/SyncDot";
@@ -29,6 +30,8 @@ import { conflictCopyTitle, resolveNoteConflict } from "@/lib/notes/offlineNotes
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
 import { NoteExportMenu, NoteExportSubMenu } from "./NoteExportMenu";
+import { EditorSkeleton } from "./NoteSkeletons";
+import { markNotePerf, NOTE_PERF_MARKS } from "@/lib/notes/perf";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EditorToolbar } from "./EditorToolbar";
 import { BlockToolbar } from "./BlockToolbar";
@@ -43,7 +46,19 @@ import { useAppChrome } from "@/components/layout/AppChromeContext";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
 import { describeStyle, getPainterStorage } from "@/lib/notes/formatPainter";
 import { buildOutline, type OutlineHeading } from "@/lib/notes/outline";
-import { clearDraft, clearStaleDraft, loadDraft, saveDraft } from "@/lib/notes/drafts";
+import {
+  clearDraft,
+  clearDraftIfUnchanged,
+  contentDigest,
+  holdOpenNote,
+  loadDraft,
+  markDraftSent,
+  saveDraft,
+  stashDraft,
+} from "@/lib/notes/drafts";
+import { decideDraft, effectiveBaseRev, type DraftPageStatus } from "@/lib/notes/draftDecision";
+import { syncPendingDrafts } from "@/lib/notes/draftSync";
+import { loadBodyFromServer } from "@/lib/notes/data";
 import { FLUSH_DRAFTS_EVENT } from "@/components/pwa/PwaManager";
 import { encodeBody } from "@/lib/notes/crypto";
 import {
@@ -83,7 +98,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { AppTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { nextCompactState } from "@/lib/notes/headerCollapse";
+import { NoteShareDialog } from "./NoteShareDialog";
 import type { NotePageMeta } from "@/types";
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -140,6 +155,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   >("unknown");
   const [templateOpen, setTemplateOpen] = React.useState(false);
   const [appearanceOpen, setAppearanceOpen] = React.useState(false);
+  const [shareOpen, setShareOpen] = React.useState(false);
   const [templateName, setTemplateName] = React.useState("");
   const [templateSaving, setTemplateSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
@@ -152,8 +168,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   // device is remembered in localStorage, never in Firestore. It is restored
   // after mount so the server HTML and the first client render always match.
   const [reading, setReading] = React.useState(false);
-  const [titleFocused, setTitleFocused] = React.useState(false);
-  const [compactHeader, setCompactHeader] = React.useState(false);
   const [fontScale, setFontScale] = React.useState(110);
   const [progress, setProgress] = React.useState(0);
   const [outline, setOutline] = React.useState<OutlineHeading[]>([]);
@@ -162,10 +176,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     label: "",
   });
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
-  const lastScrollTopRef = React.useRef(0);
   const progressFrameRef = React.useRef<number | null>(null);
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
+  const disposedRef = React.useRef<Promise<void>>(Promise.resolve());
   const cloudBodyRef = React.useRef<unknown>(EMPTY_DOC);
   const recoveredDraftRef = React.useRef<unknown>(null);
   const chosenStoreRef = React.useRef<"drive" | "keep" | null>(null);
@@ -176,17 +190,17 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const bodyRefRef = React.useRef<NotePageMeta["bodyRef"]>(undefined);
   const excerptRef = React.useRef("");
   const lastTouchRef = React.useRef(0);
-  const pageUpdatedAtRef = React.useRef(0);
+  const pageStatusRef = React.useRef<DraftPageStatus>("active");
   const titleRef = React.useRef(title);
 
   // Keep the refs that the persister reads in sync after render (never during it).
   React.useEffect(() => {
     driveReadyRef.current = driveReady;
     prefRef.current = prefs.notesLargeBodies;
-    pageUpdatedAtRef.current = page?.updatedAt?.toMillis?.() ?? 0;
+    pageStatusRef.current = page?.status === "trashed" ? "trashed" : page?.status === "archived" ? "archived" : "active";
     if (page?.bodyRef?.kind) pageBodyKindRef.current = page.bodyRef.kind;
     titleRef.current = title;
-  }, [driveReady, prefs.notesLargeBodies, page?.updatedAt, page?.bodyRef?.kind, title]);
+  }, [driveReady, prefs.notesLargeBodies, page?.status, page?.bodyRef?.kind, title]);
 
   const editor = useEditor({
     extensions,
@@ -226,9 +240,12 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     askDismissedRef.current = false;
     chosenStoreRef.current = null;
 
+    // While the note is open here, the background sender leaves its live draft alone.
+    const openNote = holdOpenNote(uid, pageId);
+
     void (async () => {
       try {
-        await clearStaleDraft(uid, pageId);
+        await openNote;
         const [body, draft] = await Promise.all([
           loadPageBody(uid, pageId, {
             onFresh: (fresh) => {
@@ -270,20 +287,41 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         bodyRefRef.current = page?.bodyRef;
         excerptRef.current = plainTextOf(cloud);
         lastTouchRef.current = Date.now();
-        const draftFresh =
-          Boolean(draft) &&
-          Date.now() - draft!.savedAt <= 30 * 24 * 60 * 60 * 1000 &&
-          draft!.savedAt > pageUpdatedAtRef.current &&
-          JSON.stringify(draft!.json) !== cloudJson;
-        if (draftFresh) {
-          recoveredDraftRef.current = draft!.json;
-          editor?.commands.setContent(asContent(draft!.json), { emitUpdate: false });
+        // Decide by server revision and content, never by timestamps such as
+        // `updatedAt`, which also moves on rename/tag/favourite/move.
+        let rev = body.rev;
+        let decision: ReturnType<typeof decideDraft> | null = null;
+        if (draft) {
+          const baseRev = effectiveBaseRev(draft.baseRev, draft.sent, body.rev, await contentDigest(cloud));
+          // A draft newer than the body we could read means that body is a stale local copy.
+          const staleBody = baseRev !== null && baseRev > body.rev;
+          if (staleBody) rev = baseRev;
+          decision = decideDraft(baseRev, rev, JSON.stringify(draft.json) === cloudJson, pageStatusRef.current);
+          // Set the older text aside before typing can overwrite its draft.
+          if (decision === "copy") {
+            await stashDraft(uid, pageId);
+            void syncPendingDrafts(uid);
+          }
+          if (!active) return;
+        }
+        if (draft && (decision === "save" || decision === "keep")) {
+          // "keep" is a trashed page: show the newest text; it can be restored or copied.
+          recoveredDraftRef.current = draft.json;
+          editor?.commands.setContent(asContent(draft.json), { emitUpdate: false });
         } else {
           editor?.commands.setContent(asContent(cloud), { emitUpdate: false });
-          if (draft) void clearDraft(uid, pageId);
+          if (draft && decision === "discard" && !isOfflineNow) {
+            // Delete only after the server (not a local copy) is seen to hold the same text.
+            void loadBodyFromServer(uid, pageId).then((server) => {
+              if (server.status === "ok" && JSON.stringify(server.content) === JSON.stringify(draft.json)) {
+                return clearDraftIfUnchanged(uid, pageId, draft.savedAt);
+              }
+            });
+          }
         }
         editor?.setEditable(true);
-        setLoadState({ kind: "ready", rev: body.rev, store: body.store });
+        setLoadState({ kind: "ready", rev, store: body.store });
+        markNotePerf(NOTE_PERF_MARKS.bodyShown, { fromDraft: Boolean(draft && decision === "save") });
       } catch (error) {
         if (!active) return;
         editor?.setEditable(false);
@@ -293,6 +331,14 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 
     return () => {
       active = false;
+      // Release after the controller (cleaned up right after this) has stored its last text.
+      window.setTimeout(() => {
+        void openNote.then(async (release) => {
+          await disposedRef.current.catch(() => {});
+          release();
+          void syncPendingDrafts(uid);
+        });
+      }, 0);
     };
     // `editor` mounts once; page metadata is intentionally read from refs so a
     // metadata touch does not reload the document.
@@ -373,7 +419,12 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           }
 
           const store = plan === "drive" ? "drive" : "inline";
-          const saved = await savePageBody(uid, pageId, value, { expectedRev, store });
+          const saved = await savePageBody(uid, pageId, value, {
+            expectedRev,
+            store,
+            queueOffline: true,
+            strictRev: true,
+          });
           pageBodyKindRef.current = saved.store;
 
           const excerpt = plainTextOf(value);
@@ -393,11 +444,12 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               toast.error(messageOf(error, "Couldn't sync the note details"));
             });
           }
-          return { rev: saved.rev };
+          return { rev: saved.rev, confirmed: saved.confirmed, ack: saved.ack };
         },
-        saveDraft: (value) => saveDraft(uid, pageId, value),
+        saveDraft: (value, baseRev) => saveDraft(uid, pageId, value, baseRev),
         clearDraft: () => clearDraft(uid, pageId),
-        isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine),
+        recordSent: (value, rev) => markDraftSent(uid, pageId, value, rev),
+        isOnline: () => getConnectivityState() === "online",
         onStatus: setStatus,
         now: () => Date.now(),
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
@@ -433,7 +485,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       window.removeEventListener("blur", flush);
       window.removeEventListener(FLUSH_DRAFTS_EVENT, flush);
       controllerRef.current = null;
-      void controller.dispose();
+      disposedRef.current = controller.dispose();
     };
   }, [loadState, editor, uid, pageId, savePageBody, touchPage]);
 
@@ -446,7 +498,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, []);
+  }, [setProgress]);
 
   const applyReading = React.useCallback(
     (next: boolean) => {
@@ -551,9 +603,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     };
   }, [editor, reading]);
 
-  const headerPinned =
-    titleFocused || status === "conflict" || status === "local-only";
-
   const handleScroll = React.useCallback(() => {
     if (progressFrameRef.current !== null) return;
     progressFrameRef.current = window.requestAnimationFrame(() => {
@@ -562,14 +611,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       if (!element) return;
       const max = element.scrollHeight - element.clientHeight;
       setProgress(max <= 0 ? 100 : Math.min(100, Math.max(0, (element.scrollTop / max) * 100)));
-      const scrollTop = element.scrollTop;
-      const delta = scrollTop - lastScrollTopRef.current;
-      lastScrollTopRef.current = scrollTop;
-      setCompactHeader((prev) =>
-        nextCompactState({ prev, scrollTop, delta, pinned: headerPinned })
-      );
     });
-  }, [setProgress, setCompactHeader, headerPinned]);
+  }, [setProgress]);
 
   const scrollToHeading = React.useCallback(
     (index: number) => {
@@ -628,7 +671,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const connectDrive = () => {
     const value = editor?.getJSON();
     if (value) {
-      void saveDraft(uid, pageId, value).finally(() => router.push("/settings/google#drive"));
+      const baseRev = controllerRef.current?.baseRev() ?? (loadState.kind === "ready" ? loadState.rev : 0);
+      void saveDraft(uid, pageId, value, baseRev).finally(() => router.push("/settings/google#drive"));
       return;
     }
     router.push("/settings/google#drive");
@@ -665,8 +709,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     if (!editor || !controllerRef.current) return;
     setRestoring(true);
     try {
-      await saveDraft(uid, pageId, editor.getJSON());
-      const body = await loadPageBody(uid, pageId);
+      await saveDraft(uid, pageId, editor.getJSON(), controllerRef.current.baseRev());
+      // Read past the local copies: an older copy would only raise the same conflict again.
+      const server = getConnectivityState() === "online" ? await loadBodyFromServer(uid, pageId) : null;
+      const body = server?.status === "ok" ? server : await loadPageBody(uid, pageId);
       const cloud = body.content ?? EMPTY_DOC;
       editor.commands.setContent(asContent(cloud), { emitUpdate: false });
       controllerRef.current.reset({ value: cloud, rev: body.rev });
@@ -739,11 +785,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   };
 
   if (!editor || loadState.kind === "loading") {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <EditorSkeleton />;
   }
 
   if (loadState.kind === "offline-missing") {
@@ -804,7 +846,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   /* eslint-enable react-hooks/refs */
   const canMoveBack =
     storedInDrive && ((page?.bodyRef?.bytes ?? 0) === 0 || (page?.bodyRef?.bytes ?? 0) <= LIMITS.firebaseStored);
-  const canSave = status === "dirty" || status === "offline" || status === "error";
+  const canSave =
+    status === "dirty" || status === "offline" || status === "error" || status === "device";
   const breadcrumb = breadcrumbOf(page, pages, meta);
 
   return (
@@ -838,15 +881,16 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         )}
       </div>
 
+      {/* Header and formatting toolbar scroll with the note; the toolbar sticks to the top.
+          Keeping the header inside the scroll container avoids the collapse/expand scroll loop. */}
+      <div className="flex min-h-0 flex-1 print:block print:overflow-visible">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="min-w-0 flex-1 overflow-auto print:overflow-visible"
+        >
       {!reading && (
-      <div
-        className={cn(
-          "grid border-b border-border transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none print:hidden",
-          compactHeader && !headerPinned ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
-        )}
-      >
-        <div className="overflow-hidden">
-        <div className="note-column-header py-2">
+      <div className="note-column-header border-b border-border py-2 print:hidden">
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             {breadcrumb && (
@@ -860,9 +904,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               <input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                onFocus={() => setTitleFocused(true)}
                 onBlur={(event) => {
-                  setTitleFocused(false);
                   void commitTitle(event.target.value);
                 }}
                 onKeyDown={(event) => {
@@ -1026,6 +1068,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               <DropdownMenuItem onSelect={() => setAppearanceOpen(true)}>
                 <Palette className="h-4 w-4" /> Appearance…
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShareOpen(true)} disabled={loadState.kind !== "ready"}>
+                <Share2 className="h-4 w-4" /> Share…
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <NoteExportSubMenu
                 pageId={pageId}
@@ -1056,8 +1101,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-        </div>
         </div>
       </div>
       )}
@@ -1130,12 +1173,6 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 print:block print:overflow-visible">
-        <div
-          ref={scrollRef}
-          onScroll={handleScroll}
-          className="min-w-0 flex-1 overflow-auto print:overflow-visible"
-        >
           <div className="note-column">
             <EditorContent editor={editor} />
           </div>
@@ -1182,6 +1219,17 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       />
 
       <NoteAppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
+      <NoteShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        uid={uid}
+        pageId={pageId}
+        title={title}
+        onBeforePublish={async () => {
+          await controllerRef.current?.flush();
+          return !controllerRef.current?.hasUnsaved();
+        }}
+      />
 
       <Dialog open={Boolean(conflictModal)} onOpenChange={(open) => { if (!open && !restoring) setConflictModal(null); }}>
         <DialogContent className={conflictModal?.sideBySide ? "max-w-3xl" : "max-w-md"}>

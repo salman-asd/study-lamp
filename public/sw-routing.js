@@ -85,6 +85,8 @@
     if (baseOrigin && parsed.origin !== baseOrigin) return null;
 
     const pathname = parsed.pathname;
+    // Shared notes are never cached: a revoked share must not stay readable.
+    if (pathname.startsWith("/share/note/")) return null;
     const hostname = parsed.hostname.toLowerCase();
 
     if (

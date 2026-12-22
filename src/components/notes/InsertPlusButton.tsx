@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AppTooltip } from "@/components/ui/tooltip";
 import { SLASH_GROUPS, filterCommands, type SlashCommandDef } from "@/lib/notes/slashCommands";
+import { TOOLBAR_DOCK_CHANGED_EVENT } from "@/lib/notes/toolbarPosition";
 import { cn } from "@/lib/utils";
 
 /**
@@ -48,7 +49,17 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
       }
       try {
         const coords = editor.view.coordsAtPos(selection.from);
-        setPosition({ top: coords.top + 2, left: Math.max(4, coords.left - 26) });
+        const dock = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--note-dock-height"),
+        );
+        const vv = window.visualViewport;
+        // The on-screen keyboard shrinks the visual viewport, not innerHeight.
+        const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+        const maxTop = visibleBottom - (Number.isFinite(dock) && dock > 0 ? dock : 0) - 28;
+        setPosition({
+          top: Math.min(coords.top + 2, maxTop),
+          left: Math.max(4, coords.left - 26),
+        });
       } catch {
         setPosition(null);
       }
@@ -60,12 +71,16 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
     editor.on("focus", update);
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.addEventListener(TOOLBAR_DOCK_CHANGED_EVENT, update);
     return () => {
       editor.off("selectionUpdate", update);
       editor.off("update", update);
       editor.off("focus", update);
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.removeEventListener(TOOLBAR_DOCK_CHANGED_EVENT, update);
     };
   }, [editor]);
 

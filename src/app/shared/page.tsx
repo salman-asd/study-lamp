@@ -17,6 +17,7 @@ import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import type { ShareRecord } from "@/types";
 import { Check, Clock3, ExternalLink, ListVideo, MapPin, Settings2, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
+import { SharedNotesList } from "@/components/shared/SharedNotesList";
 
 export default function SharedPage() {
   return <RequireAuth><SharedContent /></RequireAuth>;
@@ -77,21 +78,25 @@ function SharedContent() {
             <Share2 className="h-5 w-5 text-accent" /> Shared
             <OfflineCopyBadge fromCache={fromCache} />
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">Playlists and videos shared with you or by you.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Playlists, videos and notes shared with you or by you.</p>
         </div>
 
-        <Tabs defaultValue={searchParams.get("tab") === "approval" ? "approval" : "all"}>
-          <TabsList className="w-full justify-start">
+        <Tabs defaultValue={["approval", "notes"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "all"}>
+          <TabsList className="w-full justify-start overflow-x-auto">
             <TabsTrigger value="all">All ({allGroups.length})</TabsTrigger>
             <TabsTrigger value="by-me">Shared by me ({ownedGroups.length})</TabsTrigger>
             <TabsTrigger value="to-me">Shared to me ({acceptedGroups.length})</TabsTrigger>
             <TabsTrigger value="approval">Needs approval ({pendingGroups.length})</TabsTrigger>
+            <TabsTrigger value="notes">Notes</TabsTrigger>
           </TabsList>
           {([['all', all], ['by-me', owned], ['to-me', accepted], ['approval', pending]] as const).map(([value, items]) => (
             <TabsContent key={value} value={value}>
               {loading ? <LoadingGrid /> : <ShareGrid items={items} onDecide={decide} viewerUid={user?.uid || ""} onChanged={load} />}
             </TabsContent>
           ))}
+          <TabsContent value="notes">
+            {user && <SharedNotesList uid={user.uid} email={user.emailVerified ? user.email : null} />}
+          </TabsContent>
         </Tabs>
       </div>
     </AppShell>

@@ -26,7 +26,7 @@ import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import { markItemUnsynced } from "@/lib/offline/syncIds";
 import { clearOfflineBody, loadOfflineBody, saveOfflineBody } from "./drafts";
-import { getNoteCryptoKey, getNoteKeyId } from "./keyCache";
+import { getNoteCryptoKey, getNoteKeyId, refreshNoteKey } from "./keyCache";
 import { encryptString, decryptString, encodeBody, decodeBody, buildAAD, NoteCryptoError } from "./crypto";
 import type { NotePageMeta, NotePageBody, NoteTemplate, NoteSearchHit } from "@/types";
 import { getBlobClient } from "@/lib/blobClientBrowser";
@@ -58,6 +58,10 @@ export interface SaveResult {
   rev: number;
   store: "inline" | "drive";
   storedBytes: number;
+  /** False when the write was queued locally and the server has not confirmed it yet. */
+  confirmed: boolean;
+  /** Set when the write was queued: settles when the server accepts or rejects it. */
+  ack?: Promise<void>;
 }
 
 export interface LoadedBody {
@@ -72,6 +76,27 @@ const invalidatePages = (uid: string) => invalidate(`notes:${uid}:`);
 
 function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).length;
+}
+
+/**
+ * Runs a decrypt with the cached key. If it fails (for example the server key
+ * changed after the device copy was cached), refetches the key once and retries.
+ */
+async function withFreshKeyRetry<T>(
+  uid: string,
+  attempt: (key: CryptoKey, keyId: string) => Promise<T>,
+): Promise<T> {
+  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
+  try {
+    return await attempt(key, keyId);
+  } catch (first) {
+    try {
+      const fresh = await refreshNoteKey(uid);
+      return await attempt(fresh.key, fresh.keyId);
+    } catch {
+      throw first;
+    }
+  }
 }
 
 async function decryptMetaField(
@@ -96,20 +121,21 @@ export async function decryptMetaFields(
   pageId: string,
   meta: Pick<NotePageMeta, "titleCiphertext" | "tagsCiphertext" | "excerptCiphertext">
 ) {
-  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
-  const [title, tagsJson, excerpt] = await Promise.all([
-    decryptMetaField(key, keyId, meta.titleCiphertext, uid, pageId, "title"),
-    decryptMetaField(key, keyId, meta.tagsCiphertext, uid, pageId, "tags"),
-    decryptMetaField(key, keyId, meta.excerptCiphertext, uid, pageId, "excerpt"),
-  ]);
-  let tags: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(tagsJson);
-    if (Array.isArray(parsed)) tags = parsed.filter((tag): tag is string => typeof tag === "string");
-  } catch {
-    tags = [];
-  }
-  return { title, tags, excerpt };
+  return withFreshKeyRetry(uid, async (key, keyId) => {
+    const [title, tagsJson, excerpt] = await Promise.all([
+      decryptMetaField(key, keyId, meta.titleCiphertext, uid, pageId, "title"),
+      decryptMetaField(key, keyId, meta.tagsCiphertext, uid, pageId, "tags"),
+      decryptMetaField(key, keyId, meta.excerptCiphertext, uid, pageId, "excerpt"),
+    ]);
+    let tags: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(tagsJson);
+      if (Array.isArray(parsed)) tags = parsed.filter((tag): tag is string => typeof tag === "string");
+    } catch {
+      tags = [];
+    }
+    return { title, tags, excerpt };
+  });
 }
 
 export async function encryptMetaFields(
@@ -170,6 +196,98 @@ export async function listPages(uid: string): Promise<NotePageMeta[]> {
   return (await listPagesLocalFirst(uid)).items;
 }
 
+export async function getPageFresh(uid: string, pageId: string): Promise<
+  | { status: "ok"; page: NotePageMeta }
+  | { status: "gone" }
+  | { status: "error" }
+> {
+  try {
+    const snap = await getDocFromServer(doc(db, "users", uid, PAGES_COLLECTION, pageId));
+    if (!snap.exists()) return { status: "gone" };
+    return { status: "ok", page: { id: snap.id, ...snap.data() } as NotePageMeta };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export type ServerBodyLookup =
+  | { status: "ok"; rev: number; content: unknown; store: "inline" | "drive" }
+  | { status: "drive-unreachable" }
+  | { status: "error" };
+
+/** Reads and decrypts the server's current body for background draft sync. */
+export async function loadBodyFromServer(uid: string, pageId: string): Promise<ServerBodyLookup> {
+  try {
+    const snap = await getDocFromServer(doc(db, "users", uid, BODIES_COLLECTION, pageId));
+    if (!snap.exists()) {
+      return { status: "ok", rev: 0, content: null, store: "inline" };
+    }
+    const body = snap.data() as NotePageBody;
+    const aad = buildAAD(uid, pageId, "b");
+    if (body.kind === "inline") {
+      if (typeof body.content !== "string") return { status: "error" };
+      const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+        decryptString(key, body.content as string, aad, keyId),
+      );
+      const content = await decodeBody({ b: plain, comp: body.comp });
+      return { status: "ok", rev: body.rev, content, store: "inline" };
+    }
+    const result = await getBlobClient(uid).readRemote("page", body.key);
+    if (result.source === "none" || result.source === "error" || !result.json) {
+      return { status: "drive-unreachable" };
+    }
+    const blob = result.json as { v?: unknown; c?: "gz" | "none" };
+    if (typeof blob.v !== "string") return { status: "error" };
+    const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+      decryptString(key, blob.v as string, aad, keyId),
+    );
+    const content = await decodeBody({ b: plain, comp: blob.c ?? "gz" });
+    return { status: "ok", rev: body.rev, content, store: "drive" };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+/**
+ * Refreshes the offline copy of a note when the server has a newer body revision
+ * (v16 N5: "Make all notes available" stays on and refreshes changed notes).
+ * Returns "unchanged" without downloading a Drive blob when revisions match.
+ */
+export async function refreshOfflineBody(
+  uid: string,
+  pageId: string,
+  cachedRev: number,
+): Promise<"unchanged" | "updated" | "error"> {
+  try {
+    const snap = await getDocFromServer(doc(db, "users", uid, BODIES_COLLECTION, pageId));
+    if (!snap.exists()) return "unchanged";
+    const body = snap.data() as NotePageBody;
+    if (body.rev <= cachedRev) return "unchanged";
+    const aad = buildAAD(uid, pageId, "b");
+    if (body.kind === "inline") {
+      if (typeof body.content !== "string") return "error";
+      const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+        decryptString(key, body.content as string, aad, keyId),
+      );
+      const content = await decodeBody({ b: plain, comp: body.comp });
+      await saveOfflineBody(uid, pageId, content, body.rev, "inline");
+      return "updated";
+    }
+    const result = await getBlobClient(uid).readRemote("page", body.key);
+    if (result.source === "none" || result.source === "error" || !result.json) return "error";
+    const blob = result.json as { v?: unknown; c?: "gz" | "none" };
+    if (typeof blob.v !== "string") return "error";
+    const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+      decryptString(key, blob.v as string, aad, keyId),
+    );
+    const content = await decodeBody({ b: plain, comp: blob.c ?? "gz" });
+    await saveOfflineBody(uid, pageId, content, body.rev, "drive");
+    return "updated";
+  } catch {
+    return "error";
+  }
+}
+
 export async function getPage(uid: string, pageId: string): Promise<NotePageMeta | null> {
   try {
     const { data: snap } = await readDocLocalFirst(doc(db, "users", uid, PAGES_COLLECTION, pageId));
@@ -187,9 +305,10 @@ export async function createPage(
   depth: number,
   title: string = "Untitled",
   tags: string[] = [],
-  excerpt: string = ""
+  excerpt: string = "",
+  options?: { pageId?: string }
 ): Promise<NotePageMeta> {
-  const pageId = crypto.randomUUID();
+  const pageId = options?.pageId ?? crypto.randomUUID();
   const encrypted = await encryptMetaFields(uid, pageId, title, tags, excerpt);
   const now = Timestamp.now();
   const meta: NotePageMeta = {
@@ -391,7 +510,15 @@ export async function saveBody(
   uid: string,
   pageId: string,
   content: unknown,
-  opts: { expectedRev: number; store: "inline" | "drive"; queueOffline?: boolean }
+  opts: {
+    expectedRev: number;
+    store: "inline" | "drive";
+    queueOffline?: boolean;
+    /** For background sync: fail instead of retrying on top of a newer server revision. */
+    strictRev?: boolean;
+    /** Override the offline write wait (defaults to 4 s when queueOffline is used). */
+    writeWaitMs?: number;
+  }
 ): Promise<SaveResult> {
   const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const { b, comp } = await encodeBody(content);
@@ -404,6 +531,12 @@ export async function saveBody(
     const rev = expectedRev + 1;
     try {
       if (opts.store === "drive") {
+        // Check before touching the Drive copy: it has no revision rule of its own.
+        if (opts.strictRev && getConnectivityState() === "online") {
+          const current = await getDocFromServer(bodyRef).catch(() => null);
+          const currentRev = current?.exists() ? ((current.data().rev as number | undefined) ?? 0) : 0;
+          if (currentRev > expectedRev) throw new NoteConflictError();
+        }
         const client = getBlobClient(uid);
         await client.write("page", pageId, { v: envelope, c: comp, s: 1 });
         const flushed = await client.flush("page", pageId);
@@ -414,17 +547,38 @@ export async function saveBody(
         ? { kind: "drive" as const, key: pageId, version: String(rev), bytes: storedBytes, rev }
         : { kind: "inline" as const, content: envelope, comp, bytes: storedBytes, rev };
       const write = setDoc(bodyRef, body);
+      let confirmed = true;
+      let ack: Promise<void> | undefined;
       if (opts.queueOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
-        const res = await awaitFirestoreWrite(write, "Couldn't sync this note. Reconnect and try again.");
-        if (res.queued) markItemUnsynced("note", pageId);
+        const res = await awaitFirestoreWrite(
+          write,
+          "Couldn't sync this note. Reconnect and try again.",
+          opts.writeWaitMs ?? (opts.queueOffline ? 4_000 : undefined),
+        );
+        if (res.queued) {
+          confirmed = false;
+          ack = write.then(() => undefined);
+          ack.catch(() => {});
+          markItemUnsynced("note", pageId);
+        }
       } else {
         await write;
       }
       await saveOfflineBody(uid, pageId, content, rev, opts.store)
         .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
-      return { rev, store: opts.store, storedBytes };
+      return { rev, store: opts.store, storedBytes, confirmed, ack };
     } catch (err) {
       if (!isPermissionDenied(err)) throw err;
+      if (opts.strictRev) {
+        // Only a newer revision is a conflict, and not when it already holds this text
+        // (our own earlier write that was slow to answer).
+        const server = await loadBodyFromServer(uid, pageId);
+        if (server.status !== "ok" || server.rev <= expectedRev) throw err;
+        if (JSON.stringify(server.content) === JSON.stringify(content)) {
+          return { rev: server.rev, store: server.store, storedBytes, confirmed: true };
+        }
+        throw new NoteConflictError();
+      }
       const current = await getDocFromServer(bodyRef).catch(() => null);
       const currentRev = current?.exists() ? ((current.data().rev as number | undefined) ?? 0) : 0;
       if (currentRev <= expectedRev) throw err;
@@ -440,7 +594,6 @@ async function decodeNoteBodySnapshot(
   body: NotePageBody,
   cached: LoadedBody | null,
 ): Promise<LoadedBody> {
-  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const aad = buildAAD(uid, pageId, "b");
 
   if (body.kind === "inline") {
@@ -448,7 +601,9 @@ async function decodeNoteBodySnapshot(
       throw new NoteLoadError("decrypt", "This page has an unsupported body format.");
     }
     try {
-      const plain = await decryptString(key, body.content, aad, keyId);
+      const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+        decryptString(key, body.content as string, aad, keyId),
+      );
       const content = await decodeBody({ b: plain, comp: body.comp });
       await saveOfflineBody(uid, pageId, content, body.rev, "inline")
         .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
@@ -466,7 +621,9 @@ async function decodeNoteBodySnapshot(
     }
     const blob = result.json as { v?: unknown; c?: "gz" | "none" };
     if (typeof blob.v !== "string") throw new NoteLoadError("drive", "Drive copy is not a valid page.");
-    const plain = await decryptString(key, blob.v, aad, keyId);
+    const plain = await withFreshKeyRetry(uid, (key, keyId) =>
+      decryptString(key, blob.v as string, aad, keyId),
+    );
     const content = await decodeBody({ b: plain, comp: blob.c ?? "gz" });
     await saveOfflineBody(uid, pageId, content, body.rev, "drive")
       .catch((error: unknown) => console.error("Could not cache the encrypted note for offline use", error));
@@ -577,9 +734,10 @@ export async function deleteTemplate(uid: string, templateId: string): Promise<v
 
 /** Decrypt a stored template body back to Tiptap JSON. Legacy gzip is tried first. */
 export async function loadTemplateBody(uid: string, template: NoteTemplate): Promise<unknown | null> {
-  const [key, keyId] = await Promise.all([getNoteCryptoKey(uid), getNoteKeyId(uid)]);
   const aad = buildAAD(uid, template.id, "tpl");
-  const decrypted = await decryptString(key, template.content, aad, keyId);
+  const decrypted = await withFreshKeyRetry(uid, (key, keyId) =>
+    decryptString(key, template.content, aad, keyId),
+  );
   try {
     return await decodeBody({ b: decrypted, comp: "gz" });
   } catch {

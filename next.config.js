@@ -118,6 +118,14 @@ const nextConfig = {
         ],
       },
       {
+        // Shared notes: keep the page out of search engines and never leak its address.
+        source: "/share/note/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },

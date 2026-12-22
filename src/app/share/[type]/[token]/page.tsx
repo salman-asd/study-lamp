@@ -25,6 +25,7 @@ import { formatDuration } from "@/lib/utils";
 import type { PersonalPlaylist, ShareRecord, VideoPlatform } from "@/types";
 import { ArrowLeft, ArrowUp, Download } from "lucide-react";
 import { toast } from "sonner";
+import { SharedNoteView } from "@/components/shared/SharedNoteView";
 
 function formatPlatformLabel(platform?: VideoPlatform | null): string {
   if (!platform) return "Other";
@@ -39,6 +40,12 @@ function formatPlatformLabel(platform?: VideoPlatform | null): string {
 }
 
 export default function SharedItemPage() {
+  const params = useParams<{ type: string; token: string }>();
+  if (params.type === "note") return <SharedNoteView key={params.token} shareId={params.token} />;
+  return <SharedMediaPage />;
+}
+
+function SharedMediaPage() {
   const params = useParams<{ type: string; token: string }>();
   const router = useRouter();
   const { user } = useAuth();
