@@ -42,8 +42,19 @@ import {
   setColumnWidth,
   setRowHeight,
 } from "@/lib/notes/tableSize";
+import { TOOLBAR_DOCK_CHANGED_EVENT } from "@/lib/notes/toolbarPosition";
 import { cn } from "@/lib/utils";
 import { ColorPicker } from "./ColorPicker";
+
+const FLOATING_MARGIN = 8;
+
+function dockClearance(): number {
+  if (typeof document === "undefined") return 0;
+  const value = Number.parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue("--note-dock-height"),
+  );
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
 
 /**
  * Floating strip shown while the cursor is inside a table or a callout
@@ -89,13 +100,31 @@ export function BlockToolbar({ editor }: { editor: Editor }) {
 
   const [floatingEl, setFloatingEl] = React.useState<HTMLDivElement | null>(null);
 
-  const { refs: floatingRefs, floatingStyles } = useFloating({
+  const { refs: floatingRefs, floatingStyles, update: updateFloating } = useFloating({
     elements: { floating: floatingEl },
     placement: "top-start",
     strategy: "fixed",
-    middleware: [offset(8), flip(), shift({ padding: 8 })],
+    middleware: [
+      offset(8),
+      flip(),
+      shift({
+        padding: {
+          top: FLOATING_MARGIN,
+          left: FLOATING_MARGIN,
+          right: FLOATING_MARGIN,
+          bottom: FLOATING_MARGIN + dockClearance(),
+        },
+      }),
+    ],
     whileElementsMounted: autoUpdate,
   });
+
+  // Re-position when the docked selection toolbar appears or disappears.
+  React.useEffect(() => {
+    const onDockChange = () => void updateFloating();
+    window.addEventListener(TOOLBAR_DOCK_CHANGED_EVENT, onDockChange);
+    return () => window.removeEventListener(TOOLBAR_DOCK_CHANGED_EVENT, onDockChange);
+  }, [updateFloating]);
 
   React.useLayoutEffect(() => {
     if (anchorPos === null) {

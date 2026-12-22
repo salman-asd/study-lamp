@@ -39,22 +39,30 @@ function fakeClock() {
 function harness(options: { online?: boolean } = {}) {
   const clock = fakeClock();
   const writes: Array<{ value: string; rev: number }> = [];
-  const drafts: string[] = [];
+  const drafts: Array<{ value: string; baseRev: number }> = [];
   const statuses: SaveStatus[] = [];
   let online = options.online ?? true;
   let fail: Error | null = null;
+  let clearCount = 0;
+  let hangWrite: Promise<{ rev: number }> | null = null;
 
   const controller = createSaveController<string>(
     {
       write: async (value, expectedRev) => {
+        if (hangWrite) {
+          writes.push({ value, rev: expectedRev });
+          return hangWrite;
+        }
         if (fail) throw fail;
         writes.push({ value, rev: expectedRev });
         return { rev: expectedRev + 1 };
       },
-      saveDraft: async (value) => {
-        drafts.push(value);
+      saveDraft: async (value, baseRev) => {
+        drafts.push({ value, baseRev });
       },
-      clearDraft: async () => {},
+      clearDraft: async () => {
+        clearCount += 1;
+      },
       isOnline: () => online,
       onStatus: (status) => statuses.push(status),
       now: clock.now,
@@ -70,11 +78,15 @@ function harness(options: { online?: boolean } = {}) {
     drafts,
     statuses,
     controller,
+    clears: () => clearCount,
     setOnline(value: boolean) {
       online = value;
     },
     setFailure(error: Error | null) {
       fail = error;
+    },
+    setHangingWrite() {
+      hangWrite = new Promise<{ rev: number }>(() => {});
     },
   };
 }
@@ -172,7 +184,52 @@ describe("note save controller", () => {
     const h = harness();
     h.controller.change("unsaved");
     await h.controller.dispose();
-    assert.deepEqual(h.drafts, ["unsaved"]);
+    assert.deepEqual(h.drafts, [{ value: "unsaved", baseRev: 0 }]);
     assert.deepEqual(h.writes, [{ value: "unsaved", rev: 0 }]);
+  });
+
+  it("keeps the draft with its server base revision and reports on-device when a save never resolves", async () => {
+    const h = harness();
+    h.setHangingWrite();
+    h.controller.change("offline text");
+    await h.clock.advance(2_000);
+    assert.equal(h.statuses.at(-1), "saving");
+    await h.clock.advance(5_000);
+    assert.equal(h.statuses.at(-1), "device");
+    assert.ok(h.drafts.some((draft) => draft.value === "offline text" && draft.baseRev === 0));
+    assert.equal(h.clears(), 0);
+    // The retry is scheduled; it still uses the last server-confirmed base revision.
+    await h.clock.advance(5_000);
+    assert.ok(h.writes.length >= 2);
+    assert.equal(h.writes[1].rev, 0);
+  });
+
+  it("keeps the draft when a queued local write is not confirmed by the server yet", async () => {
+    const clock = fakeClock();
+    const drafts: Array<{ value: string; baseRev: number }> = [];
+    const statuses: SaveStatus[] = [];
+    let clears = 0;
+    const controller = createSaveController<string>(
+      {
+        write: async (_value, expectedRev) => ({ rev: expectedRev + 1, confirmed: false }),
+        saveDraft: async (value, baseRev) => {
+          drafts.push({ value, baseRev });
+        },
+        clearDraft: async () => {
+          clears += 1;
+        },
+        isOnline: () => true,
+        onStatus: (status) => statuses.push(status),
+        now: clock.now,
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+      },
+      { value: "start", rev: 3 },
+    );
+    controller.change("queued");
+    await clock.advance(2_000);
+    assert.equal(statuses.at(-1), "device");
+    assert.equal(clears, 0);
+    assert.ok(drafts.some((draft) => draft.value === "queued" && draft.baseRev === 3));
   });
 });

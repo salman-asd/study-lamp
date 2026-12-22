@@ -25,6 +25,9 @@ import { formatDuration } from "@/lib/utils";
 import type { PersonalPlaylist, ShareRecord, VideoPlatform } from "@/types";
 import { ArrowLeft, ArrowUp, Download } from "lucide-react";
 import { toast } from "sonner";
+import { getNoteShare, decryptNoteShare, saveSharedNoteCopy, type NoteShareRecord } from "@/lib/notes/noteShares";
+import { EditorContent, useEditor } from "@tiptap/react";
+import { createNoteExtensions } from "@/lib/notes/editorExtensions";
 
 function formatPlatformLabel(platform?: VideoPlatform | null): string {
   if (!platform) return "Other";
@@ -36,6 +39,18 @@ function formatPlatformLabel(platform?: VideoPlatform | null): string {
     generic: "Other",
     google_drive: "Google Drive",   // ← add this
   }[platform] || "Other";
+}
+
+function ReadOnlyNote({ content }: { content: unknown }) {
+  const extensions = React.useMemo(() => createNoteExtensions(), []);
+  const editor = useEditor({
+    extensions,
+    content: content as never,
+    editable: false,
+    immediatelyRender: false,
+  });
+  if (!editor) return <p className="text-sm text-muted-foreground">Loading note…</p>;
+  return <EditorContent editor={editor} />;
 }
 
 export default function SharedItemPage() {
@@ -50,11 +65,62 @@ export default function SharedItemPage() {
   const [targetPlaylistId, setTargetPlaylistId] = React.useState("");
   const [newPlaylistTitle, setNewPlaylistTitle] = React.useState("");
   const [adding, setAdding] = React.useState(false);
+  const [noteShare, setNoteShare] = React.useState<NoteShareRecord | null>(null);
+  const [noteView, setNoteView] = React.useState<{ title: string; content: unknown } | null>(null);
+  const [noteError, setNoteError] = React.useState<string | null>(null);
+  const [savingNoteCopy, setSavingNoteCopy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (params.type !== "note") return;
+    const robots = document.createElement("meta");
+    robots.name = "robots";
+    robots.content = "noindex,nofollow";
+    document.head.appendChild(robots);
+    const referrer = document.querySelector<HTMLMetaElement>('meta[name="referrer"]');
+    const existing = referrer?.getAttribute("content") ?? null;
+    if (!referrer) {
+      const meta = document.createElement("meta");
+      meta.name = "referrer";
+      meta.content = "no-referrer";
+      document.head.appendChild(meta);
+    } else {
+      referrer.content = "no-referrer";
+    }
+    return () => {
+      robots.remove();
+      if (referrer) referrer.content = existing || "strict-origin-when-cross-origin";
+    };
+  }, [params.type]);
 
   React.useEffect(() => {
     let alive = true;
     async function load() {
       if (!params?.token) return;
+      if (params.type === "note") {
+        try {
+          const item = await getNoteShare(params.token);
+          if (!alive) return;
+          setNoteShare(item);
+          setShare(null);
+          setLoading(false);
+          if (!item) return;
+          const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+          const key = hash.get("k");
+          if (!key) {
+            setNoteError("This link is missing its encryption key.");
+            return;
+          }
+          const view = await decryptNoteShare(item, key);
+          if (!alive) return;
+          setNoteView(view);
+          setNoteError(null);
+        } catch (error) {
+          if (!alive) return;
+          setNoteError(error instanceof Error ? error.message : "This shared note could not be opened.");
+          setLoading(false);
+        }
+        return;
+      }
       const item = await getShareByToken(params.token);
       if (!alive) return;
       setShare(item);
@@ -62,7 +128,7 @@ export default function SharedItemPage() {
     }
     load();
     return () => { alive = false; };
-  }, [params?.token]);
+  }, [params?.token, params?.type]);
 
   const canRead = share ? canReadSharedItem({
     ownerUid: share.ownerUid,
@@ -80,6 +146,20 @@ export default function SharedItemPage() {
     if (!user || share?.entityType !== "playlist") return;
     listPersonalPlaylists(user.uid).then(setPersonalPlaylists).catch(() => { });
   }, [share?.entityType, user]);
+
+  async function saveSharedNoteCopyForUser() {
+    if (!user || !noteView) return;
+    setSavingNoteCopy(true);
+    try {
+      const pageId = await saveSharedNoteCopy(user.uid, noteView.title, noteView.content);
+      toast.success("Saved a copy to your notes");
+      router.push(`/notes/${pageId}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't save a copy.");
+    } finally {
+      setSavingNoteCopy(false);
+    }
+  }
 
   async function addSharedPlaylist() {
     if (!user || !share || share.entityType !== "playlist" || !share.videos?.length) return;
@@ -115,6 +195,42 @@ export default function SharedItemPage() {
   }
 
   if (loading) return <ShareShell authenticated={!!user}><div className="mx-auto max-w-3xl space-y-4"><Skeleton className="h-64 w-full rounded-lg" /><Skeleton className="h-10 w-1/3" /></div></ShareShell>;
+  if (params.type === "note") {
+    if (!noteShare || noteShare.revokedAt || noteError) {
+      return (
+        <ShareShell authenticated={!!user}>
+          <div className="mx-auto max-w-xl rounded-lg border border-dashed p-10 text-center">
+            <h1 className="font-display text-2xl font-semibold">This shared note is unavailable</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{noteError || "The link may be revoked or expired."}</p>
+          </div>
+        </ShareShell>
+      );
+    }
+    return (
+      <ShareShell authenticated={!!user}>
+        <div className="mx-auto max-w-4xl space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <Badge variant="secondary">Read-only shared note</Badge>
+            {user && (
+              <Button onClick={saveSharedNoteCopyForUser} disabled={savingNoteCopy || !noteView}>
+                <Download /> {savingNoteCopy ? "Saving…" : "Save a copy"}
+              </Button>
+            )}
+          </div>
+          <Card className="p-5 sm:p-8">
+            {noteView ? (
+              <article className="space-y-5">
+                <h1 className="font-display text-3xl font-semibold">{noteView.title}</h1>
+                <ReadOnlyNote content={noteView.content} />
+              </article>
+            ) : (
+              <p className="text-sm text-muted-foreground">Decrypting shared note…</p>
+            )}
+          </Card>
+        </div>
+      </ShareShell>
+    );
+  }
   if (!share || !canRead) return <ShareShell authenticated={!!user}><div className="mx-auto max-w-xl rounded-lg border border-dashed p-10 text-center"><h1 className="font-display text-2xl font-semibold">This share link is unavailable</h1><p className="mt-2 text-sm text-muted-foreground">The item may be private, revoked, or the token is invalid.</p><Link href="/library"><Button className="mt-4">Back to library</Button></Link></div></ShareShell>;
 
   if (share.entityType === "video") {

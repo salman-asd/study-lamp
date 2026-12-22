@@ -12,6 +12,7 @@ import {
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 
 const studentNav = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard, tour: "nav-home" },
@@ -62,6 +63,7 @@ interface SidebarProps {
 export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const pathname = usePathname();
   const { isAdmin } = useAuth();
+  const { prefs } = useGeneralPrefs();
   const settingsActive = pathname === "/settings" || pathname.startsWith("/settings/");
   const [settingsOpen, setSettingsOpen] = React.useState(settingsActive);
   // Width animation is switched on after the first paint so a saved "collapsed" state does not animate on load.
@@ -72,7 +74,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
   }, []);
 
   const renderContent = (rail: boolean, showClose: boolean) => (
-    <div className={cn("flex h-full flex-col gap-4 overflow-x-hidden overflow-y-auto py-5", rail ? "items-stretch px-2" : "px-3")}>
+    <div className={cn("flex h-full flex-col gap-4 overflow-x-hidden overflow-y-auto bg-muted/40 py-5", rail ? "items-stretch px-2" : "px-3")}>
       {rail ? (
         <div className="flex flex-col items-center gap-3">
           <Link href="/dashboard" aria-label="Study Lamp home" className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-secondary">
@@ -140,10 +142,10 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               data-tour="nav-settings"
               className={cn(
                 "flex h-10 w-full cursor-pointer items-center justify-center rounded-md transition-colors",
-                settingsActive ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+                settingsActive ? "nav-active" : "text-foreground/80 hover:bg-secondary"
               )}
             >
-              <Settings className="h-4 w-4" />
+              <Settings className={cn("h-4 w-4", settingsActive && "text-primary")} />
             </button>
           </RailTip>
         ) : (
@@ -153,13 +155,13 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               onClick={() => setSettingsOpen((open) => !open)}
               className={cn(
                 "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
-                settingsActive ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+                settingsActive ? "nav-active" : "text-foreground/80 hover:bg-secondary"
               )}
               aria-expanded={settingsOpen}
               aria-controls="settings-navigation"
               data-tour="nav-settings"
             >
-              <Settings className="h-4 w-4 shrink-0" />
+              <Settings className={cn("h-4 w-4 shrink-0", settingsActive && "text-primary")} />
               <span className="flex-1 text-left">Settings</span>
               <ChevronDown className={cn("h-4 w-4 transition-transform", settingsOpen && "rotate-180")} />
             </button>
@@ -213,8 +215,9 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       <aside
         id="app-sidebar"
         data-collapsed={collapsed ? "true" : "false"}
+        data-note-bg={prefs.noteBg}
         className={cn(
-          "hidden shrink-0 overflow-hidden border-r border-border bg-card/60 md:block",
+          "hidden shrink-0 overflow-hidden border-r border-border bg-muted/40 md:block",
           animate && "transition-[width] duration-200 ease-out motion-reduce:transition-none",
           collapsed ? "w-16" : "w-64"
         )}
@@ -226,7 +229,10 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 cursor-pointer bg-black/50" onClick={onClose} />
-          <div className="absolute left-0 top-0 h-full w-72 bg-card shadow-xl animate-fade-in">
+          <div
+            className="absolute left-0 top-0 h-full w-72 bg-card shadow-xl animate-fade-in"
+            data-note-bg={prefs.noteBg}
+          >
             <button className="absolute right-3 top-4 z-10 cursor-pointer p-1" onClick={onClose} aria-label="Close menu">
               <X className="h-5 w-5" />
             </button>
@@ -274,10 +280,10 @@ function SidebarLink({
       className={cn(
         "flex items-center rounded-md text-sm font-medium transition-colors",
         rail ? "h-10 w-full justify-center" : "gap-2.5 px-2.5 py-2",
-        active ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-secondary"
+        active ? "nav-active" : "text-foreground/80 hover:bg-secondary"
       )}
     >
-      <Icon className={cn("shrink-0", rail ? "h-[18px] w-[18px]" : "h-4 w-4")} />
+      <Icon className={cn("shrink-0", active && "text-primary", rail ? "h-[18px] w-[18px]" : "h-4 w-4")} />
       {!rail && <span className="truncate">{label}</span>}
     </Link>
   );

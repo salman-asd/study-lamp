@@ -37,7 +37,14 @@ import {
   unpinDocument,
   type PinRecord,
 } from "@/lib/offline/pins";
-import { countOfflineBodies } from "@/lib/notes/drafts";
+import {
+  countOfflineBodies,
+  getOfflineNoteStorageBytes,
+  isMakeAllNotesOfflineEnabled,
+  OFFLINE_NOTES_CHANGED_EVENT,
+  removeAllOfflineNoteCopies,
+  setMakeAllNotesOfflineEnabled,
+} from "@/lib/notes/drafts";
 import { listPagesLocalFirst } from "@/lib/notes/data";
 import { runMakeAllNotesOffline, type MakeAllNotesProgress } from "@/lib/notes/offlineNotesSync";
 import {
@@ -75,6 +82,8 @@ export function OfflineCenterCard() {
   const [estimate, setEstimate] = React.useState({ usage: 0, quota: 0, persisted: false });
   const [pins, setPins] = React.useState<PinRecord[]>([]);
   const [noteCount, setNoteCount] = React.useState(0);
+  const [noteBytes, setNoteBytes] = React.useState(0);
+  const [makeAllOn, setMakeAllOn] = React.useState(false);
   const [totalNotes, setTotalNotes] = React.useState<number | null>(null);
   const [failedOpen, setFailedOpen] = React.useState(false);
   const [failedItems, setFailedItems] = React.useState<FailedEntry[]>([]);
@@ -95,13 +104,15 @@ export function OfflineCenterCard() {
 
   const uid = user?.uid;
   const refresh = React.useCallback(async () => {
-    const [est, pinList, notes, pageRes, nextChecklist] = await Promise.all([
+    const [est, pinList, notes, noteBytesUsed, pageRes, nextChecklist] = await Promise.all([
       getStorageEstimate(),
       listPins(uid),
       uid ? countOfflineBodies(uid) : Promise.resolve(0),
+      uid ? getOfflineNoteStorageBytes(uid) : Promise.resolve(0),
       uid ? listPagesLocalFirst(uid).catch(() => null) : Promise.resolve(null),
       getWarmChecklist(),
     ]);
+    setMakeAllOn(uid ? isMakeAllNotesOfflineEnabled(uid) : false);
     setLastWarmAt(getLastWarmAt());
     setChecklist(nextChecklist);
     setKeepAfterSignoutState(shouldKeepOfflineAfterSignout());
@@ -112,6 +123,7 @@ export function OfflineCenterCard() {
     setEstimate(est);
     setPins(pinList);
     setNoteCount(notes);
+    setNoteBytes(noteBytesUsed);
     setTotalNotes(pageRes ? pageRes.items.filter((p) => p.status !== "trashed").length : null);
   }, [uid]);
 
@@ -130,7 +142,12 @@ export function OfflineCenterCard() {
     const timer = window.setTimeout(() => {
       void refresh();
     }, 0);
-    return () => window.clearTimeout(timer);
+    const onOfflineNotesChanged = () => void refresh();
+    window.addEventListener(OFFLINE_NOTES_CHANGED_EVENT, onOfflineNotesChanged);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(OFFLINE_NOTES_CHANGED_EVENT, onOfflineNotesChanged);
+    };
   }, [refresh]);
 
   async function handleWarmUp() {
@@ -166,14 +183,41 @@ export function OfflineCenterCard() {
       if (result.error) {
         toast.error(result.error);
       } else if (result.cancelled) {
-        toast.info("Note download paused.");
+        toast.info("Note download paused. Changes will continue in the background.");
       } else {
         toast.success(`${result.ready} of ${result.total} notes ready offline`);
       }
+      setMakeAllOn(isMakeAllNotesOfflineEnabled(uid));
       await refresh();
     } catch {
       toast.error("Could not finish downloading notes.");
     }
+  }
+
+  async function handleToggleMakeAll(checked: boolean) {
+    if (!uid) return;
+    if (!checked) {
+      setMakeAllNotesOfflineEnabled(uid, false);
+      setMakeAllOn(false);
+      toast.info("Automatic note refresh turned off. Copies already on this device stay.");
+      return;
+    }
+    await handleMakeAllNotes();
+  }
+
+  async function handleRemoveOfflineCopies() {
+    if (!uid) return;
+    const ok = await confirm({
+      title: "Remove offline note copies?",
+      description:
+        "Removes cached note copies and offline pins from this device. Your notes stay in your account, and unsent drafts are kept.",
+      confirmLabel: "Remove copies",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await removeAllOfflineNoteCopies(uid);
+    toast.success("Offline note copies removed");
+    await refresh();
   }
 
   async function handleRequestPersist() {
@@ -271,7 +315,7 @@ export function OfflineCenterCard() {
           </div>
           <div>
             <span className="text-muted-foreground">Saved notes on device: </span>
-            <span className="font-medium">{noteCount}</span>
+            <span className="font-medium">{noteCount}{noteBytes > 0 ? ` (${formatMb(noteBytes)})` : ""}</span>
           </div>
           <div>
             <span className="text-muted-foreground">Pinned files: </span>
@@ -365,21 +409,49 @@ export function OfflineCenterCard() {
             <div>
               <p className="text-sm font-medium">Make all notes available offline</p>
               <p className="text-xs text-muted-foreground">
-                Downloads encrypted note bodies for offline access ({notesJob.total > 0 ? `${notesJob.ready} of ${notesJob.total} ready` : `${noteCount} on device`}).
+                Downloads encrypted note bodies for offline access and refreshes notes changed on other devices while on
+                ({notesJob.total > 0 ? `${notesJob.ready} of ${notesJob.total} ready` : `${noteCount} on device`}).
               </p>
               {notesJob.error && <p className="text-xs text-destructive">{notesJob.error}</p>}
             </div>
             <div className="flex items-center gap-2">
               {notesJob.running ? (
                 <Button type="button" variant="outline" size="sm" onClick={() => notesAbortRef.current?.abort()}>
-                  Cancel
+                  Pause
                 </Button>
               ) : (
-                <Button type="button" variant="outline" size="sm" onClick={() => void handleMakeAllNotes()} disabled={!uid || !isOnline}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleMakeAllNotes()}
+                  disabled={!uid || !isOnline}
+                >
                   Make all notes available
                 </Button>
               )}
+              <Switch
+                checked={makeAllOn}
+                onCheckedChange={(checked) => void handleToggleMakeAll(checked)}
+                aria-label="Keep all notes available offline"
+                disabled={!uid}
+              />
             </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+            <p className="text-xs text-muted-foreground">
+              {noteCount} note cop{noteCount === 1 ? "y" : "ies"} on this device · {formatMb(noteBytes)} used by offline notes.
+              Unsent drafts are never removed.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleRemoveOfflineCopies()}
+              disabled={!uid || (noteCount === 0 && noteBytes === 0)}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove offline copies
+            </Button>
           </div>
         </div>
 

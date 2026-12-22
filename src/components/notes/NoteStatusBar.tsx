@@ -8,12 +8,13 @@ import type { SaveStatus } from "@/lib/notes/saveController";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
   saved: "Saved",
-  dirty: "Unsaved changes",
-  saving: "Saving…",
-  offline: "Offline — will retry",
-  conflict: "Changed elsewhere",
-  error: "Couldn't save — will retry",
-  "local-only": "Not saved to the cloud",
+  dirty: "Saved on this device, will sync",
+  saving: "Saved on this device, will sync",
+  offline: "Saved on this device, will sync",
+  error: "Saved on this device, will sync",
+  device: "Saved on this device, will sync",
+  conflict: "Needs your attention",
+  "local-only": "Needs your attention",
 };
 
 /** Live word count for the page header. */
