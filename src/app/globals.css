@@ -666,19 +666,6 @@ body {
   pointer-events: auto;
 }
 
-/* Touch screens: larger targets, and 16px inputs so iOS does not zoom on focus. */
-@media (pointer: coarse) {
-  :root {
-    --control-h: 2.5rem;
-    --control-text: 0.875rem;
-  }
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-  textarea,
-  select {
-    font-size: 1rem;
-  }
-}
-
 /* A short fade when a page mounts. Opacity only, so fixed and sticky children are unaffected. */
 @keyframes page-in {
   from { opacity: 0; }

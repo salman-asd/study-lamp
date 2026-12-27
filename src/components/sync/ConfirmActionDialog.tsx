@@ -81,13 +81,13 @@ export function ConfirmActionDialog({ open, onOpenChange, title, description, co
           </div>
         )}
         <div className="mt-1 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-          <Button ref={cancelRef} type="button" variant="outline" className="h-11 w-full" onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button ref={cancelRef} type="button" variant="outline" className="w-full" onClick={() => onOpenChange(false)} disabled={busy}>
             Cancel
           </Button>
           <Button
             type="button"
             variant={tone.buttonVariant}
-            className="h-11 w-full"
+            className="w-full"
             onClick={handleConfirm}
             loading={busy}
           >

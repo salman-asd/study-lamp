@@ -141,7 +141,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               aria-label="Settings"
               data-tour="nav-settings"
               className={cn(
-                "flex h-8 w-full cursor-pointer items-center justify-center rounded-md transition-colors pointer-coarse:h-10",
+                "flex h-8 w-full cursor-pointer items-center justify-center rounded-md transition-colors",
                 settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
               )}
             >
@@ -154,7 +154,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
               type="button"
               onClick={() => setSettingsOpen((open) => !open)}
               className={cn(
-                "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 h-[1.875rem] text-(length:--control-text) font-medium transition-colors pointer-coarse:h-10",
+                "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 h-[1.875rem] text-(length:--control-text) font-medium transition-colors",
                 settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
               )}
               aria-expanded={settingsOpen}
@@ -290,7 +290,7 @@ function SidebarLink({
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex shrink-0 items-center rounded-md text-(length:--control-text) font-medium transition-colors",
-        rail ? "h-8 w-full justify-center pointer-coarse:h-10" : "h-[1.875rem] gap-2.5 px-2.5 pointer-coarse:h-10",
+        rail ? "h-8 w-full justify-center" : "h-[1.875rem] gap-2.5 px-2.5",
         active ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
       )}
     >

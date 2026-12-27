@@ -106,6 +106,15 @@ function LibraryContent() {
     setVideos((current) => current.map((v) => (v.videoUrl === videoUrl ? { ...v, thumbnailUrl } : v)));
   });
 
+  const hasFilters = Boolean(
+    query.trim()
+    || platform !== "all"
+    || categoryId !== "all"
+    || tagId !== "all"
+    || !sources.personal
+    || !sources.shared
+  );
+
   return (
     <AppShell>
       <Page width="full">
@@ -114,26 +123,73 @@ function LibraryContent() {
           info={<p>Search and discover videos you can access. Manage them from Playlists or Shared.</p>}
           badge={<OfflineCopyBadge fromCache={fromCache} />}
         />
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
-          <div className="flex min-w-0 flex-col gap-2 md:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, creator, or playlist" className="w-full pl-9" aria-label="Search title, creator, or playlist" />
-            </div>
-            <Select value={sort} onValueChange={(value) => setSort(value as SortOption)}><SelectTrigger className="md:w-44"><SelectValue placeholder="Sort" /></SelectTrigger><SelectContent><SelectItem value="recently-added">Recently added</SelectItem><SelectItem value="title-asc">Title A-Z</SelectItem><SelectItem value="title-desc">Title Z-A</SelectItem><SelectItem value="progress">Progress</SelectItem><SelectItem value="duration">Duration</SelectItem></SelectContent></Select>
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5 sm:p-3 lg:flex-row lg:flex-wrap lg:items-center">
+          <div className="relative min-w-0 lg:w-64 xl:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search title, creator, or playlist"
+              className="w-full pl-8"
+              aria-label="Search title, creator, or playlist"
+            />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={platform} onValueChange={(value) => setPlatform(value as VideoPlatform | "all")}><SelectTrigger className="w-36"><SelectValue placeholder="Platform" /></SelectTrigger><SelectContent><SelectItem value="all">All platforms</SelectItem>{VIDEO_PLATFORMS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-            <Select value={categoryId} onValueChange={setCategoryId}><SelectTrigger className="w-36"><SelectValue placeholder="Category" /></SelectTrigger><SelectContent><SelectItem value="all">All categories</SelectItem>{categories.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-            <Select value={tagId} onValueChange={setTagId}><SelectTrigger className="w-32"><SelectValue placeholder="Tag" /></SelectTrigger><SelectContent><SelectItem value="all">All tags</SelectItem>{tags.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-            {(Object.keys(SOURCE_LABELS) as DiscoverySource[]).map((source) => <label key={source} className="flex items-center gap-1.5 text-sm"><Checkbox checked={sources[source]} onCheckedChange={(checked) => setSources((current) => ({ ...current, [source]: checked === true }))} />{SOURCE_LABELS[source]}</label>)}
-            <Button variant="ghost" size="sm" onClick={() => { setQuery(""); setPlatform("all"); setCategoryId("all"); setTagId("all"); setSources({ personal: true, shared: true }); }}><FilterX className="h-4 w-4" /> Clear</Button>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <Select value={platform} onValueChange={(value) => setPlatform(value as VideoPlatform | "all")}>
+              <SelectTrigger className="sm:w-32" aria-label="Filter by platform"><SelectValue placeholder="Platform" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All platforms</SelectItem>
+                {VIDEO_PLATFORMS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={categoryId} onValueChange={setCategoryId}>
+              <SelectTrigger className="sm:w-36" aria-label="Filter by category"><SelectValue placeholder="Category" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All categories</SelectItem>
+                {categories.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={tagId} onValueChange={setTagId}>
+              <SelectTrigger className="sm:w-32" aria-label="Filter by tag"><SelectValue placeholder="Tag" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All tags</SelectItem>
+                {tags.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={sort} onValueChange={(value) => setSort(value as SortOption)}>
+              <SelectTrigger className="sm:w-36" aria-label="Sort library"><SelectValue placeholder="Sort" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="recently-added">Recently added</SelectItem>
+                <SelectItem value="title-asc">Title A-Z</SelectItem>
+                <SelectItem value="title-desc">Title Z-A</SelectItem>
+                <SelectItem value="progress">Progress</SelectItem>
+                <SelectItem value="duration">Duration</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 lg:ml-auto">
+            {(Object.keys(SOURCE_LABELS) as DiscoverySource[]).map((source) => (
+              <label key={source} className="flex cursor-pointer items-center gap-1.5 text-(length:--control-text)">
+                <Checkbox checked={sources[source]} onCheckedChange={(checked) => setSources((current) => ({ ...current, [source]: checked === true }))} />
+                {SOURCE_LABELS[source]}
+              </label>
+            ))}
+            {hasFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="ml-auto sm:ml-0"
+                onClick={() => { setQuery(""); setPlatform("all"); setCategoryId("all"); setTagId("all"); setSources({ personal: true, shared: true }); }}
+              >
+                <FilterX /> Clear
+              </Button>
+            )}
           </div>
         </div>
         <VideoGrid videos={visible} loading={loading} emptyTitle="Nothing matches your library" emptyHint="Try changing your search or filters." />
         {!loading && hasMore && (
           <div ref={sentinelRef} className="flex justify-center py-4">
-            <Button variant="outline" size="sm" onClick={loadMore}>Show more ({filtered.length - visible.length} left)</Button>
+            <Button variant="outline" onClick={loadMore}>Show more ({filtered.length - visible.length} left)</Button>
           </div>
         )}
       </Page>

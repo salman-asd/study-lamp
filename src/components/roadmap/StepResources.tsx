@@ -181,7 +181,7 @@ export function StepResources({
                   )}
                   <span className="block truncate text-muted-foreground">{domainOf(link.url)}</span>
                 </span>
-                <Button size="icon" variant="ghost" className="shrink-0 sm:h-8 sm:w-8" aria-label={`Remove ${link.title} from this step`} onClick={() => void handleDetach(link)}>
+                <Button size="icon" variant="ghost" className="shrink-0" aria-label={`Remove ${link.title} from this step`} onClick={() => void handleDetach(link)}>
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </li>
@@ -191,10 +191,10 @@ export function StepResources({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" className="text-xs sm:h-8" onClick={() => openDialog("new")} disabled={links === null}>
+        <Button size="sm" variant="outline" className="text-xs" onClick={() => openDialog("new")} disabled={links === null}>
           <Link2 className="mr-1 h-3.5 w-3.5" /> Add link
         </Button>
-        <Button size="sm" variant="ghost" className="text-xs sm:h-8" onClick={() => openDialog("pick")} disabled={!links || links.length === 0}>
+        <Button size="sm" variant="ghost" className="text-xs" onClick={() => openDialog("pick")} disabled={!links || links.length === 0}>
           Pick from Saved
         </Button>
       </div>
@@ -206,10 +206,10 @@ export function StepResources({
             <DialogDescription>Pick a link you already saved, or save a new web page for this step.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1 text-sm">
-            <button type="button" aria-pressed={mode === "pick"} onClick={() => { setMode("pick"); setError(null); }} className={`h-10 rounded-md font-medium sm:h-8 ${mode === "pick" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+            <button type="button" aria-pressed={mode === "pick"} onClick={() => { setMode("pick"); setError(null); }} className={`h-(--control-h) rounded-md font-medium ${mode === "pick" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
               Pick from Saved
             </button>
-            <button type="button" aria-pressed={mode === "new"} onClick={() => { setMode("new"); setError(null); }} className={`h-10 rounded-md font-medium sm:h-8 ${mode === "new" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+            <button type="button" aria-pressed={mode === "new"} onClick={() => { setMode("new"); setError(null); }} className={`h-(--control-h) rounded-md font-medium ${mode === "new" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
               New link
             </button>
           </div>
@@ -232,7 +232,7 @@ export function StepResources({
                         type="button"
                         disabled={saving}
                         onClick={() => void handleAttach(link)}
-                        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-secondary disabled:opacity-50"
+                        className="flex min-h-(--control-h) w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-secondary disabled:opacity-50"
                       >
                         <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-secondary text-xs font-semibold">{letterAvatar(link.url)}</span>
                         <span className="min-w-0 flex-1">

@@ -239,7 +239,7 @@ export function SettingsLayout({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="h-9 rounded-lg bg-card/70 pl-9 pr-8"
+            className="rounded-lg bg-card/70 pl-9 pr-8"
           />
           {query && (
             <button

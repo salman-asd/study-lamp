@@ -433,7 +433,7 @@ function StudyMaterialDetailContent() {
         </div>
 
         {dock === "hidden" && (
-          <Button type="button" className="fixed bottom-4 right-4 z-30 hidden h-11 gap-2 rounded-full shadow-lg lg:inline-flex" onClick={() => setTransientDock("bottom")}>
+          <Button type="button" className="fixed bottom-4 right-4 z-30 hidden gap-2 rounded-full shadow-lg lg:inline-flex" onClick={() => setTransientDock("bottom")}>
             <BookOpenText className="h-4 w-4" />Study
           </Button>
         )}

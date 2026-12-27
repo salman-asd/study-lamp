@@ -152,7 +152,7 @@ export function Combobox({
                     key={option.value}
                     type="button"
                     onClick={() => handleSelect(option)}
-                    className="flex w-full min-w-0 items-center rounded-sm px-2 py-1 text-left text-(length:--control-text) pointer-coarse:py-2.5 hover:bg-secondary"
+                    className="flex w-full min-w-0 items-center rounded-sm px-2 py-1 text-left text-(length:--control-text) hover:bg-secondary"
                   >
                     <Check
                       className={cn(

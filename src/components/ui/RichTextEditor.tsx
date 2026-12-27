@@ -460,22 +460,22 @@ function UrlPanel({
           }}
           placeholder={kind === "link" ? "Paste a link, e.g. https://example.com" : "Paste an image address (https://…)"}
           aria-label={kind === "link" ? "Link address" : "Image address"}
-          className="h-8 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-2 text-sm"
+          className="h-(--control-h) min-w-[12rem] flex-1 rounded-md border border-input bg-background px-2 text-(length:--control-text)"
         />
-        <button type="button" onClick={apply} className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground">
+        <button type="button" onClick={apply} className="h-(--control-h) rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground">
           {kind === "link" ? (existingHref ? "Update" : "Add link") : "Insert image"}
         </button>
         {kind === "link" && openTarget && (
-          <a href={openTarget} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1 rounded-md border border-input px-2 text-xs hover:bg-secondary">
+          <a href={openTarget} target="_blank" rel="noopener noreferrer" className="inline-flex h-(--control-h) items-center gap-1 rounded-md border border-input px-2 text-xs hover:bg-secondary">
             <ExternalLink className="h-3.5 w-3.5" /> Open
           </a>
         )}
         {kind === "link" && existingHref && (
-          <button type="button" onClick={removeLink} className="inline-flex h-8 items-center gap-1 rounded-md border border-input px-2 text-xs hover:bg-secondary">
+          <button type="button" onClick={removeLink} className="inline-flex h-(--control-h) items-center gap-1 rounded-md border border-input px-2 text-xs hover:bg-secondary">
             <Unlink className="h-3.5 w-3.5" /> Remove
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-secondary">
+        <button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-(--control-h) w-(--control-h) items-center justify-center rounded-md hover:bg-secondary">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>

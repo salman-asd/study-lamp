@@ -72,14 +72,14 @@ function LearningContent() {
         <PageHeader title={copy.title} info={<p>{copy.description}</p>} badge={<OfflineCopyBadge fromCache={fromCache} />} />
         <PlanSuggestions max={1} />
         <Tabs value={activeTab} onValueChange={handleTabChange}>
-          <TabsList aria-label="My Learning sections" className="max-w-full justify-start overflow-x-auto">
+          <TabsList aria-label="My Learning sections" className="grid h-auto w-full grid-cols-2 gap-0.5 sm:inline-flex sm:h-(--control-h) sm:w-auto sm:justify-start">
             {LEARNING_TAB_ORDER.map((tab) => {
               const Icon = TAB_ICONS[tab];
               return (
-                <TabsTrigger key={tab} value={tab} className="shrink-0 gap-1.5">
-                  <Icon className="h-4 w-4" aria-hidden="true" />
+                <TabsTrigger key={tab} value={tab} className="h-(--control-h) justify-center gap-1.5 sm:h-full">
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{TAB_LABELS[tab]}</span>
-                  <span className="rounded-full bg-background/70 px-1.5 text-xs font-medium tabular-nums text-muted-foreground">
+                  <span className="inline-flex items-center rounded-full bg-background/70 px-1.5 py-0.5 text-xs font-medium leading-none tabular-nums text-muted-foreground">
                     {counts[tab]}
                   </span>
                 </TabsTrigger>

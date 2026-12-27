@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/types";
 import { useAppChrome } from "./AppChromeContext";
 
-const footerRow = "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--control-text) font-medium text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary pointer-coarse:h-10";
+const footerRow = "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--control-text) font-medium text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary";
 
 /** Everything the old header held (except search and the add/import actions), pinned to the sidebar bottom. */
 export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean }) {

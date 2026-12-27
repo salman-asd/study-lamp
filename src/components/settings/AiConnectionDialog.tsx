@@ -397,7 +397,7 @@ export function AiConnectionDialog({
                 setModel("");
               }}
               disabled={isEdit}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              className="flex h-(--control-h) w-full rounded-md border border-input bg-background px-2.5 text-(length:--control-text)"
             >
               {AI_PROVIDERS.map(
                 (option) => (
@@ -513,7 +513,7 @@ export function AiConnectionDialog({
 
             <div className="flex gap-2">
               <Combobox
-                className="h-9 flex-1"
+                className="flex-1"
                 options={availableModels.map(
                   (m) => ({
                     value: m.id,

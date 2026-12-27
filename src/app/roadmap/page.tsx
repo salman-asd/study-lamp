@@ -952,13 +952,13 @@ function RoadmapContent() {
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex rounded-md border border-border bg-card p-0.5" role="group" aria-label="Roadmap view">
+                      <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border bg-card p-0.5" role="group" aria-label="Roadmap view">
                         {VIEWS.map((item) => (
                           <Button
                             key={item.id}
                             size="sm"
                             variant={view === item.id ? "secondary" : "ghost"}
-                            className="px-2.5 text-xs"
+                            className="h-full px-2.5 text-xs"
                             aria-pressed={view === item.id}
                             onClick={() => setView(item.id)}
                           >

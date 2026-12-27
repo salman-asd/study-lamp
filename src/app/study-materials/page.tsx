@@ -336,16 +336,18 @@ function StudyMaterialsContent() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
                   <Button type="button" variant={showFilters ? "secondary" : "ghost"} size="icon" className="sm:hidden" title="Filters" aria-label="Filters" aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}>
                     <SlidersHorizontal />
                   </Button>
-                  <Button type="button" variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" title="Grid view" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>
-                    <LayoutGrid />
-                  </Button>
-                  <Button type="button" variant={viewMode === "list" ? "secondary" : "ghost"} size="icon" title="List view" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>
-                    <List />
-                  </Button>
+                  <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
+                    <Button type="button" variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="Grid view" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>
+                      <LayoutGrid />
+                    </Button>
+                    <Button type="button" variant={viewMode === "list" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="List view" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>
+                      <List />
+                    </Button>
+                  </div>
                 </div>
           </div>
           <SelectedTagChips tags={tags} selectedTagIds={tagIds} onChange={setTagIds} />
@@ -433,7 +435,7 @@ function StudyMaterialsContent() {
           <Button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="h-11 rounded-full px-4 shadow-lg"
+            className="rounded-full px-3.5 shadow-lg"
             aria-label="Add material"
           >
             <Plus /> Add

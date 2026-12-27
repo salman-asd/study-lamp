@@ -185,13 +185,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         className="text-left"
       />
       <div className="mt-1 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-        <Button type="button" ref={cancelRef} variant="outline" className="h-11 w-full" onClick={cancelActive}>
+        <Button type="button" ref={cancelRef} variant="outline" className="w-full" onClick={cancelActive}>
           {labels.cancelLabel}
         </Button>
         <Button
           type="submit"
           variant={tone.buttonVariant}
-          className="h-11 w-full"
+          className="w-full"
         >
           {labels.confirmLabel}
         </Button>

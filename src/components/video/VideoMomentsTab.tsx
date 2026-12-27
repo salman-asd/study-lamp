@@ -127,7 +127,7 @@ export function VideoMomentsTab({
     <div className="space-y-3">
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={onBookmarkNow} loading={saving} loadingText="Saving…" className="sm:h-9">
+          <Button onClick={onBookmarkNow} loading={saving} loadingText="Saving…">
             <BookmarkIcon className="h-4 w-4" /> Bookmark this moment
           </Button>
           <span className="text-xs text-muted-foreground">
@@ -176,7 +176,7 @@ export function VideoMomentsTab({
                   <button
                     type="button"
                     onClick={() => handleSeek(row)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-secondary min-h-11 sm:min-h-9"
+                    className="flex min-h-(--control-h) min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-secondary"
                     aria-label={row.label ? `Jump to ${formatTimestamp(row.seconds)}: ${row.label}` : `Jump to ${formatTimestamp(row.seconds)}`}
                     title="Jump to this moment"
                   >
@@ -190,7 +190,7 @@ export function VideoMomentsTab({
                   {showFallback && (
                     <Link
                       href={fallbackHrefFor(row.seconds)}
-                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-secondary"
+                      className="inline-flex h-(--control-h) shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-secondary"
                     >
                       Open at this time <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </Link>

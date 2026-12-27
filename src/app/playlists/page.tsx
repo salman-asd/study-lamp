@@ -20,9 +20,11 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylistsLocalFirst, listPersonalVideos, recomputePlaylistSummary } from "@/lib/firestore/personalPlaylists";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { OfflineGuard } from "@/components/pwa/OfflineGuard";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import type { PersonalPlaylist, PersonalPlaylistVisibility } from "@/types";
 import { LayoutGrid, List as ListIcon, ListVideo, Plus, Search, SlidersHorizontal, X, Youtube } from "lucide-react";
 import { formatWatchTime } from "@/lib/utils";
@@ -50,6 +52,7 @@ export default function MyPlaylistsPage() {
 
 function MyPlaylistsContent() {
   const { user } = useAuth();
+  const { isOnline } = useConnectivity();
   const confirm = useConfirm();
   const router = useRouter();
   const pathname = usePathname();
@@ -191,7 +194,7 @@ function MyPlaylistsContent() {
 
   return (
     <AppShell>
-      <Page width="full">
+      <Page width="full" className="max-sm:pb-14">
         <PageHeader
           title="Playlists"
           info={<p>{isViewingOther ? "Managing this student's personal playlists as admin." : "Private to you: no other student can see these."}</p>}
@@ -205,13 +208,15 @@ function MyPlaylistsContent() {
               </span>
             )}
           </>}
-          actions={<>
-            {!isViewingOther && <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus className="h-4 w-4" /> Add Video</Button>}
-            <OfflineGuard reason="Importing playlists needs an internet connection">
-              <Button asChild variant="outline" data-tour="pl-import"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import Playlist</Link></Button>
-            </OfflineGuard>
-            <Button onClick={() => setDialogOpen(true)} data-tour="pl-new"><Plus className="h-4 w-4" /> New Playlist</Button>
-          </>}
+          actions={
+            <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
+              {!isViewingOther && <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus /> Add Video</Button>}
+              <OfflineGuard reason="Importing playlists needs an internet connection">
+                <Button asChild variant="outline" data-tour="pl-import"><Link href="/playlists/import"><Youtube /> Import Playlist</Link></Button>
+              </OfflineGuard>
+              <Button onClick={() => setDialogOpen(true)} data-tour="pl-new"><Plus /> New Playlist</Button>
+            </div>
+          }
         />
 
         {/* Toolbar: search + sort stay visible; the rest lives in one Filters popover. */}
@@ -225,7 +230,7 @@ function MyPlaylistsContent() {
               <Popover>
                 <PopoverTrigger asChild>
                   <Button variant="outline" className="gap-2" data-tour="pl-filters">
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden /> Filters
+                    <SlidersHorizontal aria-hidden /> Filters
                     {activeFilterCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{activeFilterCount}</span>}
                   </Button>
                 </PopoverTrigger>
@@ -252,14 +257,14 @@ function MyPlaylistsContent() {
                 </PopoverContent>
               </Popover>
               <Select value={sort} onValueChange={(value) => setSort(value as PersonalPlaylistSort)}>
-                <SelectTrigger className="w-44" aria-label="Sort playlists"><SelectValue placeholder="Sort" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort playlists"><SelectValue placeholder="Sort" /></SelectTrigger>
                 <SelectContent>
                   {(Object.keys(PERSONAL_PLAYLIST_SORT_LABELS) as PersonalPlaylistSort[]).map((key) => <SelectItem key={key} value={key}>{PERSONAL_PLAYLIST_SORT_LABELS[key]}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Layout">
-                <Button variant={view === "grid" ? "secondary" : "ghost"} size="icon" onClick={() => changeView("grid")} aria-label="Grid view" aria-pressed={view === "grid"}><LayoutGrid className="h-4 w-4" /></Button>
-                <Button variant={view === "list" ? "secondary" : "ghost"} size="icon" onClick={() => changeView("list")} aria-label="List view" aria-pressed={view === "list"}><ListIcon className="h-4 w-4" /></Button>
+              <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
+                <Button variant={view === "grid" ? "secondary" : "ghost"} size="icon" className="h-full w-6" onClick={() => changeView("grid")} aria-label="Grid view" aria-pressed={view === "grid"}><LayoutGrid /></Button>
+                <Button variant={view === "list" ? "secondary" : "ghost"} size="icon" className="h-full w-6" onClick={() => changeView("list")} aria-label="List view" aria-pressed={view === "list"}><ListIcon /></Button>
               </div>
             </div>
           </div>
@@ -329,6 +334,29 @@ function MyPlaylistsContent() {
           </div>
         )}
       </Page>
+
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" className="rounded-full px-3.5 shadow-lg" aria-label="Add">
+              <Plus /> Add
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top" className="w-48">
+            {!isViewingOther && (
+              <DropdownMenuItem onSelect={() => setSaveVideoOpen(true)}>
+                <Plus className="h-4 w-4" /> Add video
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
+              <ListVideo className="h-4 w-4" /> Add playlist
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!isOnline} onSelect={() => { if (isOnline) router.push("/playlists/import"); }}>
+              <Youtube className="h-4 w-4" /> Import playlist
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
 
       {!isViewingOther && <QuickAddVideoDialog
         ownerId={ownerId}
