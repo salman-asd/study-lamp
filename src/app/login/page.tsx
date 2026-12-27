@@ -2,14 +2,16 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, Flame, GraduationCap, MailCheck } from "lucide-react";
+import { Eye, EyeOff, MailCheck } from "lucide-react";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { friendlyAuthError } from "@/lib/authErrors";
 import { resendCooldownRemaining } from "@/lib/emailVerification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
+import { LoginShowcase } from "@/components/auth/LoginShowcase";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { toast } from "sonner";
 
 type Mode = "login" | "register" | "reset" | "verify";
@@ -21,6 +23,7 @@ export default function LoginPage() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [name, setName] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [googleSubmitting, setGoogleSubmitting] = React.useState(false);
   // Email-verification screen state.
@@ -123,131 +126,116 @@ export default function LoginPage() {
     }
   }
 
+  const titles: Record<Mode, [string, string]> = {
+    login: ["Welcome back", "Sign in to pick up where you left off."],
+    register: ["Create your account", "Set up your own learning library."],
+    reset: ["Reset your password", "We’ll email you a reset link."],
+    verify: ["Check your email", "One more step before you can sign in."],
+  };
+  const [title, subtitle] = titles[mode];
+  const busy = submitting || googleSubmitting;
+  const switchMode = (next: Mode) => {
+    setVerifyNotice(null);
+    setShowPassword(false);
+    setMode(next);
+  };
+  const link = "cursor-pointer rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  // Taller controls for this page only, via the app's shared control variables.
+  // 16px text also stops iOS from zooming into a focused field.
+  const field = "rounded-xl px-3.5";
+
   return (
-    <div className="grid min-h-screen md:grid-cols-2">
-      {/* Brand panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground md:flex">
-        <div className="flex items-center gap-2">
-          <BookOpen className="h-6 w-6 text-accent" />
-          <span className="font-display text-xl font-semibold">Study Lamp</span>
-        </div>
-        <div className="space-y-6">
-          <h1 className="font-display text-4xl font-semibold leading-tight">
-            Every lesson,
-            <br /> one quiet desk.
-          </h1>
-          <p className="max-w-sm text-primary-foreground/75">
-            Organize the videos you&apos;re learning from, pick up exactly where you left off,
-            and keep notes and bookmarks next to every lesson.
-          </p>
-          <div className="flex gap-6 pt-4 text-sm text-primary-foreground/70">
-            <div className="flex items-center gap-2"><GraduationCap className="h-4 w-4 text-accent" /> Track every lesson</div>
-            <div className="flex items-center gap-2"><Flame className="h-4 w-4 text-accent" /> Keep your streak</div>
+    <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <LoginShowcase />
+
+      <main className="relative flex min-w-0 flex-col px-[clamp(1.25rem,5vw,4rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] [--control-h:3.25rem] [--control-text:1rem]">
+        {/* Lamp glow behind the form on small screens, where the side panel is hidden. */}
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(60%_100%_at_50%_0%,hsl(var(--accent)/0.16),transparent)] lg:hidden" />
+        <header className="relative flex items-center justify-between">
+          <div className="flex items-center gap-2 lg:invisible">
+            <BrandMark />
+            <span className="font-display text-lg font-semibold">Study Lamp</span>
           </div>
-        </div>
-        <p className="text-xs text-primary-foreground/50">External videos only — nothing is ever uploaded here.</p>
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-accent/10 blur-3xl" />
-      </div>
+          <ThemeToggle />
+        </header>
 
-      {/* Form panel */}
-      <div className="flex items-center justify-center p-6">
-        <Card className="w-full max-w-sm border-none shadow-none sm:border sm:shadow-sm">
-          <CardContent className="pt-6">
-            <div className="mb-6 flex items-center gap-2 md:hidden">
-              <BookOpen className="h-5 w-5 text-accent" />
-              <span className="font-display text-lg font-semibold">Study Lamp</span>
+        <div className="relative mx-auto flex w-full max-w-[26rem] flex-1 flex-col justify-center py-8">
+          <h1 className="font-display text-[clamp(1.875rem,1.4rem+1.8vw,2.5rem)] font-semibold leading-tight">{title}</h1>
+          <p className="mt-2 text-base text-muted-foreground">{subtitle}</p>
+
+          {mode === "verify" && (
+            <div className="mt-6 space-y-3">
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-secondary/50 p-4 text-sm">
+                <MailCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+                <div className="space-y-1">
+                  <p>We sent a verification link to <strong className="break-all">{email || "your email"}</strong>.</p>
+                  <p className="text-muted-foreground">Open it, then come back here and sign in. Can’t find it? Check your spam folder.</p>
+                </div>
+              </div>
+              {verifyNotice && <p role="status" className="text-sm text-destructive">{verifyNotice}</p>}
             </div>
+          )}
 
-            <h2 className="font-display text-2xl font-semibold">
-              {mode === "login" && "Welcome back"}
-              {mode === "register" && "Create your account"}
-              {mode === "reset" && "Reset your password"}
-              {mode === "verify" && "Check your email"}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {mode === "login" && "Sign in to continue learning."}
-              {mode === "register" && "Set up your personal learning library."}
-              {mode === "reset" && "We&apos;ll email you a reset link."}
-              {mode === "verify" && "One more step before you can sign in."}
-            </p>
-
-            {mode !== "verify" && (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-6 w-full"
-              disabled={googleSubmitting || submitting}
-              onClick={onGoogleClick}
-            >
-              <GoogleIcon className="h-4 w-4" />
-              {googleSubmitting ? "Connecting…" : "Continue with Google"}
-            </Button>
-            )}
-
-            {mode === "verify" && (
-              <div className="mt-6 space-y-4">
-                <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/50 p-3 text-sm">
-                  <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
-                  <div className="space-y-1">
-                    <p>We sent a verification link to <strong className="break-all">{email || "your email"}</strong>.</p>
-                    <p className="text-muted-foreground">Open it, then come back here and sign in. Can&apos;t find it? Check your spam folder.</p>
-                  </div>
-                </div>
-                {verifyNotice && <p role="status" className="text-sm text-destructive">{verifyNotice}</p>}
-              </div>
-            )}
-
-            {mode !== "reset" && mode !== "verify" && (
-              <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
-                <div className="h-px flex-1 bg-border" />
-                or
-                <div className="h-px flex-1 bg-border" />
-              </div>
-            )}
-
-            <form onSubmit={onSubmit} className={mode === "reset" ? "mt-6 space-y-4" : "space-y-4"}>
-              {mode === "register" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="name">Name</Label>
-                  <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" required />
-                </div>
-              )}
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />
-              </div>
-              {mode !== "reset" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="password">{mode === "verify" ? "Your password (to sign in or resend)" : "Password"}</Label>
-                  <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required minLength={6} />
-                </div>
-              )}
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? "Please wait…" : mode === "login" ? "Sign in" : mode === "register" ? "Create account" : mode === "verify" ? "I've verified — sign in" : "Send reset link"}
+          {(mode === "login" || mode === "register") && (
+            <>
+              <Button type="button" variant="outline" className="mt-8 w-full gap-2.5 rounded-xl" disabled={busy} loading={googleSubmitting} loadingText="Connecting…" onClick={onGoogleClick}>
+                <GoogleIcon className="!size-5" />
+                Continue with Google
               </Button>
-              {mode === "verify" && (
-                <Button type="button" variant="outline" className="w-full" disabled={submitting || cooldownMs > 0 || !password} onClick={onResend}>
-                  {cooldownMs > 0 ? `Resend email in ${Math.ceil(cooldownMs / 1000)}s` : "Resend verification email"}
-                </Button>
-              )}
-            </form>
+              <div className="my-6 flex items-center gap-3 text-sm text-muted-foreground">
+                <div className="h-px flex-1 bg-border" />
+                or use email
+                <div className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          )}
 
-            <div className="mt-4 flex flex-col gap-1 text-center text-sm text-muted-foreground">
-              {mode === "login" && (
-                <>
-                  <button className="hover:text-foreground" onClick={() => setMode("reset")}>Forgot your password?</button>
-                  <button className="hover:text-foreground" onClick={() => setMode("register")}>New here? Create an account</button>
-                </>
-              )}
-              {mode !== "login" && (
-                <button className="hover:text-foreground" onClick={() => { setVerifyNotice(null); setMode("login"); }}>
-                  {mode === "verify" ? "Use a different email" : "Back to sign in"}
-                </button>
-              )}
+          <form onSubmit={onSubmit} className={mode === "reset" || mode === "verify" ? "mt-8 space-y-5" : "space-y-5"}>
+            {mode === "register" && (
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" className={field} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" required />
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" className={field} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />
             </div>
-          </CardContent>
-        </Card>
-      </div>
+            {mode !== "reset" && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="password">{mode === "verify" ? "Password (to sign in or resend)" : "Password"}</Label>
+                  {mode === "login" && (
+                    <button type="button" className={`${link} text-sm`} onClick={() => switchMode("reset")}>Forgot password?</button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Input id="password" type={showPassword ? "text" : "password"} className={`${field} pr-14`} autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 6 characters" : "Your password"} required minLength={6} />
+                  <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 flex w-12 cursor-pointer items-center justify-center rounded-r-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {showPassword ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
+                  </button>
+                </div>
+              </div>
+            )}
+            <Button type="submit" className="w-full rounded-xl font-semibold" disabled={busy} loading={submitting} loadingText="Please wait…">
+              {mode === "login" ? "Sign in" : mode === "register" ? "Create account" : mode === "verify" ? "I’ve verified, sign in" : "Send reset link"}
+            </Button>
+            {mode === "verify" && (
+              <Button type="button" variant="outline" className="w-full rounded-xl" disabled={submitting || cooldownMs > 0 || !password} onClick={onResend}>
+                {cooldownMs > 0 ? `Resend email in ${Math.ceil(cooldownMs / 1000)}s` : "Resend verification email"}
+              </Button>
+            )}
+          </form>
+
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            {mode === "login" && "New to Study Lamp? "}
+            {mode === "register" && "Already have an account? "}
+            <button type="button" className={link} onClick={() => switchMode(mode === "login" ? "register" : "login")}>
+              {mode === "login" ? "Create an account" : mode === "register" ? "Sign in" : mode === "verify" ? "Use a different email" : "Back to sign in"}
+            </button>
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

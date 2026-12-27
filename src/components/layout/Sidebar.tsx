@@ -9,6 +9,7 @@ import {
   FileText, DatabaseBackup, CalendarRange, Database, SlidersHorizontal, NotebookPen, Bookmark,
   PanelLeftClose, PanelLeftOpen, type LucideIcon,
 } from "lucide-react";
+import { BrandMark } from "@/components/brand/BrandMark";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -78,7 +79,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       {rail ? (
         <div className="flex flex-col items-center gap-3">
           <Link href="/dashboard" aria-label="Study Lamp home" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-secondary">
-            <BookOpenCheck className="h-6 w-6 text-accent" />
+            <BrandMark />
           </Link>
           <RailTip label={`Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`} enabled>
             <button
@@ -96,7 +97,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       ) : (
         <div className={cn("flex items-center justify-between gap-2 px-2", showClose && "pr-10")}>
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2" onClick={onClose}>
-            <BookOpenCheck className="h-6 w-6 shrink-0 text-accent" />
+            <BrandMark />
             <span className="truncate font-display text-base font-semibold tracking-tight">Study Lamp</span>
           </Link>
           {onToggleCollapsed && !showClose && (

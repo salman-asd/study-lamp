@@ -77,11 +77,11 @@ async function main() {
     throw new Error("No PNG icons found in public/icons/");
   }
   const required = [
-    "icon-192.v2.png",
-    "icon-512.v2.png",
-    "icon-maskable-512.v2.png",
-    "icon-monochrome-512.v2.png",
-    "apple-touch-icon.v2.png",
+    "icon-192.v3.png",
+    "icon-512.v3.png",
+    "icon-maskable-512.v3.png",
+    "icon-monochrome-512.v3.png",
+    "apple-touch-icon.v3.png",
   ];
   for (const req of required) {
     if (!pngs.includes(req)) {

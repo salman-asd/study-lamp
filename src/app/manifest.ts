@@ -28,10 +28,10 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     },
     icons: [
-      { src: "/icons/icon-192.v2.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-512.v2.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-maskable-512.v2.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-      { src: "/icons/icon-monochrome-512.v2.png", sizes: "512x512", type: "image/png", purpose: "monochrome" },
+      { src: "/icons/icon-192.v3.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/icon-512.v3.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/icon-maskable-512.v3.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icons/icon-monochrome-512.v3.png", sizes: "512x512", type: "image/png", purpose: "monochrome" },
     ],
     screenshots: [
       {
@@ -54,25 +54,25 @@ export default function manifest(): MetadataRoute.Manifest {
         name: "New Note",
         short_name: "New Note",
         url: "/notes?new=1",
-        icons: [{ src: "/icons/icon-192.v2.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.v3.png", sizes: "192x192", type: "image/png" }],
       },
       {
         name: "Study Materials",
         short_name: "Materials",
         url: "/study-materials",
-        icons: [{ src: "/icons/icon-192.v2.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.v3.png", sizes: "192x192", type: "image/png" }],
       },
       {
         name: "Continue Learning",
         short_name: "Continue",
         url: "/learning",
-        icons: [{ src: "/icons/icon-192.v2.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.v3.png", sizes: "192x192", type: "image/png" }],
       },
       {
         name: "Goals",
         short_name: "Goals",
         url: "/goals",
-        icons: [{ src: "/icons/icon-192.v2.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.v3.png", sizes: "192x192", type: "image/png" }],
       },
     ],
   };
