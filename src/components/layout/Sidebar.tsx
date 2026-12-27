@@ -243,7 +243,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 cursor-pointer bg-black/50 motion-safe:animate-in motion-safe:fade-in" onClick={onClose} />
-          <div className="absolute left-0 top-0 flex h-dvh w-72 max-w-[85vw] flex-col bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left motion-safe:duration-200">
+          <div className="absolute left-0 top-0 flex h-dvh w-72 max-w-[85vw] flex-col overflow-hidden rounded-r-2xl border-r border-border bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left motion-safe:duration-200">
             <button className="absolute right-3 top-[calc(env(safe-area-inset-top)+1rem)] z-10 cursor-pointer p-1" onClick={onClose} aria-label="Close menu">
               <X className="h-5 w-5" />
             </button>
