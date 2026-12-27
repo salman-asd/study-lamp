@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH,
-  buildCaptureSaveMessage, cleanTags, domainOf, extractSharedLinkPayload, findCategoryByName, findDuplicate,
+  buildCaptureSaveMessage, cleanTags, domainOf, extractSharedLinkPayload, faviconUrlOf, findCategoryByName, findDuplicate,
   groupLinks, isHttpUrl, isUncategorizedLink, letterAvatar, linkCategoryLabel, linkCreatedAtMillis,
   linkMatchesCategoryFilter,
   linkRestoreFields, normalizeUrl, parseTagList, planTagAddition, resolveCategoryName, sanitizeUrl, searchLinks,
@@ -62,6 +62,10 @@ describe("links: domain helpers", () => {
     assert.equal(letterAvatar("https://docs.python.org"), "D");
     assert.equal(letterAvatar("nonsense"), "?");
     assert.equal(letterAvatar(""), "?");
+    assert.equal(faviconUrlOf("https://www.example.com/a"), "https://www.google.com/s2/favicons?domain=example.com&sz=64");
+    assert.equal(faviconUrlOf("https://docs.python.org/3/", 32), "https://www.google.com/s2/favicons?domain=docs.python.org&sz=32");
+    assert.equal(faviconUrlOf("not a url"), null);
+    assert.equal(faviconUrlOf(""), null);
   });
 });
 

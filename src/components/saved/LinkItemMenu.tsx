@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Copy, FolderInput, Link2, MoreHorizontal, PencilLine, Trash2, X } from "lucide-react";
+import { CheckSquare, Copy, FolderInput, Link2, MoreHorizontal, PencilLine, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -16,7 +16,9 @@ import type { Category, LinkBookmark } from "@/types";
  */
 export function LinkItemMenu({
   link,
+  selected,
   categories,
+  onToggleSelect,
   onEdit,
   onMoveToCategory,
   onOpenStepDialog,
@@ -26,7 +28,9 @@ export function LinkItemMenu({
   triggerClassName,
 }: {
   link: LinkBookmark;
+  selected: boolean;
   categories: Category[];
+  onToggleSelect: () => void;
   onEdit: () => void;
   onMoveToCategory: (categoryId: string | null) => void;
   onOpenStepDialog: () => void;
@@ -50,6 +54,9 @@ export function LinkItemMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem onSelect={onToggleSelect}>
+          <CheckSquare className="h-4 w-4" /> {selected ? "Deselect" : "Select"}
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={onEdit}>
           <PencilLine className="h-4 w-4" /> Edit
         </DropdownMenuItem>

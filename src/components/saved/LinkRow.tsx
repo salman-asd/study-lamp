@@ -2,19 +2,22 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ExternalLink, Link2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Link2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SyncDot } from "@/components/pwa/SyncDot";
-import { domainOf, letterAvatar, safeOpenHref } from "@/lib/links";
+import { domainOf, safeOpenHref } from "@/lib/links";
 import type { LinkStepRef } from "@/lib/linkStepRef";
 import type { Category, LinkBookmark } from "@/types";
+import { ClampedTitleTooltip } from "./ClampedTitleTooltip";
 import { LinkCategoryChip } from "./LinkCategoryChip";
 import { LinkItemMenu } from "./LinkItemMenu";
+import { LinkSiteIcon } from "./LinkSiteIcon";
 
 /**
  * Compact list row: one line for the title, one for domain, category and
- * tags. The note is hidden on phones and "Open" becomes an icon-only button.
+ * tags. Checkboxes appear on the left only while selection mode is active
+ * (`anySelected`); clicking anywhere on the row opens the link normally or
+ * toggles selection in selection mode.
  */
 export function LinkRow({
   link,
@@ -53,44 +56,57 @@ export function LinkRow({
   const tags = link.tags ?? [];
   const visibleTags = tags.slice(0, 3);
   const extraTags = tags.length - visibleTags.length;
-  const showCheckbox = selected || anySelected;
-  const checkboxClass = showCheckbox
-    ? "opacity-100"
-    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100";
 
   return (
     <li
-      className={`group flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 transition-colors hover:border-ring/40 ${selected ? "border-primary/60 bg-primary/5" : ""}`}
+      className={`group relative flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-2.5 py-2 transition-colors hover:border-ring/40 has-[.row-link:focus-visible]:ring-2 has-[.row-link:focus-visible]:ring-ring ${anySelected ? "cursor-pointer" : ""} ${selected ? "border-primary/60 bg-primary/5" : ""}`}
     >
-      <div className={`-ml-1 flex h-(--control-h) w-(--control-h) shrink-0 items-center justify-center transition-opacity ${checkboxClass}`}>
-        <Checkbox
-          checked={selected}
-          onCheckedChange={() => onToggle()}
-          aria-label={`Select ${title}`}
+      {anySelected && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-pressed={selected}
+          aria-label={selected ? `Deselect ${title}` : `Select ${title}`}
+          className="row-link absolute inset-0 z-0 cursor-pointer rounded-lg focus-visible:outline-none"
         />
-      </div>
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-secondary font-display text-sm font-semibold text-foreground"
-      >
-        {letterAvatar(link.url)}
-      </span>
+      )}
+      {anySelected && (
+        <div className="relative z-10 -ml-1 flex h-(--control-h) w-(--control-h) shrink-0 items-center justify-center">
+          <Checkbox
+            checked={selected}
+            onCheckedChange={() => onToggle()}
+            aria-label={`Select ${title}`}
+          />
+        </div>
+      )}
+      <LinkSiteIcon url={link.url} size="lg" />
 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          {href ? (
+          {anySelected ? (
+            <ClampedTitleTooltip
+              title={title}
+              lines={1}
+              onClick={onToggle}
+              className="max-w-full cursor-pointer text-sm font-medium"
+            />
+          ) : href ? (
             <a
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-w-0 truncate text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="row-link group/title min-w-0 max-w-full focus-visible:outline-none after:absolute after:inset-0 after:content-['']"
             >
-              {title}
+              <ClampedTitleTooltip
+                title={title}
+                lines={1}
+                className="text-sm font-medium group-hover/title:underline group-focus-visible/title:underline"
+              />
             </a>
           ) : (
-            <span className="min-w-0 truncate text-sm font-medium">{title}</span>
+            <ClampedTitleTooltip title={title} lines={1} className="max-w-full text-sm font-medium" />
           )}
-          <SyncDot kind="link" id={link.id} className="shrink-0" />
+          <SyncDot kind="link" id={link.id} className="relative z-10 shrink-0" />
         </div>
 
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">
@@ -99,7 +115,8 @@ export function LinkRow({
           {stepRef && (
             <Link
               href={stepRef.href}
-              className="inline-flex min-w-0 shrink items-center gap-0.5 rounded-full border border-accent/40 bg-accent/10 px-1.5 py-px text-xs font-medium text-foreground hover:bg-accent/20"
+              tabIndex={anySelected ? -1 : undefined}
+              className={`inline-flex min-w-0 shrink items-center gap-0.5 rounded-full border border-accent/40 bg-accent/10 px-1.5 py-px text-xs font-medium text-foreground hover:bg-accent/20 ${anySelected ? "pointer-events-none" : "relative z-10"}`}
             >
               <Link2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span className="min-w-0 truncate">{stepRef.roadmapLabel} · {stepRef.label}</span>
@@ -109,8 +126,9 @@ export function LinkRow({
             <button
               key={tag}
               type="button"
+              tabIndex={anySelected ? -1 : undefined}
               onClick={() => onTagClick(tag)}
-              className="shrink-0 rounded-full bg-secondary px-1.5 py-px text-xs text-secondary-foreground transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={`shrink-0 rounded-full bg-secondary px-1.5 py-px text-xs text-secondary-foreground transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${anySelected ? "pointer-events-none" : "relative z-10"}`}
               aria-label={`Filter by tag ${tag}`}
             >
               #{tag}
@@ -131,18 +149,12 @@ export function LinkRow({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        {href && (
-          <Button asChild variant="outline" size="icon" className="sm:w-auto sm:px-3">
-            <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title}`}>
-              <span className="hidden sm:inline">Open</span>
-              <ExternalLink />
-            </a>
-          </Button>
-        )}
+      <div className="relative z-10 flex shrink-0 items-center">
         <LinkItemMenu
           link={link}
+          selected={selected}
           categories={categories}
+          onToggleSelect={onToggle}
           onEdit={onEdit}
           onMoveToCategory={onMoveToCategory}
           onOpenStepDialog={onOpenStepDialog}

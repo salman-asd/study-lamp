@@ -479,7 +479,7 @@ export function ImportBookmarksDialog({
   async function copyAddress(address: string) {
     try {
       await navigator.clipboard.writeText(address);
-      toast.success("Address copied");
+      toast.success(`Copied ${address} — paste it into a new tab's address bar.`);
     } catch {
       toast.error("Couldn't copy the address. Select it and copy it manually.");
     }
@@ -691,15 +691,23 @@ export function ImportBookmarksDialog({
             </ol>
             {guide.address && (
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 p-2">
-                <code className="min-w-0 flex-1 truncate text-xs">{guide.address}</code>
+                <button
+                  type="button"
+                  onClick={() => void copyAddress(guide.address as string)}
+                  title="Copy address to paste in a new tab"
+                  className="min-w-0 flex-1 truncate text-left font-mono text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {guide.address}
+                </button>
                 <Button type="button" variant="outline" size="sm" onClick={() => void copyAddress(guide.address as string)}>
                   <Copy /> Copy address
                 </Button>
               </div>
             )}
             <p className="rounded-md border border-border bg-muted/30 p-2.5 text-xs text-muted-foreground">
-              The exported file usually goes to your Downloads folder and ends in <code>.html</code>. Study Lamp
-              cannot open browser pages such as <code>chrome://</code> for you — copy the address into your browser.
+              The exported file usually goes to your Downloads folder and ends in <code>.html</code>. Browsers block
+              websites from opening internal pages like <code>edge://</code> or <code>chrome://</code> directly —
+              click <strong>Copy address</strong> and paste it into a new tab&apos;s address bar.
             </p>
             {guide.helpUrl && (
               <a

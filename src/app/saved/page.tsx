@@ -10,6 +10,9 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { usePlan } from "@/components/plan/PlanProvider";
 import { listLinksLocalFirst } from "@/lib/firestore/links";
 import { listCategories } from "@/lib/firestore/categoriesTags";
@@ -94,6 +97,7 @@ function SavedContent() {
   const [editLink, setEditLink] = React.useState<LinkBookmark | null>(null);
   const [addPrefill, setAddPrefill] = React.useState<AddLinkPrefill | undefined>(undefined);
   const [importOpen, setImportOpen] = React.useState(false);
+  const [selectionActive, setSelectionActive] = React.useState(false);
 
   function openAdd(prefill?: AddLinkPrefill) {
     setEditLink(null);
@@ -120,22 +124,24 @@ function SavedContent() {
                 type="button"
                 variant="outline"
                 size="sm"
+                className="hidden sm:inline-flex"
                 aria-label="Import bookmarks"
                 title="Import bookmarks"
                 onClick={() => setImportOpen(true)}
               >
                 <Upload />
-                <span className="hidden sm:inline">Import bookmarks</span>
+                <span>Import bookmarks</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
+                className="hidden sm:inline-flex"
                 aria-label="Add link"
                 title="Add link"
                 onClick={() => openAdd()}
               >
                 <Plus />
-                <span className="hidden sm:inline">Add link</span>
+                <span>Add link</span>
               </Button>
             </>
           }
@@ -153,7 +159,28 @@ function SavedContent() {
           onOpenAdd={() => openAdd()}
           onOpenImport={() => setImportOpen(true)}
           onEditLink={openEdit}
+          onSelectionActiveChange={setSelectionActive}
         />
+
+        {!selectionActive && (
+          <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" className="rounded-full px-3.5 shadow-lg" aria-label="Add or import links">
+                  <Plus /> Add
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top" className="w-48">
+                <DropdownMenuItem onSelect={() => openAdd()}>
+                  <Plus className="h-4 w-4" /> Add link
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                  <Upload className="h-4 w-4" /> Import bookmarks
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
 
         <AddLinkDialog
           open={addOpen}

@@ -111,6 +111,14 @@ export function letterAvatar(url: string): string {
   return letter || "?";
 }
 
+/** Public favicon URL for a link's domain, or null when no valid domain exists. */
+export function faviconUrlOf(url: string, size = 64): string | null {
+  const domain = domainOf(url);
+  if (!domain) return null;
+  const clampedSize = Math.max(16, Math.min(256, Math.round(size)));
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=${clampedSize}`;
+}
+
 export function cleanTags(tags: string[] | undefined): string[] {
   if (!tags) return [];
   const seen = new Set<string>();

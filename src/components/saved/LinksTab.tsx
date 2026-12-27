@@ -59,6 +59,7 @@ export function LinksTab({
   onOpenAdd,
   onOpenImport,
   onEditLink,
+  onSelectionActiveChange,
 }: {
   uid: string | undefined;
   links: LinkBookmark[];
@@ -73,6 +74,7 @@ export function LinksTab({
   onOpenAdd: () => void;
   onOpenImport: () => void;
   onEditLink: (link: LinkBookmark) => void;
+  onSelectionActiveChange?: (active: boolean) => void;
 }) {
   const searchParams = useSearchParams();
   const [query, setQuery] = React.useState(() => searchParams.get("q") ?? "");
@@ -217,6 +219,10 @@ export function LinksTab({
   }
 
   const selectedIds = React.useMemo(() => Array.from(selected), [selected]);
+  const selectionActive = selected.size > 0;
+  React.useEffect(() => {
+    onSelectionActiveChange?.(selectionActive);
+  }, [selectionActive, onSelectionActiveChange]);
   const allRenderedSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
 
   function toggleSelected(id: string) {
@@ -297,7 +303,7 @@ export function LinksTab({
     return <LinkRow key={link.id} {...shared} />;
   }
 
-  const gridClass = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+  const gridClass = "grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]";
   const listClass = "space-y-2";
 
   return (
@@ -347,8 +353,8 @@ export function LinksTab({
 
       {loading ? (
         <div className={viewMode === "grid" ? gridClass : listClass} aria-hidden="true">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className={viewMode === "grid" ? "h-36 w-full" : "h-16 w-full"} />
+          {Array.from({ length: viewMode === "grid" ? 8 : 4 }).map((_, index) => (
+            <Skeleton key={index} className={viewMode === "grid" ? "h-28 w-full" : "h-16 w-full"} />
           ))}
         </div>
       ) : links.length === 0 ? (
@@ -374,7 +380,7 @@ export function LinksTab({
           )}
         </div>
       ) : (
-        <div className={selected.size > 0 ? "pb-24 sm:pb-0" : undefined}>
+        <div className={selected.size > 0 ? "pb-24 sm:pb-0" : "pb-16 sm:pb-0"}>
           {allGroups ? (
             <div className="space-y-4">
               {allGroups.map((section) => {

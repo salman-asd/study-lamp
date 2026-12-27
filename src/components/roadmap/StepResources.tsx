@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { domainOf, letterAvatar, MAX_TITLE_LENGTH, safeOpenHref, sanitizeUrl, searchLinks } from "@/lib/links";
+import { domainOf, MAX_TITLE_LENGTH, safeOpenHref, sanitizeUrl, searchLinks } from "@/lib/links";
 import { addLink, listLinks, updateLink } from "@/lib/firestore/links";
 import { linkStepPatch, linksForStep, stepRefFor } from "@/lib/linkStepRef";
+import { LinkSiteIcon } from "@/components/saved/LinkSiteIcon";
 import type { LearningRoadmap, LinkBookmark, RoadmapStep } from "@/types";
 
 /**
@@ -170,9 +171,7 @@ export function StepResources({
             const href = safeOpenHref(link.url);
             return (
               <li key={link.id} className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs">
-                <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-secondary text-xs font-semibold">
-                  {letterAvatar(link.url)}
-                </span>
+                <LinkSiteIcon url={link.url} size="sm" />
                 <span className="min-w-0 flex-1">
                   {href ? (
                     <a href={href} target="_blank" rel="noopener noreferrer" className="block truncate font-medium hover:underline">{link.title}</a>
@@ -234,7 +233,7 @@ export function StepResources({
                         onClick={() => void handleAttach(link)}
                         className="flex min-h-(--control-h) w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-secondary disabled:opacity-50"
                       >
-                        <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-secondary text-xs font-semibold">{letterAvatar(link.url)}</span>
+                        <LinkSiteIcon url={link.url} size="sm" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{link.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">{domainOf(link.url)}</span>
