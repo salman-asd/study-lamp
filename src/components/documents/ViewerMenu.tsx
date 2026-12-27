@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { BookOpenText, ChevronDown, PanelsTopLeft } from "lucide-react";
+import { BookOpenText, Check, ChevronDown, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -31,15 +31,27 @@ export function ViewerChoiceItems({ options, active, isDefault, typeLabel, onJus
   return (
     <div className={className}>
       <DropdownMenuLabel>View</DropdownMenuLabel>
-      {options.map((kind) => (
-        <DropdownMenuItem key={kind} className="items-start gap-2" onSelect={() => onJustThisDocument(kind)}>
-          <span className={`mt-1 h-3 w-3 shrink-0 rounded-full border ${active === kind ? "border-4 border-primary" : "border-muted-foreground"}`} aria-hidden />
-          <span>
-            <span className="block">{COPY[kind].name}{active === kind && <span className="sr-only"> (selected)</span>}</span>
-            <span className="block text-xs text-muted-foreground">{COPY[kind].detail}</span>
-          </span>
-        </DropdownMenuItem>
-      ))}
+      {options.map((kind) => {
+        const isSelected = active === kind;
+        return (
+          <DropdownMenuItem
+            key={kind}
+            className={isSelected ? "items-start gap-2 bg-secondary text-primary" : "items-start gap-2"}
+            onSelect={() => onJustThisDocument(kind)}
+          >
+            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
+              {isSelected && <Check className="h-4 w-4" />}
+            </span>
+            <span>
+              <span className={isSelected ? "block font-medium" : "block"}>
+                {COPY[kind].name}
+                {isSelected && <span className="sr-only"> (selected)</span>}
+              </span>
+              <span className="block text-xs text-muted-foreground">{COPY[kind].detail}</span>
+            </span>
+          </DropdownMenuItem>
+        );
+      })}
       {!isDefault && <DropdownMenuItem onSelect={() => onUseForAll(active)}>Always use this for {typeLabel}</DropdownMenuItem>}
       <DropdownMenuSeparator />
     </div>

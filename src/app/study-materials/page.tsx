@@ -290,14 +290,14 @@ function StudyMaterialsContent() {
 
   return (
     <AppShell>
-      <Page width="content">
+      <Page width="content" className="max-sm:pb-16">
         <PageHeader
           title="Study Materials"
           info={<p>Your PDFs, Word documents, and spreadsheets.</p>}
           badge={<OfflineCopyBadge fromCache={fromCache} />}
           actions={
-            <OfflineGuard reason="Importing files requires Google Drive">
-              <Button onClick={() => setImportOpen(true)}><Plus /> Add material</Button>
+            <OfflineGuard reason="Importing files requires Google Drive" className="max-sm:hidden">
+              <Button className="max-sm:hidden" onClick={() => setImportOpen(true)}><Plus /> Add material</Button>
             </OfflineGuard>
           }
         />
@@ -427,6 +427,19 @@ function StudyMaterialsContent() {
           </TabsContent>
         </Tabs>
       </Page>
+
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+        <OfflineGuard reason="Importing files requires Google Drive">
+          <Button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="h-11 rounded-full px-4 shadow-lg"
+            aria-label="Add material"
+          >
+            <Plus /> Add
+          </Button>
+        </OfflineGuard>
+      </div>
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent>
