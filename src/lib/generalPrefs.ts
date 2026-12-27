@@ -12,6 +12,8 @@ export type NotesLargeBodies = "ask" | "drive" | "keep";
 
 export interface GeneralPrefs {
   studyViewMode: "grid" | "list";
+  /** Saved page layout on desktop; phones keep their own choice in localStorage. */
+  savedViewMode: "grid" | "list";
   studySort: "recent" | "title" | "size";
   /** null = automatic by screen width. */
   studyDock: StudyDock | null;
@@ -48,6 +50,7 @@ export function sanitizeOfflineCapMb(value: unknown): number | undefined {
 
 export const DEFAULT_GENERAL_PREFS: GeneralPrefs = {
   studyViewMode: "grid",
+  savedViewMode: "grid",
   studySort: "recent",
   studyDock: null,
   readerZoom: "fit-width",
@@ -88,6 +91,7 @@ export const MAX_GENERAL_PREFS_BYTES = 4096;
 
 const ALLOWED: { [K in keyof GeneralPrefs]: ReadonlyArray<unknown> } = {
   studyViewMode: ["grid", "list"],
+  savedViewMode: ["grid", "list"],
   studySort: ["recent", "title", "size"],
   studyDock: ["right", "bottom", "hidden", null],
   readerZoom: ["fit-width", "fit-page", "actual"],

@@ -517,7 +517,6 @@ export interface LinkBookmark {
   title: string;
   note?: string | null;
   tags?: string[];
-  folder?: string | null;
   categoryId?: string | null;
   roadmapId?: string | null;
   stepId?: string | null;

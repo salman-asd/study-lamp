@@ -11,8 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { addLink } from "@/lib/firestore/links";
-import { buildCaptureSaveMessage, extractSharedLinkPayload } from "@/lib/links";
+import { listCategories } from "@/lib/firestore/categoriesTags";
+import { buildCaptureSaveMessage, extractSharedLinkPayload, parseTagList } from "@/lib/links";
 import { useConnectivity } from "@/hooks/useConnectivity";
+import { CategoryPicker } from "@/components/saved/CategoryPicker";
+import type { Category } from "@/types";
 import { toast } from "sonner";
 
 export default function CapturePage() {
@@ -41,7 +44,37 @@ function CaptureContent() {
   const [url, setUrl] = React.useState(extracted.url);
   const [title, setTitle] = React.useState(extracted.title);
   const [note, setNote] = React.useState(extracted.note);
+  const [categoryId, setCategoryId] = React.useState<string | null>(null);
+  const [tagsText, setTagsText] = React.useState("");
+  const [categoryData, setCategoryData] = React.useState<{ uid: string; items: Category[] } | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const uid = user?.uid;
+  const categories = categoryData?.uid === uid ? categoryData?.items ?? [] : [];
+
+  const refreshCategories = React.useCallback(async () => {
+    if (!uid) return;
+    try {
+      const items = await listCategories(uid);
+      setCategoryData({ uid, items });
+    } catch {
+      // Categories are optional on capture; saving the link still works.
+    }
+  }, [uid]);
+
+  React.useEffect(() => {
+    if (!uid) return;
+    let cancelled = false;
+    listCategories(uid)
+      .then((items) => {
+        if (!cancelled) setCategoryData({ uid, items });
+      })
+      .catch(() => {
+        // Categories are optional on capture; saving the link still works.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
 
   async function saveLink() {
     if (!user) return;
@@ -58,7 +91,13 @@ function CaptureContent() {
       }
       const result = await addLink(
         user.uid,
-        { url: trimmedUrl, title: effectiveTitle, note: note.trim() },
+        {
+          url: trimmedUrl,
+          title: effectiveTitle,
+          note: note.trim(),
+          categoryId: categoryId ?? "",
+          tags: parseTagList(tagsText),
+        },
         { source: "extension" },
       );
       if (result.status === "added") {
@@ -88,6 +127,29 @@ function CaptureContent() {
           <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://…" aria-label="Shared URL" />
           <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title (optional)" aria-label="Shared title" />
           <Textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Note (optional)" aria-label="Link note" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1">
+              <span className="text-sm font-medium">Category</span>
+              <CategoryPicker
+                userId={uid}
+                categories={categories}
+                categoryId={categoryId}
+                onChange={setCategoryId}
+                onCategoriesRefresh={refreshCategories}
+                label="Category"
+                placeholder="Choose a category"
+              />
+            </div>
+            <label className="block min-w-0 space-y-1 text-sm">
+              <span className="font-medium">Tags</span>
+              <Input
+                value={tagsText}
+                onChange={(event) => setTagsText(event.target.value)}
+                placeholder="Up to 5, comma separated"
+                aria-label="Link tags"
+              />
+            </label>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void saveLink()} disabled={saving || !url.trim()}>
               {saving ? "Saving…" : "Save link"}

@@ -7,7 +7,7 @@
  * search and grouping; the Firestore layer only calls these.
  */
 
-import type { LinkBookmark } from "@/types";
+import type { LinkBookmark, LinkSource } from "@/types";
 
 export const MAX_LINKS = 500;
 export const MAX_URL_LENGTH = 2048;
@@ -15,7 +15,6 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_NOTE_LENGTH = 500;
 export const MAX_TAGS = 5;
 export const MAX_TAG_LENGTH = 30;
-export const MAX_FOLDER_LENGTH = 40;
 
 const BLOCKED_SCHEMES = ["javascript:", "data:", "file:", "vbscript:", "blob:"];
 
@@ -24,7 +23,6 @@ export interface LinkInput {
   title?: string;
   note?: string;
   tags?: string[];
-  folder?: string;
   categoryId?: string;
   roadmapId?: string;
   stepId?: string;
@@ -35,7 +33,6 @@ export interface ValidLinkValue {
   title: string;
   note: string;
   tags: string[];
-  folder: string;
   categoryId: string;
   roadmapId: string;
   stepId: string;
@@ -149,7 +146,6 @@ export function validateLinkInput(input: LinkInput, options?: { requireTitle?: b
   const note = (input.note ?? "").trim();
   if (note.length > MAX_NOTE_LENGTH) errors.push(`Note must be ${MAX_NOTE_LENGTH} characters or fewer.`);
 
-  const folder = (input.folder ?? "").trim().slice(0, MAX_FOLDER_LENGTH);
   const tags = cleanTags(input.tags);
   const categoryId = (input.categoryId ?? "").trim();
   const roadmapId = (input.roadmapId ?? "").trim();
@@ -164,7 +160,6 @@ export function validateLinkInput(input: LinkInput, options?: { requireTitle?: b
       title,
       note,
       tags,
-      folder,
       categoryId,
       roadmapId,
       stepId,
@@ -179,18 +174,89 @@ export function findDuplicate(links: Array<Pick<LinkBookmark, "id" | "url" | "ur
   return links.find((link) => (link.urlKey || normalizeUrl(link.url)) === key) ?? null;
 }
 
-/** Case-insensitive search over title, note, tags and domain. */
-export function searchLinks<T extends Pick<LinkBookmark, "url" | "title" | "note" | "tags">>(links: T[], query: string): T[] {
+export type CategoryNameMap = Readonly<Record<string, string | undefined>> | ReadonlyMap<string, string>;
+
+/**
+ * Display name for a link's category ID. Returns "" when the link has no
+ * category or the category no longer exists (deleted); callers that display a
+ * label use `linkCategoryLabel` so a missing category reads "Uncategorized".
+ */
+export function resolveCategoryName(
+  categoryId: string | null | undefined,
+  categoryNames?: CategoryNameMap,
+): string {
+  const id = (categoryId ?? "").trim();
+  if (!id || !categoryNames) return "";
+  const value = categoryNames instanceof Map
+    ? categoryNames.get(id)
+    : (categoryNames as Readonly<Record<string, string | undefined>>)[id];
+  return (value ?? "").trim();
+}
+
+/** Category chip label: the category name, or "Uncategorized" for none/deleted. */
+export function linkCategoryLabel(
+  link: { categoryId?: string | null },
+  categoryNames?: CategoryNameMap,
+): string {
+  return resolveCategoryName(link.categoryId, categoryNames) || "Uncategorized";
+}
+
+/** True when a link has no category or points at a category that was deleted. */
+export function isUncategorizedLink(
+  link: { categoryId?: string | null },
+  categoryNames?: CategoryNameMap,
+): boolean {
+  return !resolveCategoryName(link.categoryId, categoryNames);
+}
+
+/**
+ * Category filter used by the Saved toolbar. "all" keeps everything, "__none"
+ * matches links without a category and links whose category was deleted
+ * (shown as Uncategorized), and any other value is a category ID.
+ */
+export function linkMatchesCategoryFilter(
+  link: { categoryId?: string | null },
+  categoryFilter: string,
+  categoryNames?: CategoryNameMap,
+): boolean {
+  if (categoryFilter === "all") return true;
+  if (categoryFilter === "__none") return isUncategorizedLink(link, categoryNames);
+  return (link.categoryId ?? "") === categoryFilter;
+}
+
+/** Finds an existing category whose name matches (case-insensitive, trimmed). */
+export function findCategoryByName<T extends { id: string; name: string }>(
+  categories: ReadonlyArray<T>,
+  name: string,
+): T | null {
+  const needle = name.trim().toLowerCase();
+  if (!needle) return null;
+  return categories.find((category) => category.name.trim().toLowerCase() === needle) ?? null;
+}
+
+/** Case-insensitive search over title, note, tags, domain and (when supplied) category name. */
+export function searchLinks<T extends Pick<LinkBookmark, "url" | "title" | "note" | "tags"> & { categoryId?: string | null }>(
+  links: T[],
+  query: string,
+  categoryNames?: CategoryNameMap,
+): T[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return links;
   const words = needle.split(/\s+/).filter(Boolean);
   return links.filter((link) => {
-    const haystack = [link.title, link.note ?? "", ...(link.tags ?? []), domainOf(link.url)].join(" ").toLowerCase();
+    const parts = [link.title, link.note ?? "", ...(link.tags ?? []), domainOf(link.url)];
+    if (categoryNames) parts.push(linkCategoryLabel(link, categoryNames));
+    const haystack = parts.join(" ").toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
 }
 
-export type LinkGroupBy = "folder" | "tag" | "domain" | "day";
+export type LinkGroupBy = "category" | "tag" | "domain" | "day";
+
+export interface GroupLinksOptions {
+  /** categoryId → name, used for "category" grouping. */
+  categoryNames?: CategoryNameMap;
+}
 
 export interface LinkGroup<T> {
   key: string;
@@ -224,7 +290,11 @@ function asMillis(createdAt: unknown): number {
   return 0;
 }
 
-export function groupLinks<T extends { url: string; tags?: string[]; folder?: string | null; createdAt?: unknown }>(links: T[], by: LinkGroupBy): LinkGroup<T>[] {
+export function groupLinks<T extends { url: string; tags?: string[]; categoryId?: string | null; createdAt?: unknown }>(
+  links: T[],
+  by: LinkGroupBy,
+  options?: GroupLinksOptions,
+): LinkGroup<T>[] {
   const groups = new Map<string, LinkGroup<T>>();
   const push = (key: string, label: string, item: T) => {
     const existing = groups.get(key);
@@ -232,8 +302,11 @@ export function groupLinks<T extends { url: string; tags?: string[]; folder?: st
     else groups.set(key, { key, label, items: [item] });
   };
   for (const link of links) {
-    if (by === "folder") push(link.folder?.trim() || "No folder", link.folder?.trim() || "No folder", link);
-    else if (by === "domain") {
+    if (by === "category") {
+      const name = resolveCategoryName(link.categoryId, options?.categoryNames);
+      const key = name ? (link.categoryId ?? "").trim() : "__none";
+      push(key, name || "Uncategorized", link);
+    } else if (by === "domain") {
       const domain = domainOf(link.url) || "Other";
       push(domain, domain, link);
     } else if (by === "tag") {
@@ -252,15 +325,6 @@ export function groupLinks<T extends { url: string; tags?: string[]; folder?: st
   return list;
 }
 
-export function uniqueFolders(links: Array<Pick<LinkBookmark, "folder">>): string[] {
-  const set = new Set<string>();
-  for (const link of links) {
-    const folder = link.folder?.trim();
-    if (folder) set.add(folder);
-  }
-  return Array.from(set).sort((a, b) => a.localeCompare(b));
-}
-
 export function uniqueTags(links: Array<Pick<LinkBookmark, "tags">>): string[] {
   const seen = new Map<string, string>();
   for (const link of links) {
@@ -270,6 +334,71 @@ export function uniqueTags(links: Array<Pick<LinkBookmark, "tags">>): string[] {
     }
   }
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * B1/B8/B5 pure link-write helpers. They live next to the rest of the pure
+ * link rules so tests can cover the behaviour without Firebase.
+ */
+
+/**
+ * Creation time for a link being written: the bookmark's original date when an
+ * import has one (D4), otherwise the local clock at add time (B1). Returning a
+ * real millisecond value means a newly added or imported link sorts correctly
+ * under "Newest" before the server timestamp comes back.
+ */
+export function linkCreatedAtMillis(addDate: number | null | undefined, nowMillis: number): number {
+  if (typeof addDate === "number" && Number.isFinite(addDate) && addDate > 0) return addDate;
+  return nowMillis;
+}
+
+export interface LinkRestoreFields {
+  url: string;
+  urlKey: string;
+  title: string;
+  note: string | null;
+  tags: string[];
+  categoryId: string | null;
+  roadmapId: string | null;
+  stepId: string | null;
+  source: LinkSource;
+}
+
+/** Every stored field needed to restore an undone deleted link under its original id (B5). */
+export function linkRestoreFields(
+  link: Pick<LinkBookmark, "url" | "urlKey" | "title" | "note" | "tags" | "categoryId" | "roadmapId" | "stepId" | "source">,
+): LinkRestoreFields {
+  return {
+    url: link.url,
+    urlKey: link.urlKey || normalizeUrl(link.url),
+    title: link.title,
+    note: link.note ?? null,
+    tags: [...(link.tags ?? [])],
+    categoryId: link.categoryId ?? null,
+    roadmapId: link.roadmapId ?? null,
+    stepId: link.stepId ?? null,
+    source: link.source,
+  };
+}
+
+export interface TagAdditionPlan {
+  tags: string[];
+  /** The tag was newly added. */
+  added: boolean;
+  /** The link already has the maximum of 5 different tags, so the tag was not added (B6). */
+  skipped: boolean;
+}
+
+/** Adds one tag to an existing tag list without silently dropping it past the 5-tag cap (B6). */
+export function planTagAddition(existingTags: string[] | undefined, rawTag: string): TagAdditionPlan {
+  const current = cleanTags(existingTags);
+  const [tag] = cleanTags([rawTag]);
+  if (!tag) return { tags: current, added: false, skipped: false };
+  if (current.some((item) => item.toLowerCase() === tag.toLowerCase())) {
+    return { tags: current, added: false, skipped: false };
+  }
+  if (current.length >= MAX_TAGS) return { tags: current, added: false, skipped: true };
+  return { tags: [...current, tag], added: true, skipped: false };
 }
 
 export type LinkSort = "newest" | "title" | "domain";

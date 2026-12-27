@@ -7,14 +7,15 @@
  * else may be edited.
  */
 import {
-  collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
+  collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch,
 } from "@/lib/firestore/instrumented";
 import { readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { awaitFirestoreWrite } from "@/lib/firestore/offlineWrite";
 import { markItemUnsynced } from "@/lib/offline/syncIds";
 import {
-  cleanTags, findDuplicate, MAX_LINKS, MAX_NOTE_LENGTH, MAX_TITLE_LENGTH, normalizeUrl, validateLinkInput,
+  cleanTags, findDuplicate, linkCreatedAtMillis, linkRestoreFields, MAX_LINKS, MAX_NOTE_LENGTH, MAX_TITLE_LENGTH,
+  normalizeUrl, validateLinkInput,
   type LinkInput,
 } from "@/lib/links";
 import type { LinkBookmark, LinkSource } from "@/types";
@@ -66,7 +67,6 @@ interface CleanLinkFields {
   title: string;
   note: string | null;
   tags: string[];
-  folder: string | null;
   categoryId: string | null;
   roadmapId: string | null;
   stepId: string | null;
@@ -83,7 +83,6 @@ function cleanLinkFields(input: LinkInput, source: LinkSource): CleanLinkFields 
     title: (value.title || value.url).slice(0, MAX_TITLE_LENGTH),
     note: value.note || null,
     tags: value.tags,
-    folder: value.folder || null,
     categoryId: value.categoryId || null,
     roadmapId: value.roadmapId || null,
     stepId: value.stepId || null,
@@ -124,10 +123,13 @@ export async function addLink(
     "Couldn't sync this saved link. Reconnect and try again.",
   );
   if (writeResult.queued) markItemUnsynced("link", docRef.id);
+  // Local timestamps (B1): a real createdAt makes the just-added link sort
+  // first under "Newest" before the server timestamp arrives.
+  const localNow = Timestamp.fromMillis(linkCreatedAtMillis(null, Date.now()));
   return {
     status: "added",
     id: docRef.id,
-    link: { id: docRef.id, ...fields, createdAt: null, updatedAt: null },
+    link: { id: docRef.id, ...fields, createdAt: localNow, updatedAt: localNow },
   };
 }
 
@@ -135,7 +137,6 @@ export interface LinkUpdate {
   title?: string;
   note?: string | null;
   tags?: string[];
-  folder?: string | null;
   categoryId?: string | null;
   roadmapId?: string | null;
   stepId?: string | null;
@@ -150,7 +151,6 @@ function linkUpdateFields(patch: LinkUpdate): Record<string, unknown> {
   }
   if (patch.note !== undefined) data.note = (patch.note ?? "").trim().slice(0, MAX_NOTE_LENGTH) || null;
   if (patch.tags !== undefined) data.tags = cleanTags(patch.tags);
-  if (patch.folder !== undefined) data.folder = (patch.folder ?? "").trim().slice(0, 40) || null;
   if (patch.categoryId !== undefined) data.categoryId = patch.categoryId || null;
   if (patch.roadmapId !== undefined) data.roadmapId = patch.roadmapId || null;
   if (patch.stepId !== undefined) data.stepId = patch.stepId || null;
@@ -200,18 +200,69 @@ export async function removeLink(uid: string, linkId: string): Promise<void> {
   );
 }
 
+export interface RemoveLinksResult {
+  deletedIds: string[];
+  failedIds: string[];
+}
+
+/**
+ * Deletes many links in chunks of 400 per batch (B4). A failing chunk does not
+ * undo the chunks that already succeeded: the caller receives the exact ids
+ * that failed so it can restore only those rows.
+ */
+export async function removeLinksInBatches(uid: string, ids: string[]): Promise<RemoveLinksResult> {
+  const deletedIds: string[] = [];
+  const failedIds: string[] = [];
+  for (let offset = 0; offset < ids.length; offset += MAX_LINK_WRITES_PER_BATCH) {
+    const chunk = ids.slice(offset, offset + MAX_LINK_WRITES_PER_BATCH);
+    try {
+      const batch = writeBatch(db);
+      for (const id of chunk) batch.delete(doc(db, "users", uid, "links", id));
+      await awaitFirestoreWrite(batch.commit(), "Couldn't sync the saved-link deletions. Reconnect and try again.");
+      deletedIds.push(...chunk);
+    } catch {
+      failedIds.push(...chunk);
+    }
+  }
+  return { deletedIds, failedIds };
+}
+
+/** Restores a deleted link under its original id with every stored field intact (B5). */
+export async function restoreLink(uid: string, link: LinkBookmark): Promise<LinkBookmark> {
+  const fields = linkRestoreFields(link);
+  const originalCreatedAt = link.createdAt ?? null;
+  const localNow = Timestamp.fromMillis(Date.now());
+  await awaitFirestoreWrite(
+    setDoc(doc(db, "users", uid, "links", link.id), {
+      ...fields,
+      createdAt: originalCreatedAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    "Couldn't sync the restored link. Reconnect and try again.",
+  );
+  return {
+    id: link.id,
+    ...fields,
+    createdAt: originalCreatedAt ?? localNow,
+    updatedAt: localNow,
+  };
+}
+
 export interface ImportWriteInput {
   url: string;
   title: string;
-  folder?: string;
   note?: string | null;
   tags?: string[];
+  categoryId?: string | null;
+  /** Original bookmark date in milliseconds (B8); falls back to now when absent. */
+  addDate?: number | null;
 }
 
 /**
  * Writes many links in chunks of 400 per batch (BK6). Each entry gets a client
  * id so the caller can update local state without re-reading. Never writes a
  * duplicate `urlKey` (skips keys already in `existingKeys` or repeated here).
+ * Imported links keep the bookmark's original date when present (B8/D4).
  */
 export async function addLinksInBatches(
   uid: string,
@@ -221,17 +272,26 @@ export async function addLinksInBatches(
   const seen = new Set(existingKeys);
   const created: LinkBookmark[] = [];
   const pending: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; link: LinkBookmark }> = [];
+  const nowMillis = Date.now();
 
   for (const entry of entries) {
-    const fields = cleanLinkFields({ url: entry.url, title: entry.title, folder: entry.folder ?? "", note: entry.note ?? "", tags: entry.tags ?? [] }, "import");
+    const fields = cleanLinkFields({
+      url: entry.url,
+      title: entry.title,
+      note: entry.note ?? "",
+      tags: entry.tags ?? [],
+      categoryId: entry.categoryId ?? "",
+    }, "import");
     if ("errors" in fields) continue;
     if (!fields.urlKey || seen.has(fields.urlKey)) continue;
     seen.add(fields.urlKey);
     const ref = doc(col(uid));
+    const createdAt = Timestamp.fromMillis(linkCreatedAtMillis(entry.addDate, nowMillis));
+    const updatedAt = Timestamp.fromMillis(nowMillis);
     pending.push({
       ref,
-      link: { id: ref.id, ...fields, createdAt: null, updatedAt: null },
-      data: { ...fields, createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      link: { id: ref.id, ...fields, createdAt, updatedAt },
+      data: { ...fields, createdAt, updatedAt },
     });
   }
 

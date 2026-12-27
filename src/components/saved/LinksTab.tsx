@@ -1,121 +1,226 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import {
-  Bookmark, Copy, ExternalLink, FolderInput, Link2, MoreHorizontal, PencilLine, Plus, Search, Trash2, Upload, X,
-} from "lucide-react";
-import { toast } from "sonner";
+import { useSearchParams } from "next/navigation";
+import { Bookmark, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
+import { useIncrementalList } from "@/hooks/useIncrementalList";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  domainOf, letterAvatar, MAX_LINKS, safeOpenHref, searchLinks, sortLinks, uniqueFolders, uniqueTags,
-  type LinkGroupBy,
+  groupLinks, linkMatchesCategoryFilter, searchLinks, sortLinks, uniqueTags,
 } from "@/lib/links";
-import { addLinksInBatches, removeLink, updateLink, updateLinksInBatches, type LinkUpdate } from "@/lib/firestore/links";
-import { categoryDisplayName, resolveLinkStep } from "@/lib/linkStepRef";
-import type { LearningRoadmap, LinkBookmark } from "@/types";
-import { AddLinkDialog, type AddLinkPrefill } from "./AddLinkDialog";
-import { ImportBookmarksDialog } from "./ImportBookmarksDialog";
-import { SyncDot } from "@/components/pwa/SyncDot";
+import { resolveLinkStep } from "@/lib/linkStepRef";
+import type { Category, LearningRoadmap, LinkBookmark } from "@/types";
+import { BulkBar } from "./BulkBar";
+import { LinkCard } from "./LinkCard";
+import { LinkRow } from "./LinkRow";
+import { SavedToolbar } from "./SavedToolbar";
+import { StepLinkDialog } from "./StepLinkDialog";
+import {
+  SAVED_GROUP_MODES, SAVED_SORT_MODES, type SavedGroupMode, type SavedSort, type SavedViewMode,
+} from "./types";
+import { useLinkActions } from "./useLinkActions";
 
-type SortMode = "newest" | "title" | "domain";
-type GroupMode = LinkGroupBy | "none";
+const PHONE_VIEW_KEY = "sl.savedView.phone";
 
-const SORT_LABELS: Record<SortMode, string> = { newest: "Newest", title: "Title", domain: "Domain" };
-const GROUP_LABELS: Record<Exclude<GroupMode, "none">, string> = { folder: "Group: folder", tag: "Group: tag", domain: "Group: domain", day: "Group: day" };
-const GROUP_MODES: Array<Exclude<GroupMode, "none">> = ["folder", "tag", "domain", "day"];
+function readPhoneView(): SavedViewMode {
+  if (typeof window === "undefined") return "list";
+  try {
+    return window.localStorage.getItem(PHONE_VIEW_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+interface PageEntry {
+  key: string;
+  link: LinkBookmark;
+  /** Group key for grouped rendering; null in the ungrouped list. */
+  groupKey: string | null;
+}
 
 /**
- * The "Links" tab of /saved (v13.2 BK5): search, folder and tag filter chips,
- * sort, row = letter avatar + title + domain + note excerpt + tags, "Open" and
- * a menu (Edit, Move to folder, Link to roadmap step, Copy link, Delete with Undo).
- * Bulk select for tag / folder / delete. "Add link" and "Import from browser".
+ * The Saved links area: toolbar (search, category/tag filter, sort, group,
+ * counter, grid/list toggle), grouped or flat incremental list/grid, bulk bar
+ * and the searchable roadmap-step dialog. Dialogs for Add/Edit/Import are owned
+ * by the Saved page so their header actions stay in PageHeader.
  */
 export function LinksTab({
   uid,
   links,
   loading,
   roadmaps,
+  categories,
   categoryNames,
+  onCategoriesRefresh,
   onLinksChange,
+  onOpenAdd,
+  onOpenImport,
+  onEditLink,
 }: {
   uid: string | undefined;
   links: LinkBookmark[];
   loading: boolean;
-  /** Roadmaps for the "Link to roadmap step" menu and the step chip on a row. */
+  /** Roadmaps for the "Link to roadmap step" dialog and step chips. */
   roadmaps: LearningRoadmap[];
-  /** categoryId → display name, for roadmap chips and the step menu. */
+  categories: Category[];
+  /** categoryId → display name, for chips, search and grouping. */
   categoryNames?: Readonly<Record<string, string>>;
+  onCategoriesRefresh: () => Promise<void> | void;
   onLinksChange: (updater: (prev: LinkBookmark[]) => LinkBookmark[]) => void;
+  onOpenAdd: () => void;
+  onOpenImport: () => void;
+  onEditLink: (link: LinkBookmark) => void;
 }) {
-  const [query, setQuery] = React.useState("");
-  const [folderFilter, setFolderFilter] = React.useState("all");
-  const [tagFilter, setTagFilter] = React.useState("all");
-  const [sort, setSort] = React.useState<SortMode>("newest");
-  const [group, setGroup] = React.useState<GroupMode>("none");
-  const [selected, setSelected] = React.useState<Set<string>>(new Set());
-  const [addOpen, setAddOpen] = React.useState(false);
-  const [addPrefill, setAddPrefill] = React.useState<AddLinkPrefill | undefined>(undefined);
-  const [editLink, setEditLink] = React.useState<LinkBookmark | null>(null);
-  const [importOpen, setImportOpen] = React.useState(false);
-  const [bulkTag, setBulkTag] = React.useState("");
-  const [bulkFolder, setBulkFolder] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  const searchParams = useSearchParams();
+  const [query, setQuery] = React.useState(() => searchParams.get("q") ?? "");
+  const [categoryFilter, setCategoryFilter] = React.useState(() => searchParams.get("category") ?? "all");
+  const [tagFilter, setTagFilter] = React.useState(() => searchParams.get("tag") ?? "all");
+  const [sort, setSort] = React.useState<SavedSort>(() => {
+    const value = searchParams.get("sort");
+    return SAVED_SORT_MODES.includes(value as SavedSort) ? value as SavedSort : "newest";
+  });
+  const [group, setGroup] = React.useState<SavedGroupMode>(() => {
+    const value = searchParams.get("group");
+    return SAVED_GROUP_MODES.includes(value as SavedGroupMode) ? value as SavedGroupMode : "none";
+  });
 
-  const folders = React.useMemo(() => uniqueFolders(links), [links]);
+  // Desktop follows the synced savedViewMode preference (default grid); phones
+  // keep their own compact default (list) in localStorage.
+  const { prefs, setPref } = useGeneralPrefs();
+  const isPhone = useMediaQuery("(max-width: 639px)");
+  const [phoneView, setPhoneView] = React.useState<SavedViewMode>(readPhoneView);
+  const viewMode: SavedViewMode = isPhone ? phoneView : prefs.savedViewMode;
+  function setViewMode(mode: SavedViewMode) {
+    if (!isPhone) {
+      void setPref("savedViewMode", mode);
+      return;
+    }
+    setPhoneView(mode);
+    try {
+      window.localStorage.setItem(PHONE_VIEW_KEY, mode);
+    } catch {
+      // Storage can be blocked: the choice just is not remembered.
+    }
+  }
+
   const tags = React.useMemo(() => uniqueTags(links), [links]);
 
+  // Fall back to "all" when a URL-restored filter no longer exists.
+  const effectiveCategoryFilter = categoryFilter === "all"
+    || categoryFilter === "__none"
+    || categories.some((category) => category.id === categoryFilter)
+    ? categoryFilter
+    : "all";
+  const matchedTag = tagFilter === "all"
+    ? "all"
+    : tags.find((tag) => tag.toLowerCase() === tagFilter.toLowerCase()) ?? "all";
+  const effectiveTagFilter = matchedTag;
+
   const filtered = React.useMemo(() => {
-    const searched = searchLinks(links, query);
+    const searched = searchLinks(links, query, categoryNames);
     const byFacets = searched.filter((link) => {
-      if (folderFilter !== "all" && (link.folder ?? "") !== (folderFilter === "__none" ? "" : folderFilter)) return false;
-      if (tagFilter !== "all" && !(link.tags ?? []).some((tag) => tag.toLowerCase() === tagFilter.toLowerCase())) return false;
+      if (!linkMatchesCategoryFilter(link, effectiveCategoryFilter, categoryNames)) return false;
+      if (
+        effectiveTagFilter !== "all"
+        && !(link.tags ?? []).some((tag) => tag.toLowerCase() === effectiveTagFilter.toLowerCase())
+      ) return false;
       return true;
     });
     return sortLinks(byFacets, sort);
-  }, [links, query, folderFilter, tagFilter, sort]);
+  }, [links, query, categoryNames, effectiveCategoryFilter, effectiveTagFilter, sort]);
 
-  const grouped = React.useMemo(() => {
-    if (group === "none") return null;
-    const groups = new Map<string, { key: string; label: string; items: LinkBookmark[] }>();
-    for (const link of filtered) {
-      const keys: Array<{ key: string; label: string }> = [];
-      if (group === "folder") {
-        const folder = link.folder?.trim();
-        keys.push({ key: folder || "__none", label: folder || "No folder" });
-      } else if (group === "domain") {
-        const domain = domainOf(link.url) || "Other";
-        keys.push({ key: domain, label: domain });
-      } else if (group === "tag") {
-        const linkTags = link.tags?.length ? link.tags : ["Untagged"];
-        for (const tag of linkTags) keys.push({ key: tag.toLowerCase(), label: tag });
-      } else {
-        const created = link.createdAt as { toDate?: () => Date } | Date | null | undefined;
-        const date = created instanceof Date ? created : created?.toDate?.();
-        const key = date ? date.toISOString().slice(0, 10) : "unknown";
-        keys.push({ key, label: date ? date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Unknown date" });
-      }
-      for (const { key, label } of keys) {
-        const existing = groups.get(key);
-        if (existing) existing.items.push(link);
-        else groups.set(key, { key, label, items: [link] });
+  // Keep search, category, tag, sort and group in the URL so refresh/Back keep them.
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const setOrDelete = (key: string, value: string) => {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    };
+    setOrDelete("q", query.trim());
+    setOrDelete("category", effectiveCategoryFilter !== "all" ? effectiveCategoryFilter : "");
+    setOrDelete("tag", effectiveTagFilter !== "all" ? effectiveTagFilter : "");
+    setOrDelete("sort", sort !== "newest" ? sort : "");
+    setOrDelete("group", group !== "none" ? group : "");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+  }, [query, effectiveCategoryFilter, effectiveTagFilter, sort, group]);
+
+  // Group the full filtered result so section counts stay exact while the
+  // page only renders the next slice incrementally.
+  const allGroups = React.useMemo(
+    () => (group === "none" ? null : groupLinks(filtered, group, { categoryNames })),
+    [filtered, group, categoryNames],
+  );
+  const pageEntries = React.useMemo<PageEntry[]>(() => {
+    if (!allGroups) return filtered.map((link) => ({ key: link.id, link, groupKey: null }));
+    const entries: PageEntry[] = [];
+    for (const section of allGroups) {
+      for (const link of section.items) {
+        entries.push({ key: `${section.key}\u0000${link.id}`, link, groupKey: section.key });
       }
     }
-    return Array.from(groups.values()).sort((a, b) => {
-      if (group === "day") return a.key === "unknown" ? 1 : b.key === "unknown" ? -1 : b.key.localeCompare(a.key);
-      return a.label.localeCompare(b.label);
-    });
-  }, [filtered, group]);
+    return entries;
+  }, [allGroups, filtered]);
 
-  const allSelected = filtered.length > 0 && filtered.every((link) => selected.has(link.id));
+  const resetKey = `${query}|${effectiveCategoryFilter}|${effectiveTagFilter}|${sort}|${group}`;
+  const { visible: visibleEntries, hasMore, loadMore, sentinelRef } = useIncrementalList(pageEntries, {
+    pageSize: 24,
+    resetKey,
+  });
+  const visibleLinks = React.useMemo(() => visibleEntries.map((entry) => entry.link), [visibleEntries]);
+  const visibleIds = React.useMemo(
+    () => Array.from(new Set(visibleLinks.map((link) => link.id))),
+    [visibleLinks],
+  );
+  const visibleIdSet = React.useMemo(() => new Set(visibleIds), [visibleIds]);
+
+  // B3: selections are always limited to links that are currently rendered and
+  // pass the current search/filter, and every filter change clears the
+  // selection outright, so a hidden link can never be bulk-deleted by accident.
+  const [rawSelected, setRawSelected] = React.useState<Set<string>>(new Set());
+  const selected = React.useMemo(() => {
+    if (rawSelected.size === 0) return rawSelected;
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of rawSelected) {
+      if (visibleIdSet.has(id)) next.add(id);
+      else changed = true;
+    }
+    return changed ? next : rawSelected;
+  }, [rawSelected, visibleIdSet]);
+
+  function clearSelection() {
+    setRawSelected(new Set());
+  }
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    clearSelection();
+  }
+
+  function changeCategoryFilter(value: string) {
+    setCategoryFilter(value);
+    clearSelection();
+  }
+
+  function changeTagFilter(value: string) {
+    setTagFilter(value);
+    clearSelection();
+  }
+
+  const selectedIds = React.useMemo(() => Array.from(selected), [selected]);
+  const allRenderedSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
 
   function toggleSelected(id: string) {
-    setSelected((current) => {
+    setRawSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -123,342 +228,128 @@ export function LinksTab({
     });
   }
 
-  async function updateLinkFields(id: string, patch: LinkUpdate) {
-    if (!uid) return;
-    await updateLink(uid, id, patch);
-  }
-
-  async function handleDelete(link: LinkBookmark) {
-    if (!uid) return;
-    const index = links.findIndex((item) => item.id === link.id);
-    onLinksChange((prev) => prev.filter((item) => item.id !== link.id));
-    setSelected((current) => { const next = new Set(current); next.delete(link.id); return next; });
-    try {
-      await removeLink(uid, link.id);
-    } catch {
-      // Roll back the optimistic removal.
-      onLinksChange((prev) => [...prev.slice(0, index), link, ...prev.slice(index)]);
-      toast.error("Couldn't delete this link.");
-      return;
-    }
-    toast("Link deleted", {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          void (async () => {
-            try {
-              const [restored] = await addLinksInBatches(uid, [{
-                url: link.url, title: link.title, note: link.note ?? "", folder: link.folder ?? "", tags: link.tags ?? [],
-              }], new Set());
-              if (restored) {
-                // Restore the step link too; updateLink only touches editable keys.
-                if (link.roadmapId || link.stepId) {
-                  await updateLink(uid, restored.id, { roadmapId: link.roadmapId ?? null, stepId: link.stepId ?? null }).catch(() => { });
-                }
-                onLinksChange((prev) => [restored, ...prev]);
-              }
-            } catch {
-              toast.error("Couldn't restore this link.");
-            }
-          })();
-        },
-      },
+  function selectAllRendered() {
+    setRawSelected((current) => {
+      const next = new Set(current);
+      for (const id of visibleIds) next.add(id);
+      return next;
     });
   }
 
-  async function handleMoveToFolder(ids: string[], folder: string | null) {
-    if (!uid || ids.length === 0) return;
-    const previous = new Map(links.map((link) => [link.id, link.folder ?? null]));
-    setBusy(true);
-    onLinksChange((prev) => prev.map((link) => (ids.includes(link.id) ? { ...link, folder } : link)));
-    try {
-      await updateLinksInBatches(uid, ids.map((id) => ({ id, patch: { folder } })));
-      toast.success(folder ? `Moved to "${folder}"` : "Removed from folder");
-      setSelected(new Set());
-    } catch {
-      onLinksChange((prev) => prev.map((link) => (previous.has(link.id) ? { ...link, folder: previous.get(link.id) } : link)));
-      toast.error("Couldn't move those links.");
-    } finally {
-      setBusy(false);
-    }
+  const actions = useLinkActions({
+    uid,
+    links,
+    categories,
+    selected,
+    setSelected: setRawSelected,
+    onLinksChange,
+  });
+  const [stepLink, setStepLink] = React.useState<LinkBookmark | null>(null);
+
+  const hasActiveFilters = query.trim() !== ""
+    || effectiveCategoryFilter !== "all"
+    || effectiveTagFilter !== "all";
+
+  function clearFilters() {
+    setQuery("");
+    setCategoryFilter("all");
+    setTagFilter("all");
+    clearSelection();
   }
 
-  async function handleBulkTag() {
-    const tag = bulkTag.trim().replace(/^#/, "").slice(0, 30);
-    if (!uid || !tag || selected.size === 0) return;
-    const ids = Array.from(selected);
-    const updates: Array<{ id: string; patch: LinkUpdate }> = [];
-    const nextTagsById = new Map<string, string[]>();
-    for (const id of ids) {
-      const link = links.find((item) => item.id === id);
-      if (!link) continue;
-      const nextTags = Array.from(new Set([...(link.tags ?? []), tag])).slice(0, 5);
-      nextTagsById.set(id, nextTags);
-      updates.push({ id, patch: { tags: nextTags } });
-    }
-    if (updates.length === 0) return;
-    setBusy(true);
-    try {
-      await updateLinksInBatches(uid, updates);
-      onLinksChange((prev) => prev.map((item) => {
-        const nextTags = nextTagsById.get(item.id);
-        return nextTags ? { ...item, tags: nextTags } : item;
-      }));
-      toast.success(`Tagged ${updates.length} link${updates.length === 1 ? "" : "s"} with "${tag}"`);
-      setBulkTag("");
-      setSelected(new Set());
-    } catch {
-      toast.error("Couldn't tag those links.");
-    } finally {
-      setBusy(false);
-    }
+  function selectTag(tag: string) {
+    setTagFilter(tags.find((item) => item.toLowerCase() === tag.toLowerCase()) ?? tag);
+    clearSelection();
   }
 
-  async function handleBulkDelete() {
-    if (!uid || selected.size === 0) return;
-    const ids = Array.from(selected);
-    const removed = links.filter((link) => ids.includes(link.id));
-    onLinksChange((prev) => prev.filter((link) => !ids.includes(link.id)));
-    setSelected(new Set());
-    try {
-      for (const id of ids) await removeLink(uid, id);
-      toast.success(`Deleted ${removed.length} link${removed.length === 1 ? "" : "s"}`);
-    } catch {
-      onLinksChange((prev) => [...removed, ...prev]);
-      toast.error("Some links could not be deleted.");
+  function renderItem(link: LinkBookmark) {
+    const shared = {
+      link,
+      selected: selected.has(link.id),
+      anySelected: selected.size > 0,
+      categories,
+      categoryNames,
+      stepRef: resolveLinkStep(link, roadmaps, categoryNames),
+      onToggle: () => toggleSelected(link.id),
+      onEdit: () => onEditLink(link),
+      onMoveToCategory: (categoryId: string | null) => {
+        void actions.moveToCategory([link.id], categoryId);
+      },
+      onOpenStepDialog: () => setStepLink(link),
+      onUnlinkStep: () => {
+        void actions.linkToStep(link, null, null);
+      },
+      onCopy: () => {
+        void actions.copyLink(link);
+      },
+      onDelete: () => {
+        void actions.deleteLink(link);
+      },
+      onTagClick: selectTag,
+    };
+    if (viewMode === "grid") {
+      return (
+        <li key={link.id} className="h-full min-w-0">
+          <LinkCard {...shared} />
+        </li>
+      );
     }
+    return <LinkRow key={link.id} {...shared} />;
   }
 
-  async function handleLinkToStep(link: LinkBookmark, roadmapId: string | null, stepId: string | null) {
-    if (!uid) return;
-    setBusy(true);
-    onLinksChange((prev) => prev.map((item) => (item.id === link.id ? { ...item, roadmapId, stepId } : item)));
-    try {
-      await updateLinkFields(link.id, { roadmapId, stepId });
-      toast.success(stepId ? "Linked to roadmap step" : "Unlinked from roadmap step");
-    } catch {
-      onLinksChange((prev) => prev.map((item) => (item.id === link.id ? { ...item, roadmapId: link.roadmapId ?? null, stepId: link.stepId ?? null } : item)));
-      toast.error("Couldn't update the roadmap link.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCopy(link: LinkBookmark) {
-    try {
-      await navigator.clipboard.writeText(link.url);
-      toast.success("Link copied");
-    } catch {
-      toast.error("Couldn't copy the link.");
-    }
-  }
-
-  function openAdd(prefill?: AddLinkPrefill) {
-    setEditLink(null);
-    setAddPrefill(prefill);
-    setAddOpen(true);
-  }
-
-  function renderRow(link: LinkBookmark) {
-    const href = safeOpenHref(link.url);
-    const stepRef = resolveLinkStep(link, roadmaps, categoryNames);
-    const domain = domainOf(link.url);
-    const checked = selected.has(link.id);
-    const stepOptions = roadmaps.filter((roadmap) => roadmap.steps.length > 0).slice(0, 6);
-    return (
-      <li key={link.id} className={`flex items-start gap-2 rounded-lg border border-border bg-card p-2.5 transition-colors ${checked ? "border-primary/60 bg-primary/5" : ""}`}>
-        <label className="-ml-1.5 flex h-(--control-h) w-(--control-h) shrink-0 cursor-pointer items-center justify-center">
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={() => toggleSelected(link.id)}
-            aria-label={`Select ${link.title}`}
-            className="h-4 w-4 rounded border-border text-primary"
-          />
-        </label>
-        <span aria-hidden="true" className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary font-display text-base font-semibold text-foreground">
-          {letterAvatar(link.url)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-1.5">
-            {href ? (
-              <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm font-medium hover:underline">
-                {link.title || link.url}
-              </a>
-            ) : (
-              <span className="line-clamp-2 text-sm font-medium">{link.title || link.url}</span>
-            )}
-            <SyncDot kind="link" id={link.id} className="mt-1" />
-          </div>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-            <span className="truncate">{domain}</span>
-            {link.folder && <span>· {link.folder}</span>}
-            {stepRef && (
-              <Link href={stepRef.href} className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-1.5 text-xs font-medium text-foreground hover:bg-accent/20">
-                <Link2 className="h-3 w-3" aria-hidden="true" /> Roadmap: {stepRef.roadmapLabel} · {stepRef.label}
-              </Link>
-            )}
-          </p>
-          {link.note && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{link.note}</p>}
-          {(link.tags ?? []).length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {(link.tags ?? []).map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => { setTagFilter(tag); }}
-                  className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground hover:bg-accent/20"
-                >
-                  #{tag}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {href && (
-            <Button asChild variant="outline">
-              <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${link.title}`}>
-                Open <ExternalLink />
-              </a>
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" aria-label={`Actions for ${link.title}`}>
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onSelect={() => { setEditLink(link); setAddPrefill(undefined); window.setTimeout(() => setAddOpen(true), 0); }}>
-                <PencilLine className="h-4 w-4" /> Edit
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
-              {folders.length === 0 && <DropdownMenuItem disabled>No folders yet</DropdownMenuItem>}
-              {folders.map((folder) => (
-                <DropdownMenuItem key={folder} onSelect={() => void handleMoveToFolder([link.id], folder)}>
-                  <FolderInput className="h-4 w-4" /> {folder}
-                </DropdownMenuItem>
-              ))}
-              {link.folder && (
-                <DropdownMenuItem onSelect={() => void handleMoveToFolder([link.id], null)}>
-                  <X className="h-4 w-4" /> Remove from folder
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Link to roadmap step</DropdownMenuLabel>
-              {stepOptions.length === 0 && <DropdownMenuItem disabled>No roadmap steps yet</DropdownMenuItem>}
-              {stepOptions.map((roadmap) =>
-                roadmap.steps.slice(0, 12).map((step) => (
-                  <DropdownMenuItem key={`${roadmap.id}:${step.id ?? step.order}`} onSelect={() => void handleLinkToStep(link, roadmap.id, step.id || String(step.order))}>
-                    <Link2 className="h-4 w-4" /> {categoryDisplayName(roadmap.categoryId, categoryNames)}: {step.title}
-                  </DropdownMenuItem>
-                ))
-              )}
-              {(link.stepId || link.roadmapId) && (
-                <DropdownMenuItem onSelect={() => void handleLinkToStep(link, null, null)}>
-                  <X className="h-4 w-4" /> Unlink from step
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void handleCopy(link)}>
-                <Copy className="h-4 w-4" /> Copy link
-              </DropdownMenuItem>
-              <DropdownMenuItem className="text-destructive" onSelect={() => void handleDelete(link)}>
-                <Trash2 className="h-4 w-4" /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </li>
-    );
-  }
+  const gridClass = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+  const listClass = "space-y-2";
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search title, note, tag or domain"
-              className="pl-9"
-              aria-label="Search saved links"
-            />
-          </div>
-          <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
-            <SelectTrigger className="md:w-36" aria-label="Sort links"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {(Object.keys(SORT_LABELS) as SortMode[]).map((mode) => <SelectItem key={mode} value={mode}>{SORT_LABELS[mode]}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={group} onValueChange={(value) => setGroup(value === "none" ? "none" : (value as Exclude<GroupMode, "none">))}>
-            <SelectTrigger className="md:w-44" aria-label="Group links"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">No grouping</SelectItem>
-              {GROUP_MODES.map((mode) => <SelectItem key={mode} value={mode}>{GROUP_LABELS[mode]}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={folderFilter} onValueChange={setFolderFilter}>
-            <SelectTrigger className="min-w-0 flex-1 basis-32 sm:w-40 sm:flex-none" aria-label="Filter by folder"><SelectValue placeholder="All folders" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All folders</SelectItem>
-              {folders.length > 0 && <SelectItem value="__none">No folder</SelectItem>}
-              {folders.map((folder) => <SelectItem key={folder} value={folder}>{folder}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={tagFilter} onValueChange={setTagFilter}>
-            <SelectTrigger className="min-w-0 flex-1 basis-32 sm:w-36 sm:flex-none" aria-label="Filter by tag"><SelectValue placeholder="All tags" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tags</SelectItem>
-              {tags.map((tag) => <SelectItem key={tag} value={tag}>{tag}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {(query || folderFilter !== "all" || tagFilter !== "all") && (
-            <Button variant="ghost" onClick={() => { setQuery(""); setFolderFilter("all"); setTagFilter("all"); }}>
-              <X /> Clear filters
-            </Button>
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => setImportOpen(true)}>
-              <Upload /> Import from browser
-            </Button>
-            <Button onClick={() => openAdd()}>
-              <Plus /> Add link
-            </Button>
-          </div>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {links.length} of {MAX_LINKS} links saved{links.length >= MAX_LINKS ? " — limit reached; delete a link to add more." : ""}
-        </p>
-      </div>
+    <div className="min-w-0 space-y-3">
+      <SavedToolbar
+        query={query}
+        onQueryChange={changeQuery}
+        categoryFilter={effectiveCategoryFilter}
+        onCategoryFilterChange={changeCategoryFilter}
+        tagFilter={effectiveTagFilter}
+        onTagFilterChange={changeTagFilter}
+        sort={sort}
+        onSortChange={setSort}
+        group={group}
+        onGroupChange={setGroup}
+        categories={categories}
+        tags={tags}
+        totalLinks={links.length}
+        filteredCount={filtered.length}
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={clearFilters}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+      />
 
       {selected.size > 0 && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-card p-2.5 shadow-sm">
-          <span className="text-sm font-medium">{selected.size} selected</span>
-          <Button variant="ghost" onClick={() => setSelected(allSelected ? new Set() : new Set(filtered.map((link) => link.id)))}>
-            {allSelected ? "Clear selection" : `Select all ${filtered.length}`}
-          </Button>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Input value={bulkTag} onChange={(event) => setBulkTag(event.target.value)} placeholder="Add tag" className="w-32" aria-label="Tag to add to selected links" />
-            <Button variant="outline" disabled={!bulkTag.trim() || busy} onClick={() => void handleBulkTag()}>Tag</Button>
-            <Input value={bulkFolder} onChange={(event) => setBulkFolder(event.target.value)} placeholder="Move to folder" className="w-36" aria-label="Folder for selected links" />
-            <Button variant="outline" disabled={busy} onClick={() => void handleMoveToFolder(Array.from(selected), bulkFolder.trim() || null)}>Move</Button>
-            <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => void handleBulkDelete()}>
-              <Trash2 /> Delete
-            </Button>
-          </div>
-        </div>
+        <BulkBar
+          selectedIds={selectedIds}
+          selectedCount={selectedIds.length}
+          renderedCount={visibleIds.length}
+          allRenderedSelected={allRenderedSelected}
+          categories={categories}
+          busy={actions.busy}
+          onSelectAllRendered={selectAllRendered}
+          onClearSelection={clearSelection}
+          onMoveToCategory={(ids, categoryId) => {
+            void actions.moveToCategory(ids, categoryId);
+          }}
+          onAddTag={(tag) => {
+            void actions.bulkAddTag(tag);
+          }}
+          onDelete={(ids) => {
+            void actions.bulkDelete(ids);
+          }}
+        />
       )}
 
       {loading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-16 animate-pulse rounded-lg bg-muted" />)}
+        <div className={viewMode === "grid" ? gridClass : listClass} aria-hidden="true">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className={viewMode === "grid" ? "h-36 w-full" : "h-16 w-full"} />
+          ))}
         </div>
       ) : links.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-6 text-center">
@@ -469,50 +360,76 @@ export function LinksTab({
             &ldquo;Add link&rdquo; or import your browser bookmarks.
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Button onClick={() => openAdd()}><Plus /> Add link</Button>
-            <Button variant="outline" onClick={() => setImportOpen(true)}><Upload /> Import from browser</Button>
+            <Button type="button" onClick={onOpenAdd}><Plus /> Add link</Button>
+            <Button type="button" variant="outline" onClick={onOpenImport}><Upload /> Import bookmarks</Button>
           </div>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No links match these filters.
-        </div>
-      ) : grouped ? (
-        <div className="space-y-4">
-          {grouped.map((section) => (
-            <section key={section.key} className="space-y-2">
-              <h3 className="text-sm font-semibold">
-                {section.label} <span className="font-normal text-muted-foreground">({section.items.length})</span>
-              </h3>
-              <ul className="space-y-2">{section.items.map(renderRow)}</ul>
-            </section>
-          ))}
+        <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground" role="status" aria-live="polite">
+          <p>No links match these filters.</p>
+          {hasActiveFilters && (
+            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
       ) : (
-        <ul className="space-y-2">{filtered.map(renderRow)}</ul>
+        <div className={selected.size > 0 ? "pb-24 sm:pb-0" : undefined}>
+          {allGroups ? (
+            <div className="space-y-4">
+              {allGroups.map((section) => {
+                const items = visibleEntries
+                  .filter((entry) => entry.groupKey === section.key)
+                  .map((entry) => entry.link);
+                if (items.length === 0) return null;
+                return (
+                  <section key={section.key} className="min-w-0 space-y-2">
+                    <h3 className="text-sm font-semibold">
+                      {section.label}{" "}
+                      <span className="font-normal text-muted-foreground">({section.items.length})</span>
+                    </h3>
+                    <ul className={viewMode === "grid" ? gridClass : listClass}>
+                      {items.map(renderItem)}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <ul className={viewMode === "grid" ? gridClass : listClass}>
+              {visibleLinks.map(renderItem)}
+            </ul>
+          )}
+
+          {hasMore && (
+            <div ref={sentinelRef} className="flex justify-center py-3">
+              <Button type="button" variant="outline" size="sm" onClick={loadMore}>
+                Show more links
+              </Button>
+            </div>
+          )}
+        </div>
       )}
 
-      <AddLinkDialog
-        open={addOpen}
-        onOpenChange={(next) => { setAddOpen(next); if (!next) { setEditLink(null); setAddPrefill(undefined); } }}
-        uid={uid}
-        existing={links}
-        editLink={editLink}
-        prefill={addPrefill}
-        onSaved={(outcome) => {
-          if (outcome.isNew) {
-            onLinksChange((prev) => [outcome.link, ...prev]);
-          } else {
-            onLinksChange((prev) => prev.map((item) => (item.id === outcome.link.id ? { ...item, title: outcome.link.title, note: outcome.link.note, tags: outcome.link.tags, folder: outcome.link.folder } : item)));
-          }
+      <StepLinkDialog
+        open={stepLink !== null}
+        onOpenChange={(open) => {
+          if (!open) setStepLink(null);
         }}
-      />
-      <ImportBookmarksDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        uid={uid}
-        existing={links}
-        onImported={(created) => onLinksChange((prev) => [...created, ...prev])}
+        link={stepLink}
+        roadmaps={roadmaps}
+        categoryNames={categoryNames}
+        busy={actions.busy}
+        onSelect={(roadmapId, stepId) => {
+          if (!stepLink) return;
+          void actions.linkToStep(stepLink, roadmapId, stepId);
+          setStepLink(null);
+        }}
+        onUnlink={() => {
+          if (!stepLink) return;
+          void actions.linkToStep(stepLink, null, null);
+          setStepLink(null);
+        }}
       />
     </div>
   );

@@ -6,7 +6,7 @@
  * hard cap of 500 links per user (BK-D5).
  */
 
-import { isHttpUrl, normalizeUrl, MAX_LINKS } from "@/lib/links";
+import { domainOf, isHttpUrl, normalizeUrl, MAX_LINKS, MAX_TITLE_LENGTH, MAX_URL_LENGTH } from "@/lib/links";
 import type { ParsedBookmark } from "@/lib/bookmarksHtml";
 
 export interface ImportFolderPreview {
@@ -38,12 +38,16 @@ export interface ImportSelectionPreview {
   invalidCount: number;
 }
 
+export interface ImportPlanItem extends ParsedBookmark {
+  categoryId?: string | null;
+}
+
 export interface ImportPlan {
   preview: ImportPreview;
   /** Counts for the ticked folders only; matches what Import considers. */
   selected: ImportSelectionPreview;
   /** New, valid entries in the selected folders, capped to `remaining` (links to write). */
-  items: ParsedBookmark[];
+  items: ImportPlanItem[];
   /** New, valid entries not written because the 500 cap was reached. */
   cappedCount: number;
 }
@@ -55,6 +59,36 @@ export interface ImportPlanOptions {
   existingCount: number;
   /** Normalized URL keys already saved. */
   existingKeys: Set<string>;
+  /** Optional folder → categoryId mapping chosen in the preview (null = no category). */
+  folderCategories?: Readonly<Record<string, string | null | undefined>>;
+}
+
+export interface PastedLinksParseResult {
+  entries: ParsedBookmark[];
+  /** Non-empty lines that are not safe http(s) URLs. */
+  invalidLines: string[];
+}
+
+/**
+ * Splits pasted text (one URL per line) into importable entries. Blank lines
+ * are ignored; any other non-http(s) line is reported so the preview can say
+ * how many lines cannot be imported instead of dropping them silently.
+ */
+export function parsePastedLinks(input: string): PastedLinksParseResult {
+  const entries: ParsedBookmark[] = [];
+  const invalidLines: string[] = [];
+  for (const raw of (input ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!isHttpUrl(line)) {
+      invalidLines.push(line.slice(0, MAX_URL_LENGTH));
+      continue;
+    }
+    const url = line.slice(0, MAX_URL_LENGTH);
+    const title = (domainOf(url) || url).slice(0, MAX_TITLE_LENGTH);
+    entries.push({ folder: "", title, url, addDate: null });
+  }
+  return { entries, invalidLines };
 }
 
 type FolderCounts = Omit<ImportFolderPreview, "name">;
@@ -75,6 +109,7 @@ export function planBookmarkImport(entries: ParsedBookmark[], options: ImportPla
   const items: ParsedBookmark[] = [];
   const selectedPreview: ImportSelectionPreview = { total: 0, newCount: 0, duplicateCount: 0, invalidCount: 0 };
   const remainingAvailable = Math.max(0, MAX_LINKS - Math.max(0, options.existingCount));
+  const folderCategories = options.folderCategories;
   let remaining = remainingAvailable;
   let newCount = 0;
   let duplicateCount = 0;
@@ -132,7 +167,9 @@ export function planBookmarkImport(entries: ParsedBookmark[], options: ImportPla
     selectedSeen.add(key);
     selectedPreview.newCount += 1;
     if (remaining > 0) {
-      items.push({ ...entry, url, folder: folderKey });
+      const item: ImportPlanItem = { ...entry, url, folder: folderKey };
+      if (folderCategories !== undefined) item.categoryId = folderCategories[folderKey] ?? null;
+      items.push(item);
       remaining -= 1;
     } else {
       cappedCount += 1;
