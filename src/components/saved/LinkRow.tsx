@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Link2 } from "lucide-react";
+import { Link2, Pin } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AppTooltip } from "@/components/ui/tooltip";
 import { SyncDot } from "@/components/pwa/SyncDot";
@@ -28,6 +29,7 @@ export function LinkRow({
   categoryNames,
   stepRef,
   onToggle,
+  onTogglePin,
   onEdit,
   onMoveToCategory,
   onOpenStepDialog,
@@ -43,6 +45,7 @@ export function LinkRow({
   categoryNames?: Readonly<Record<string, string | undefined>> | ReadonlyMap<string, string>;
   stepRef: LinkStepRef | null;
   onToggle: () => void;
+  onTogglePin: () => void;
   onEdit: () => void;
   onMoveToCategory: (categoryId: string | null) => void;
   onOpenStepDialog: () => void;
@@ -60,7 +63,7 @@ export function LinkRow({
 
   return (
     <li
-      className={`group relative flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-2.5 py-2 transition-colors hover:border-ring/40 has-[.row-link:focus-visible]:ring-2 has-[.row-link:focus-visible]:ring-ring ${anySelected ? "cursor-pointer" : ""} ${selected ? "border-primary/60 bg-primary/5" : ""}`}
+      className={`group relative flex min-w-0 items-center gap-2.5 rounded-lg border bg-card px-2.5 py-2 transition-colors hover:border-ring/40 has-[.row-link:focus-visible]:ring-2 has-[.row-link:focus-visible]:ring-ring ${anySelected ? "cursor-pointer" : ""} ${selected ? "border-primary/60 bg-primary/5" : link.pinned ? "border-accent/50" : "border-border"}`}
     >
       {anySelected && (
         <button
@@ -150,11 +153,27 @@ export function LinkRow({
       </div>
 
       <div className="relative z-10 flex shrink-0 items-center">
+        {link.pinned && (
+          <AppTooltip label="Pinned bookmark — click to unpin" disabled={anySelected}>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              tabIndex={anySelected ? -1 : undefined}
+              aria-label={`Unpin ${title}`}
+              onClick={onTogglePin}
+              className={`text-accent hover:text-accent ${anySelected ? "pointer-events-none" : ""}`}
+            >
+              <Pin className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            </Button>
+          </AppTooltip>
+        )}
         <LinkItemMenu
           link={link}
           selected={selected}
           categories={categories}
           onToggleSelect={onToggle}
+          onTogglePin={onTogglePin}
           onEdit={onEdit}
           onMoveToCategory={onMoveToCategory}
           onOpenStepDialog={onOpenStepDialog}

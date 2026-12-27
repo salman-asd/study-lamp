@@ -109,6 +109,7 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      { source: "/saved", destination: "/bookmarks", permanent: false },
       { source: "/settings/general", destination: "/settings", permanent: false },
       { source: "/settings/ai", destination: "/settings?section=ai-connections", permanent: false },
       { source: "/settings/default-ai-connection", destination: "/admin/ai-settings", permanent: false },

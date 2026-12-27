@@ -38,7 +38,7 @@ const NAV: Array<{ key: string; label: string; href: string }> = [
   { key: "f", label: "Go to Favorites", href: "/learning?tab=favorites" },
   { key: "o", label: "Go to Goals", href: "/goals" },
   { key: "r", label: "Go to Roadmap", href: "/roadmap" },
-  { key: "b", label: "Go to Saved", href: "/saved" },
+  { key: "b", label: "Go to Bookmarks", href: "/bookmarks" },
   { key: "s", label: "Go to Settings", href: "/settings" },
 ];
 

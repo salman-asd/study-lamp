@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckSquare, Copy, FolderInput, Link2, MoreHorizontal, PencilLine, Trash2, X } from "lucide-react";
+import { CheckSquare, Copy, FolderInput, Link2, MoreHorizontal, PencilLine, Pin, PinOff, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -19,6 +19,7 @@ export function LinkItemMenu({
   selected,
   categories,
   onToggleSelect,
+  onTogglePin,
   onEdit,
   onMoveToCategory,
   onOpenStepDialog,
@@ -31,6 +32,7 @@ export function LinkItemMenu({
   selected: boolean;
   categories: Category[];
   onToggleSelect: () => void;
+  onTogglePin: () => void;
   onEdit: () => void;
   onMoveToCategory: (categoryId: string | null) => void;
   onOpenStepDialog: () => void;
@@ -56,6 +58,17 @@ export function LinkItemMenu({
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuItem onSelect={onToggleSelect}>
           <CheckSquare className="h-4 w-4" /> {selected ? "Deselect" : "Select"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onTogglePin}>
+          {link.pinned ? (
+            <>
+              <PinOff className="h-4 w-4" /> Unpin
+            </>
+          ) : (
+            <>
+              <Pin className="h-4 w-4" /> Pin to top
+            </>
+          )}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onEdit}>
           <PencilLine className="h-4 w-4" /> Edit

@@ -7,7 +7,7 @@ test("restores only after Back/Forward to the same path, and only once", () => {
   assert.equal(takeRestoreTarget("/library", 1000), null);
 
   markHistoryNavigation("/library", 1000);
-  assert.equal(takeRestoreTarget("/saved", 1001), null);
+  assert.equal(takeRestoreTarget("/bookmarks", 1001), null);
   assert.equal(takeRestoreTarget("/library", 1002), 640);
   assert.equal(takeRestoreTarget("/library", 1003), null);
 });

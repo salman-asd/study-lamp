@@ -24,7 +24,7 @@ const studentNav = [
   { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
-  { href: "/saved", label: "Saved", icon: Bookmark, tour: "nav-saved" },
+  { href: "/bookmarks", label: "Bookmarks", icon: Bookmark, tour: "nav-saved" },
 ];
 
 const adminNav = [

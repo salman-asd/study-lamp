@@ -82,6 +82,7 @@ export function LinksTab({
   const [query, setQuery] = React.useState(() => searchParams.get("q") ?? "");
   const [categoryFilter, setCategoryFilter] = React.useState(() => searchParams.get("category") ?? "all");
   const [tagFilter, setTagFilter] = React.useState(() => searchParams.get("tag") ?? "all");
+  const [pinnedOnly, setPinnedOnly] = React.useState(() => searchParams.get("pinned") === "1");
   const [sort, setSort] = React.useState<SavedSort>(() => {
     const value = searchParams.get("sort");
     return SAVED_SORT_MODES.includes(value as SavedSort) ? value as SavedSort : "newest";
@@ -126,6 +127,7 @@ export function LinksTab({
   const filtered = React.useMemo(() => {
     const searched = searchLinks(links, query, categoryNames);
     const byFacets = searched.filter((link) => {
+      if (pinnedOnly && !link.pinned) return false;
       if (!linkMatchesCategoryFilter(link, effectiveCategoryFilter, categoryNames)) return false;
       if (
         effectiveTagFilter !== "all"
@@ -134,9 +136,9 @@ export function LinksTab({
       return true;
     });
     return sortLinks(byFacets, sort);
-  }, [links, query, categoryNames, effectiveCategoryFilter, effectiveTagFilter, sort]);
+  }, [links, query, categoryNames, pinnedOnly, effectiveCategoryFilter, effectiveTagFilter, sort]);
 
-  // Keep search, category, tag, sort and group in the URL so refresh/Back keep them.
+  // Keep search, category, tag, pinned, sort and group in the URL so refresh/Back keep them.
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -147,6 +149,7 @@ export function LinksTab({
     setOrDelete("q", query.trim());
     setOrDelete("category", effectiveCategoryFilter !== "all" ? effectiveCategoryFilter : "");
     setOrDelete("tag", effectiveTagFilter !== "all" ? effectiveTagFilter : "");
+    setOrDelete("pinned", pinnedOnly ? "1" : "");
     setOrDelete("sort", sort !== "newest" ? sort : "");
     setOrDelete("group", group !== "none" ? group : "");
     const nextSearch = params.toString();
@@ -155,7 +158,7 @@ export function LinksTab({
     if (nextUrl !== currentUrl) {
       window.history.replaceState(window.history.state, "", nextUrl);
     }
-  }, [query, effectiveCategoryFilter, effectiveTagFilter, sort, group]);
+  }, [query, effectiveCategoryFilter, effectiveTagFilter, pinnedOnly, sort, group]);
 
   // Group the full filtered result so section counts stay exact while the
   // page only renders the next slice incrementally.
@@ -174,7 +177,7 @@ export function LinksTab({
     return entries;
   }, [allGroups, filtered]);
 
-  const resetKey = `${query}|${effectiveCategoryFilter}|${effectiveTagFilter}|${sort}|${group}`;
+  const resetKey = `${query}|${effectiveCategoryFilter}|${effectiveTagFilter}|${pinnedOnly ? "1" : "0"}|${sort}|${group}`;
   const { visible: visibleEntries, hasMore, loadMore, sentinelRef } = useIncrementalList(pageEntries, {
     pageSize: 24,
     resetKey,
@@ -220,7 +223,17 @@ export function LinksTab({
     clearSelection();
   }
 
+  function changePinnedOnly(value: boolean) {
+    setPinnedOnly(value);
+    clearSelection();
+  }
+
   const selectedIds = React.useMemo(() => Array.from(selected), [selected]);
+  const allSelectedPinned = React.useMemo(() => {
+    if (selectedIds.length === 0) return false;
+    const byId = new Map(links.map((link) => [link.id, link]));
+    return selectedIds.every((id) => Boolean(byId.get(id)?.pinned));
+  }, [links, selectedIds]);
   const selectionActive = selected.size > 0;
   React.useEffect(() => {
     onSelectionActiveChange?.(selectionActive);
@@ -256,12 +269,14 @@ export function LinksTab({
 
   const hasActiveFilters = query.trim() !== ""
     || effectiveCategoryFilter !== "all"
-    || effectiveTagFilter !== "all";
+    || effectiveTagFilter !== "all"
+    || pinnedOnly;
 
   function clearFilters() {
     setQuery("");
     setCategoryFilter("all");
     setTagFilter("all");
+    setPinnedOnly(false);
     clearSelection();
   }
 
@@ -279,6 +294,9 @@ export function LinksTab({
       categoryNames,
       stepRef: resolveLinkStep(link, roadmaps, categoryNames),
       onToggle: () => toggleSelected(link.id),
+      onTogglePin: () => {
+        void actions.togglePin(link);
+      },
       onEdit: () => onEditLink(link),
       onMoveToCategory: (categoryId: string | null) => {
         void actions.moveToCategory([link.id], categoryId);
@@ -317,6 +335,8 @@ export function LinksTab({
         onCategoryFilterChange={changeCategoryFilter}
         tagFilter={effectiveTagFilter}
         onTagFilterChange={changeTagFilter}
+        pinnedOnly={pinnedOnly}
+        onPinnedOnlyChange={changePinnedOnly}
         sort={sort}
         onSortChange={setSort}
         group={group}
@@ -338,10 +358,14 @@ export function LinksTab({
           selectedCount={selectedIds.length}
           renderedCount={visibleIds.length}
           allRenderedSelected={allRenderedSelected}
+          allSelectedPinned={allSelectedPinned}
           categories={categories}
           busy={actions.busy}
           onSelectAllRendered={selectAllRendered}
           onClearSelection={clearSelection}
+          onPinSelected={(ids, pinned) => {
+            void actions.bulkPin(ids, pinned);
+          }}
           onMoveToCategory={(ids, categoryId) => {
             void actions.moveToCategory(ids, categoryId);
           }}
@@ -363,9 +387,9 @@ export function LinksTab({
       ) : links.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-6 text-center">
           <Bookmark className="mx-auto mb-2 h-7 w-7 text-muted-foreground" aria-hidden="true" />
-          <p className="font-medium">No saved links yet</p>
+          <p className="font-medium">No bookmarks yet</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            A saved link is a web page you want to keep: an article, a docs page, a tutorial, a tool. Add one with
+            A bookmark is a web page you want to keep: an article, a docs page, a tutorial, a tool. Add one with
             &ldquo;Add link&rdquo; or import your browser bookmarks.
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">

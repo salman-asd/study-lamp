@@ -369,12 +369,13 @@ export interface LinkRestoreFields {
   categoryId: string | null;
   roadmapId: string | null;
   stepId: string | null;
+  pinned: boolean;
   source: LinkSource;
 }
 
 /** Every stored field needed to restore an undone deleted link under its original id (B5). */
 export function linkRestoreFields(
-  link: Pick<LinkBookmark, "url" | "urlKey" | "title" | "note" | "tags" | "categoryId" | "roadmapId" | "stepId" | "source">,
+  link: Pick<LinkBookmark, "url" | "urlKey" | "title" | "note" | "tags" | "categoryId" | "roadmapId" | "stepId" | "pinned" | "source">,
 ): LinkRestoreFields {
   return {
     url: link.url,
@@ -385,6 +386,7 @@ export function linkRestoreFields(
     categoryId: link.categoryId ?? null,
     roadmapId: link.roadmapId ?? null,
     stepId: link.stepId ?? null,
+    pinned: Boolean(link.pinned),
     source: link.source,
   };
 }
@@ -411,11 +413,22 @@ export function planTagAddition(existingTags: string[] | undefined, rawTag: stri
 
 export type LinkSort = "newest" | "title" | "domain";
 
-export function sortLinks<T extends { url: string; title: string; createdAt?: unknown }>(links: T[], sort: LinkSort): T[] {
+export function sortLinks<T extends { url: string; title: string; pinned?: boolean; pinnedAt?: unknown; createdAt?: unknown }>(
+  links: T[],
+  sort: LinkSort,
+): T[] {
   const copy = [...links];
-  if (sort === "title") copy.sort((a, b) => a.title.localeCompare(b.title));
-  else if (sort === "domain") copy.sort((a, b) => domainOf(a.url).localeCompare(domainOf(b.url)) || a.title.localeCompare(b.title));
-  else copy.sort((a, b) => asMillis(b.createdAt) - asMillis(a.createdAt));
+  copy.sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff !== 0) return pinDiff;
+    if (sort === "title") return a.title.localeCompare(b.title);
+    if (sort === "domain") return domainOf(a.url).localeCompare(domainOf(b.url)) || a.title.localeCompare(b.title);
+    if (a.pinned && b.pinned) {
+      const pinnedDiff = asMillis(b.pinnedAt) - asMillis(a.pinnedAt);
+      if (pinnedDiff !== 0) return pinnedDiff;
+    }
+    return asMillis(b.createdAt) - asMillis(a.createdAt);
+  });
   return copy;
 }
 

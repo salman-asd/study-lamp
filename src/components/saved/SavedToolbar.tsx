@@ -3,6 +3,7 @@
 import * as React from "react";
 import { LayoutGrid, List, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,6 +70,8 @@ export function SavedToolbar({
   onCategoryFilterChange,
   tagFilter,
   onTagFilterChange,
+  pinnedOnly,
+  onPinnedOnlyChange,
   sort,
   onSortChange,
   group,
@@ -88,6 +91,8 @@ export function SavedToolbar({
   onCategoryFilterChange: (value: string) => void;
   tagFilter: string;
   onTagFilterChange: (value: string) => void;
+  pinnedOnly: boolean;
+  onPinnedOnlyChange: (value: boolean) => void;
   sort: SavedSort;
   onSortChange: (value: SavedSort) => void;
   group: SavedGroupMode;
@@ -114,12 +119,13 @@ export function SavedToolbar({
   const nearLimit = totalLinks >= 450;
   const atLimit = totalLinks >= MAX_LINKS;
   const counterText = filteredCount !== totalLinks
-    ? `${filteredCount} of ${totalLinks} saved links shown${atLimit ? " — limit reached; delete a link to add more." : nearLimit ? ` — ${MAX_LINKS - totalLinks} left.` : ""}`
-    : `${totalLinks} of ${MAX_LINKS} links saved${atLimit ? " — limit reached; delete a link to add more." : nearLimit ? ` — ${MAX_LINKS - totalLinks} left.` : ""}`;
+    ? `${filteredCount} of ${totalLinks} bookmarks shown${atLimit ? " — limit reached; delete a bookmark to add more." : nearLimit ? ` — ${MAX_LINKS - totalLinks} left.` : ""}`
+    : `${totalLinks} of ${MAX_LINKS} bookmarks${atLimit ? " — limit reached; delete a bookmark to add more." : nearLimit ? ` — ${MAX_LINKS - totalLinks} left.` : ""}`;
 
   const activeFilterCount =
     (categoryFilter !== "all" ? 1 : 0)
     + (tagFilter !== "all" ? 1 : 0)
+    + (pinnedOnly ? 1 : 0)
     + (group !== "none" ? 1 : 0);
 
   function clearAll() {
@@ -213,6 +219,15 @@ export function SavedToolbar({
                 </Select>
               </div>
 
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox
+                  checked={pinnedOnly}
+                  onCheckedChange={(checked) => onPinnedOnlyChange(checked === true)}
+                  aria-label="Pinned bookmarks only"
+                />
+                <span>Pinned only</span>
+              </label>
+
               {activeFilterCount > 0 && (
                 <Button type="button" variant="ghost" size="sm" onClick={clearAll}>
                   Clear filters
@@ -244,6 +259,9 @@ export function SavedToolbar({
           )}
           {tagFilter !== "all" && (
             <FilterChip label={`#${tagFilter}`} onRemove={() => onTagFilterChange("all")} />
+          )}
+          {pinnedOnly && (
+            <FilterChip label="Pinned" onRemove={() => onPinnedOnlyChange(false)} />
           )}
           {group !== "none" && (
             <FilterChip label={SAVED_GROUP_LABELS[group]} onRemove={() => onGroupChange("none")} />

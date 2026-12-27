@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FolderInput, Tag, Trash2 } from "lucide-react";
+import { FolderInput, Pin, PinOff, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -24,10 +24,12 @@ export function BulkBar({
   selectedCount,
   renderedCount,
   allRenderedSelected,
+  allSelectedPinned,
   categories,
   busy,
   onSelectAllRendered,
   onClearSelection,
+  onPinSelected,
   onMoveToCategory,
   onAddTag,
   onDelete,
@@ -36,10 +38,12 @@ export function BulkBar({
   selectedCount: number;
   renderedCount: number;
   allRenderedSelected: boolean;
+  allSelectedPinned: boolean;
   categories: Category[];
   busy: boolean;
   onSelectAllRendered: () => void;
   onClearSelection: () => void;
+  onPinSelected: (ids: string[], pinned: boolean) => void;
   onMoveToCategory: (ids: string[], categoryId: string | null) => void;
   onAddTag: (tag: string) => void;
   onDelete: (ids: string[]) => void;
@@ -121,6 +125,15 @@ export function BulkBar({
             type="button"
             variant="outline"
             size="sm"
+            disabled={busy}
+            onClick={() => onPinSelected(selectedIds, !allSelectedPinned)}
+          >
+            {allSelectedPinned ? <PinOff /> : <Pin />} {allSelectedPinned ? "Unpin" : "Pin"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             className="text-destructive"
             disabled={busy}
             onClick={() => onDelete(selectedIds)}
@@ -145,7 +158,16 @@ export function BulkBar({
             <Button type="button" variant="ghost" size="sm" onClick={onClearSelection}>Clear</Button>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-1.5 min-[400px]:grid-cols-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPinSelected(selectedIds, !allSelectedPinned)}
+            disabled={busy}
+          >
+            {allSelectedPinned ? <PinOff /> : <Pin />} {allSelectedPinned ? "Unpin" : "Pin"}
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setSheet("category")} disabled={busy}>
             <FolderInput /> Category
           </Button>

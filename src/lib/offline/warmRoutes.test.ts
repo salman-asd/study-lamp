@@ -40,11 +40,11 @@ describe("warmRoutes pure helpers", () => {
 
     const items = mapWarmChecklistItems({
       "/dashboard": { html: true, chunksFound: 3, chunksCached: 3 },
-      "/saved": { html: true, chunksFound: 2, chunksCached: 2 },
+      "/bookmarks": { html: true, chunksFound: 2, chunksCached: 2 },
       "/goals": { html: true, chunksFound: 3, chunksCached: 1 },
     });
     const dash = items.find((i) => i.route === "/dashboard");
-    const saved = items.find((i) => i.route === "/saved");
+    const saved = items.find((i) => i.route === "/bookmarks");
     const goals = items.find((i) => i.route === "/goals");
     const notes = items.find((i) => i.route === "/notes");
     assert.equal(dash?.ok, true);
@@ -80,7 +80,7 @@ describe("warmRoutes pure helpers", () => {
     });
     const notesRow = active.find((r) => r.route === "/notes");
     const materialsRow = active.find((r) => r.route === "/study-materials");
-    const savedRow = active.find((r) => r.route === "/saved");
+    const savedRow = active.find((r) => r.route === "/bookmarks");
     assert.equal(notesRow?.status, "partly");
     assert.ok(notesRow?.label.includes("3 of 10 on device"));
     assert.equal(materialsRow?.status, "partly");

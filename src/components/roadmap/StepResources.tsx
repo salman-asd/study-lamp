@@ -164,7 +164,7 @@ export function StepResources({
       {links === null ? (
         <p className="text-xs text-muted-foreground">Loading saved links…</p>
       ) : attached.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No saved links on this step yet.</p>
+        <p className="text-xs text-muted-foreground">No bookmarks on this step yet.</p>
       ) : (
         <ul className="space-y-1.5">
           {attached.map((link) => {
@@ -194,7 +194,7 @@ export function StepResources({
           <Link2 className="mr-1 h-3.5 w-3.5" /> Add link
         </Button>
         <Button size="sm" variant="ghost" className="text-xs" onClick={() => openDialog("pick")} disabled={!links || links.length === 0}>
-          Pick from Saved
+          Pick from Bookmarks
         </Button>
       </div>
 
@@ -202,11 +202,11 @@ export function StepResources({
         <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-lg overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle className="font-display text-lg">Add a link to &ldquo;{step.title}&rdquo;</DialogTitle>
-            <DialogDescription>Pick a link you already saved, or save a new web page for this step.</DialogDescription>
+            <DialogDescription>Pick a bookmark you already saved, or save a new web page for this step.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1 text-sm">
             <button type="button" aria-pressed={mode === "pick"} onClick={() => { setMode("pick"); setError(null); }} className={`h-(--control-h) rounded-md font-medium ${mode === "pick" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
-              Pick from Saved
+              Pick from Bookmarks
             </button>
             <button type="button" aria-pressed={mode === "new"} onClick={() => { setMode("new"); setError(null); }} className={`h-(--control-h) rounded-md font-medium ${mode === "new" ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
               New link
@@ -216,12 +216,12 @@ export function StepResources({
 
           {mode === "pick" ? (
             <div className="space-y-2">
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search saved links" aria-label="Search saved links" />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search bookmarks" aria-label="Search bookmarks" />
               {pickable.length === 0 ? (
                 <p className="rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground">
                   {attached.length > 0 && links && links.length === attached.length
-                    ? "Every saved link is already on this step. Use “New link” to save another page."
-                    : "No saved links match. Use “New link” to save a new web page."}
+                    ? "Every bookmark is already on this step. Use “New link” to save another page."
+                    : "No bookmarks match. Use “New link” to save a new web page."}
                 </p>
               ) : (
                 <ul className="max-h-64 space-y-1 overflow-y-auto">

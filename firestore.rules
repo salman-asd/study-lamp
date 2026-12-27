@@ -377,12 +377,14 @@ service cloud.firestore {
           optionalString(request.resource.data, 'categoryId', 200) &&
           optionalString(request.resource.data, 'roadmapId', 40) &&
           optionalString(request.resource.data, 'stepId', 40) &&
+          optionalBool(request.resource.data, 'pinned') &&
+          optionalTimestamp(request.resource.data, 'pinnedAt') &&
           request.resource.data.source in ['manual', 'extension', 'import'] &&
           optionalTimestamp(request.resource.data, 'createdAt') &&
           optionalTimestamp(request.resource.data, 'updatedAt');
         allow update: if (isSelf(uid) || isAdmin()) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'title', 'note', 'tags', 'categoryId', 'roadmapId', 'stepId', 'updatedAt'
+            'title', 'note', 'tags', 'categoryId', 'roadmapId', 'stepId', 'pinned', 'pinnedAt', 'updatedAt'
           ]) &&
           request.resource.data.title is string &&
           request.resource.data.title.size() <= 200 &&
@@ -391,6 +393,8 @@ service cloud.firestore {
           optionalString(request.resource.data, 'categoryId', 200) &&
           optionalString(request.resource.data, 'roadmapId', 40) &&
           optionalString(request.resource.data, 'stepId', 40) &&
+          optionalBool(request.resource.data, 'pinned') &&
+          optionalTimestamp(request.resource.data, 'pinnedAt') &&
           optionalTimestamp(request.resource.data, 'updatedAt');
         allow delete: if isSelf(uid) || isAdmin();
       }

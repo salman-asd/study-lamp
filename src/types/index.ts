@@ -520,6 +520,8 @@ export interface LinkBookmark {
   categoryId?: string | null;
   roadmapId?: string | null;
   stepId?: string | null;
+  pinned?: boolean;
+  pinnedAt?: Timestamp | null;
   source: LinkSource;
   createdAt: Timestamp | null;
   updatedAt?: Timestamp | null;

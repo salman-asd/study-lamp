@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Link2 } from "lucide-react";
+import { Link2, Pin } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AppTooltip } from "@/components/ui/tooltip";
@@ -23,6 +24,7 @@ interface LinkCardProps {
   categoryNames?: Readonly<Record<string, string | undefined>>;
   stepRef: LinkStepRef | null;
   onToggle: () => void;
+  onTogglePin: () => void;
   onEdit: () => void;
   onMoveToCategory: (categoryId: string | null) => void;
   onOpenStepDialog: () => void;
@@ -39,7 +41,7 @@ interface LinkCardProps {
  */
 export function LinkCard({
   link, selected, anySelected, categories, categoryNames, stepRef,
-  onToggle, onEdit, onMoveToCategory, onOpenStepDialog, onUnlinkStep, onCopy, onDelete, onTagClick,
+  onToggle, onTogglePin, onEdit, onMoveToCategory, onOpenStepDialog, onUnlinkStep, onCopy, onDelete, onTagClick,
 }: LinkCardProps) {
   const title = link.title || link.url;
   const href = safeOpenHref(link.url);
@@ -53,7 +55,7 @@ export function LinkCard({
 
   return (
     <Card
-      className={`group relative flex h-full min-w-0 flex-col p-2.5 transition-[border-color,box-shadow,background-color] duration-150 hover:border-ring/50 hover:shadow-sm has-[.card-link:focus-visible]:ring-2 has-[.card-link:focus-visible]:ring-ring ${anySelected ? "cursor-pointer" : ""} ${selected ? "border-primary/60 bg-primary/5" : ""}`}
+      className={`group relative flex h-full min-w-0 flex-col p-2.5 transition-[border-color,box-shadow,background-color] duration-150 hover:border-ring/50 hover:shadow-sm has-[.card-link:focus-visible]:ring-2 has-[.card-link:focus-visible]:ring-ring ${anySelected ? "cursor-pointer" : ""} ${selected ? "border-primary/60 bg-primary/5" : link.pinned ? "border-accent/50" : ""}`}
     >
       {anySelected && (
         <button
@@ -97,12 +99,28 @@ export function LinkCard({
           )}
           <SyncDot kind="link" id={link.id} className="relative z-10 shrink-0" />
         </div>
-        <div className="-mr-1 shrink-0">
+        <div className="-mr-1 flex shrink-0 items-center">
+          {link.pinned && (
+            <AppTooltip label="Pinned bookmark — click to unpin" disabled={anySelected}>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                tabIndex={anySelected ? -1 : undefined}
+                aria-label={`Unpin ${title}`}
+                onClick={onTogglePin}
+                className={`relative z-10 text-accent hover:text-accent ${anySelected ? "pointer-events-none" : ""}`}
+              >
+                <Pin className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+              </Button>
+            </AppTooltip>
+          )}
           <LinkItemMenu
             link={link}
             selected={selected}
             categories={categories}
             onToggleSelect={onToggle}
+            onTogglePin={onTogglePin}
             onEdit={onEdit}
             onMoveToCategory={onMoveToCategory}
             onOpenStepDialog={onOpenStepDialog}

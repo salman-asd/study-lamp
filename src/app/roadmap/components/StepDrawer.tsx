@@ -241,7 +241,7 @@ export function StepDrawer({
           <StepPlaylistSuggestions step={step} categoryName={categoryName ?? roadmap.categoryId} />
           <div className="space-y-1.5 pt-1">
             <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-              <ExternalLink className="h-3.5 w-3.5" /> Saved links
+              <ExternalLink className="h-3.5 w-3.5" /> Bookmarks
             </h4>
             <StepResources key={step.id || String(step.order)} uid={user?.uid} roadmap={roadmap} step={step} />
           </div>

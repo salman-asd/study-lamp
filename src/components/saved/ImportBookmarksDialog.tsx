@@ -633,7 +633,7 @@ export function ImportBookmarksDialog({
           <p className="text-xs font-medium text-muted-foreground">Step {step} of 3</p>
           <DialogTitle className="font-display text-lg">Import bookmarks</DialogTitle>
           <DialogDescription>
-            Bring bookmarks from your browser into Saved. The file is read on this device and nothing is uploaded
+            Bring bookmarks from your browser into Bookmarks. The file is read on this device and nothing is uploaded
             until you press Import.
           </DialogDescription>
         </DialogHeader>

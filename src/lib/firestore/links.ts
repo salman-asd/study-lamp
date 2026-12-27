@@ -140,6 +140,8 @@ export interface LinkUpdate {
   categoryId?: string | null;
   roadmapId?: string | null;
   stepId?: string | null;
+  pinned?: boolean;
+  pinnedAt?: Timestamp | null;
 }
 
 function linkUpdateFields(patch: LinkUpdate): Record<string, unknown> {
@@ -154,6 +156,8 @@ function linkUpdateFields(patch: LinkUpdate): Record<string, unknown> {
   if (patch.categoryId !== undefined) data.categoryId = patch.categoryId || null;
   if (patch.roadmapId !== undefined) data.roadmapId = patch.roadmapId || null;
   if (patch.stepId !== undefined) data.stepId = patch.stepId || null;
+  if (patch.pinned !== undefined) data.pinned = Boolean(patch.pinned);
+  if (patch.pinnedAt !== undefined) data.pinnedAt = patch.pinnedAt ?? null;
   return data;
 }
 
@@ -231,10 +235,12 @@ export async function removeLinksInBatches(uid: string, ids: string[]): Promise<
 export async function restoreLink(uid: string, link: LinkBookmark): Promise<LinkBookmark> {
   const fields = linkRestoreFields(link);
   const originalCreatedAt = link.createdAt ?? null;
+  const originalPinnedAt = link.pinned ? (link.pinnedAt ?? null) : null;
   const localNow = Timestamp.fromMillis(Date.now());
   await awaitFirestoreWrite(
     setDoc(doc(db, "users", uid, "links", link.id), {
       ...fields,
+      pinnedAt: originalPinnedAt,
       createdAt: originalCreatedAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     }),
@@ -243,6 +249,7 @@ export async function restoreLink(uid: string, link: LinkBookmark): Promise<Link
   return {
     id: link.id,
     ...fields,
+    pinnedAt: originalPinnedAt,
     createdAt: originalCreatedAt ?? localNow,
     updatedAt: localNow,
   };

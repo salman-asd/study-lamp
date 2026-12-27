@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
+import { Timestamp } from "@/lib/firestore/instrumented";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import {
   removeLink, removeLinksInBatches, restoreLink, updateLink, updateLinksInBatches,
@@ -163,7 +164,7 @@ export function useLinkActions({
     if (removed.length === 0) return;
     const confirmed = await confirm({
       title: `Delete ${removed.length} saved link${removed.length === 1 ? "" : "s"}?`,
-      description: "They will be removed from Saved. You cannot undo a bulk delete.",
+      description: "They will be removed from Bookmarks. You cannot undo a bulk delete.",
       confirmLabel: "Delete",
       tone: "danger",
     });
@@ -225,6 +226,74 @@ export function useLinkActions({
     }
   }
 
+  async function handleTogglePin(link: LinkBookmark) {
+    if (!uid) return;
+    const nextPinned = !link.pinned;
+    const nextPinnedAt = nextPinned ? Timestamp.fromMillis(Date.now()) : null;
+    const prevPinned = Boolean(link.pinned);
+    const prevPinnedAt = link.pinnedAt ?? null;
+    onLinksChange((prev) => prev.map((item) => (
+      item.id === link.id ? { ...item, pinned: nextPinned, pinnedAt: nextPinnedAt } : item
+    )));
+    try {
+      await updateLinkFields(link.id, { pinned: nextPinned, pinnedAt: nextPinnedAt });
+      toast.success(nextPinned ? "Bookmark pinned" : "Bookmark unpinned");
+    } catch {
+      onLinksChange((prev) => prev.map((item) => (
+        item.id === link.id ? { ...item, pinned: prevPinned, pinnedAt: prevPinnedAt } : item
+      )));
+      toast.error(nextPinned ? "Couldn't pin this bookmark." : "Couldn't unpin this bookmark.");
+    }
+  }
+
+  async function handleBulkPin(ids: string[], pinned: boolean) {
+    if (!uid || ids.length === 0) return;
+    const targetIds = new Set(ids);
+    const previous = new Map<string, { pinned: boolean; pinnedAt: Timestamp | null }>();
+    for (const link of links) {
+      if (targetIds.has(link.id)) {
+        previous.set(link.id, { pinned: Boolean(link.pinned), pinnedAt: link.pinnedAt ?? null });
+      }
+    }
+    const nowMs = Date.now();
+    const updates: Array<{ id: string; patch: LinkUpdate }> = [];
+    const nextPinnedAtById = new Map<string, Timestamp | null>();
+    ids.forEach((id, index) => {
+      const existing = previous.get(id);
+      if (!existing || existing.pinned === pinned) return;
+      const pinnedAt = pinned ? Timestamp.fromMillis(nowMs + index) : null;
+      nextPinnedAtById.set(id, pinnedAt);
+      updates.push({ id, patch: { pinned, pinnedAt } });
+    });
+    if (updates.length === 0) {
+      toast.info(pinned ? "Selected bookmarks are already pinned." : "Selected bookmarks are already unpinned.");
+      return;
+    }
+    setBusy(true);
+    onLinksChange((prev) => prev.map((link) => (
+      nextPinnedAtById.has(link.id)
+        ? { ...link, pinned, pinnedAt: nextPinnedAtById.get(link.id) ?? null }
+        : link
+    )));
+    try {
+      await updateLinksInBatches(uid, updates);
+      toast.success(
+        pinned
+          ? `Pinned ${updates.length} bookmark${updates.length === 1 ? "" : "s"}`
+          : `Unpinned ${updates.length} bookmark${updates.length === 1 ? "" : "s"}`,
+      );
+      setSelected(new Set());
+    } catch {
+      onLinksChange((prev) => prev.map((link) => {
+        const prevPin = previous.get(link.id);
+        return prevPin ? { ...link, pinned: prevPin.pinned, pinnedAt: prevPin.pinnedAt } : link;
+      }));
+      toast.error(pinned ? "Couldn't pin those bookmarks." : "Couldn't unpin those bookmarks.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return {
     busy,
     deleteLink: handleDelete,
@@ -233,5 +302,7 @@ export function useLinkActions({
     bulkDelete: handleBulkDelete,
     linkToStep: handleLinkToStep,
     copyLink: handleCopy,
+    togglePin: handleTogglePin,
+    bulkPin: handleBulkPin,
   };
 }

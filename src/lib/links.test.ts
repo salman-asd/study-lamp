@@ -115,6 +115,8 @@ interface FakeLink {
   note?: string | null;
   tags?: string[];
   categoryId?: string | null;
+  pinned?: boolean;
+  pinnedAt?: Date | object | null;
   createdAt: Date | object | null;
 }
 
@@ -127,6 +129,8 @@ function link(partial: Partial<FakeLink> & { url: string }): FakeLink {
     note: partial.note ?? null,
     tags: partial.tags ?? [],
     categoryId: partial.categoryId ?? null,
+    pinned: partial.pinned ?? false,
+    pinnedAt: partial.pinnedAt ?? null,
     createdAt: partial.createdAt ?? null,
   };
 }
@@ -156,10 +160,18 @@ describe("links: search and sort", () => {
     assert.equal(searchLinks(all, "  ").length, 3);
     assert.equal(searchLinks(all, "nothing-here").length, 0);
   });
-  it("sorts by newest, title and domain", () => {
+  it("sorts by newest, title and domain, keeping pinned links first", () => {
     assert.deepEqual(sortLinks(all, "title").map((item) => item.id), ["2", "1", "3"]);
     assert.deepEqual(sortLinks(all, "domain").map((item) => item.id), ["2", "1", "3"]);
     assert.deepEqual(sortLinks(all, "newest").map((item) => item.id), ["2", "1", "3"]);
+
+    const withPins = [
+      link({ id: "unpinned-new", url: "https://a.com", title: "A", createdAt: new Date("2026-04-01") }),
+      link({ id: "pinned-old", url: "https://z.com", title: "Z", pinned: true, pinnedAt: new Date("2026-01-01"), createdAt: new Date("2026-01-01") }),
+      link({ id: "pinned-new", url: "https://m.com", title: "M", pinned: true, pinnedAt: new Date("2026-03-01"), createdAt: new Date("2026-02-01") }),
+    ];
+    assert.deepEqual(sortLinks(withPins, "newest").map((item) => item.id), ["pinned-new", "pinned-old", "unpinned-new"]);
+    assert.deepEqual(sortLinks(withPins, "title").map((item) => item.id), ["pinned-new", "pinned-old", "unpinned-new"]);
   });
 });
 
@@ -275,6 +287,7 @@ describe("links: write/undo helpers", () => {
       categoryId: "cat-1",
       roadmapId: "road-1",
       stepId: "step-1",
+      pinned: true,
       source: "import" as const,
       createdAt: null,
     };
@@ -288,14 +301,16 @@ describe("links: write/undo helpers", () => {
       categoryId: "cat-1",
       roadmapId: "road-1",
       stepId: "step-1",
+      pinned: true,
       source: "import",
     });
     // Nullable fields are restored as null rather than dropped.
-    const sparse = linkRestoreFields({ ...original, note: null, categoryId: null, roadmapId: null, stepId: null, tags: undefined });
+    const sparse = linkRestoreFields({ ...original, note: null, categoryId: null, roadmapId: null, stepId: null, pinned: undefined, tags: undefined });
     assert.equal(sparse.note, null);
     assert.equal(sparse.categoryId, null);
     assert.equal(sparse.roadmapId, null);
     assert.equal(sparse.stepId, null);
+    assert.equal(sparse.pinned, false);
     assert.deepEqual(sparse.tags, []);
   });
   it("reports a tag skipped when a link already has 5 tags (B6)", () => {

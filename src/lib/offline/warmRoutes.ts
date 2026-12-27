@@ -13,7 +13,7 @@ export const SIDEBAR_WARM_ROUTES = [
   "/learning",
   "/goals",
   "/roadmap",
-  "/saved",
+  "/bookmarks",
   "/capture",
   "/settings",
 ];
@@ -58,7 +58,7 @@ export const WARM_CHECKLIST_DEFS: Array<{ route: string; label: string }> = [
   { route: "/dashboard", label: "Dashboard" },
   { route: "/playlists", label: "Playlists" },
   { route: "/library", label: "Library" },
-  { route: "/saved", label: "Saved" },
+  { route: "/bookmarks", label: "Bookmarks" },
   { route: "/notes", label: "Notes" },
   { route: "/study-materials", label: "Study Materials" },
   { route: "/goals", label: "Goals" },

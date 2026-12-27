@@ -99,7 +99,7 @@ describe("SHORTCUTS registry", () => {
     assert.equal(bookmark?.scope, "player");
     assert.equal(resolveKey("b", IDLE_SEQUENCE, 0, all).def?.id, "player.bookmark");
     const navSaved = SHORTCUTS.find((def) => def.id === "nav.b");
-    assert.equal(navSaved?.href, "/saved");
+    assert.equal(navSaved?.href, "/bookmarks");
     const first = resolveKey("g", IDLE_SEQUENCE, 1000, all);
     assert.equal(first.waiting, true);
     assert.equal(resolveKey("b", first.state, 1100, all).def?.id, "nav.b");
