@@ -3,18 +3,62 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, FileText, Minus, Plus, Printer, Type, ZoomIn } from "lucide-react";
+import { Download, FileText, Minus, Plus, Printer, Type } from "lucide-react";
 import { MAX_DOCX_PREVIEW_BYTES, readResponseWithLimit } from "@/lib/documentViewerUtils";
 import { driveResponseErrorMessage } from "@/lib/driveErrors";
 import { createThrottle } from "@/lib/throttle";
+import { ZOOM_STEP, MAX_ZOOM, MIN_ZOOM, clampZoom, fitScale } from "@/lib/fitScale";
 
-const MIN_ZOOM_PCT = 60;
-const MAX_ZOOM_PCT = 160;
 const PROGRESS_INTERVAL_MS = 1000;
+const MODE_KEY = "sl.docxView";
+/** Narrower than this, text is reflowed by default: a whole printed page would be too small to read. */
+const REFLOW_BELOW_PX = 700;
 
-function zoomPctFromFactor(factor: number | undefined): number {
-  if (typeof factor !== "number" || !Number.isFinite(factor)) return 100;
-  return Math.min(MAX_ZOOM_PCT, Math.max(MIN_ZOOM_PCT, Math.round(factor * 100)));
+/** "reading" reflows the text to the screen; "page" shows the printed layout scaled to fit. */
+type ViewMode = "reading" | "page";
+
+function savedMode(): ViewMode | null {
+  try {
+    const value = window.localStorage.getItem(MODE_KEY);
+    return value === "reading" || value === "page" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+const BASE_CSS = `
+  html, body { margin: 0; background: #f1f3f5; color: #1c2024; }
+  body { overflow: auto; }
+  .docx-wrapper { background: #f1f3f5 !important; padding: 8px 8px 0 !important; width: max-content; min-width: 100%; box-sizing: border-box; }
+  .docx-wrapper > section.docx { margin: 0 0 8px !important; box-shadow: 0 1px 6px rgba(0,0,0,.16) !important; }
+  @media print { .docx-wrapper { padding: 0 !important; background: white !important; } section.docx { box-shadow: none !important; } }
+`;
+// Reading view drops the printed page: no page margins, no fixed widths.
+const READING_CSS = `
+  html, body { background: #fff; }
+  .docx-wrapper { background: #fff !important; padding: 0 !important; width: 100%; display: block !important; }
+  .docx-wrapper > section.docx { width: 100% !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important;
+    padding: 12px 16px !important; box-shadow: none !important; overflow-wrap: anywhere; }
+  section.docx article { max-width: 100%; overflow-x: auto; }
+  section.docx img, section.docx svg { max-width: 100% !important; height: auto !important; }
+  section.docx header, section.docx footer { display: none !important; }
+  section.docx p { margin-right: 0 !important; }
+`;
+
+/** Scales the rendered document and keeps the reading position. Returns the scroll ratio. */
+function zoomFrame(frameDocument: Document, mode: ViewMode, zoomPct: number): number {
+  const scroller = frameDocument.scrollingElement ?? frameDocument.documentElement;
+  const ratio = readScrollRatio(scroller);
+  const body = frameDocument.body;
+  body.style.setProperty("zoom", "1");
+  let fit = 1;
+  if (mode === "page") {
+    const widest = Math.max(0, ...Array.from(frameDocument.querySelectorAll<HTMLElement>("section.docx"), (page) => page.offsetWidth));
+    fit = fitScale(frameDocument.documentElement.clientWidth - 16, widest);
+  }
+  body.style.setProperty("zoom", String((fit * zoomPct) / 100));
+  scroller.scrollTop = ratio * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  return ratio;
 }
 
 /** 0..1 position of the scroll container (0 when the document fits without scrolling). */
@@ -31,6 +75,7 @@ export function DocxReader({
   initialScrollRatio,
   initialZoom,
   onProgress,
+  onBytes,
 }: {
   title: string;
   sourceUrl: string | null;
@@ -42,17 +87,18 @@ export function DocxReader({
   initialZoom?: number;
   /** Throttled to at most one call per second. `zoom` is a factor (1 = 100 %). */
   onProgress?: (progress: { scrollRatio: number; zoom: number }) => void;
+  onBytes?: (bytes: ArrayBuffer) => void;
 }) {
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
   const documentBytes = React.useRef<ArrayBuffer | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [zoom, setZoom] = React.useState(() => zoomPctFromFactor(initialZoom));
-  const [fitWidth, setFitWidth] = React.useState(true);
+  const [zoom, setZoom] = React.useState(() => clampZoom(typeof initialZoom === "number" ? initialZoom * 100 : 100));
+  const [mode, setMode] = React.useState<ViewMode | null>(null);
   const [plainText, setPlainText] = React.useState<string | null>(null);
   const [loadingText, setLoadingText] = React.useState(false);
-  const layoutSettings = React.useRef({ fitWidth, zoom });
-  layoutSettings.current = { fitWidth, zoom };
+  const layoutSettings = React.useRef({ mode, zoom });
+  React.useEffect(() => { layoutSettings.current = { mode, zoom }; }, [mode, zoom]);
 
   // Position to restore after the next render. Seeded from the saved value ONCE; later prop changes are ignored.
   const restoreRatio = React.useRef<number | null>(
@@ -63,6 +109,8 @@ export function DocxReader({
   const detachScrollListener = React.useRef<(() => void) | null>(null);
   const onProgressRef = React.useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onBytesRef = React.useRef(onBytes);
+  React.useEffect(() => { onBytesRef.current = onBytes; });
   const progressThrottle = React.useMemo(() => createThrottle<{ scrollRatio: number; zoom: number }>(
     (value) => onProgressRef.current?.(value),
     PROGRESS_INTERVAL_MS,
@@ -73,33 +121,21 @@ export function DocxReader({
     detachScrollListener.current?.();
   }, [progressThrottle]);
 
-  const renderDocument = React.useCallback(async (bytes: ArrayBuffer, fit: boolean, zoomPct: number) => {
+  const renderDocument = React.useCallback(async (bytes: ArrayBuffer, view: ViewMode, zoomPct: number) => {
     const frameDocument = iframeRef.current?.contentDocument;
     if (!frameDocument) return;
     frameDocument.open();
     frameDocument.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body><main id=\"docx-reader-root\"></main></body></html>");
     frameDocument.close();
 
-    const stylesheet = frameDocument.createElement("style");
-    stylesheet.textContent = `
-      html, body { margin: 0; min-height: 100%; background: #f1f3f5; color: #1c2024; }
-      body { overflow: auto; zoom: ${zoomPct}%; }
-      #docx-reader-root { min-height: 100vh; }
-      .docx-wrapper { min-height: 100vh; padding: 20px 12px; background: #f1f3f5 !important; }
-      .docx { margin: 0 auto 16px !important; box-shadow: 0 1px 6px rgba(0,0,0,.16); }
-      ${fit ? ".docx { max-width: calc(100vw - 32px) !important; }" : ""}
-      @media print { .docx-wrapper { padding: 0; background: white !important; } .docx { box-shadow: none; } }
-    `;
-    frameDocument.head.appendChild(stylesheet);
-
     const { renderAsync } = await import("docx-preview");
     await renderAsync(bytes, frameDocument.getElementById("docx-reader-root")!, frameDocument.head, {
       className: "docx",
       inWrapper: true,
-      ignoreWidth: fit,
+      ignoreWidth: view === "reading",
       ignoreHeight: false,
       ignoreFonts: false,
-      breakPages: true,
+      breakPages: view === "page",
       ignoreLastRenderedPageBreak: false,
       useBase64URL: true,
       renderAltChunks: false,
@@ -109,6 +145,12 @@ export function DocxReader({
       renderFootnotes: true,
       renderEndnotes: true,
     });
+
+    // Added after rendering so it wins over the styles docx-preview adds.
+    const stylesheet = frameDocument.createElement("style");
+    stylesheet.textContent = view === "reading" ? BASE_CSS + READING_CSS : BASE_CSS;
+    frameDocument.body.appendChild(stylesheet);
+    zoomFrame(frameDocument, view, zoomPct);
 
     // The iframe document was replaced, so (re)attach the scroll listener and restore the position.
     const scroller = frameDocument.scrollingElement ?? frameDocument.documentElement;
@@ -162,7 +204,10 @@ export function DocxReader({
         const bytes = await readResponseWithLimit(response, MAX_DOCX_PREVIEW_BYTES, "This Word document");
         if (!active) return;
         documentBytes.current = bytes;
-        await renderDocument(bytes, layoutSettings.current.fitWidth, layoutSettings.current.zoom);
+        onBytesRef.current?.(bytes);
+        const view = layoutSettings.current.mode ?? savedMode() ?? ((iframeRef.current?.clientWidth ?? 0) < REFLOW_BELOW_PX ? "reading" : "page");
+        setMode(view);
+        await renderDocument(bytes, view, layoutSettings.current.zoom);
         if (active) setLoading(false);
       } catch (caught) {
         if (!active) return;
@@ -175,18 +220,38 @@ export function DocxReader({
     return () => { active = false; controller.abort(); };
   }, [sourceUrl, renderDocument]);
 
-  async function updateLayout(nextFit: boolean, nextZoom: number) {
-    setFitWidth(nextFit);
-    setZoom(nextZoom);
-    if (!documentBytes.current) return;
+  // Rotating the phone or resizing the window refits the printed page.
+  React.useEffect(() => {
+    const frame = iframeRef.current;
+    if (!frame || loading || mode !== "page" || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (frame.contentDocument?.body) zoomFrame(frame.contentDocument, "page", layoutSettings.current.zoom);
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [mode, loading]);
+
+  function changeZoom(next: number) {
+    const value = clampZoom(next);
+    setZoom(value);
+    const frameDocument = iframeRef.current?.contentDocument;
+    if (!mode || !frameDocument?.body || loading) return;
+    progressThrottle.call({ scrollRatio: zoomFrame(frameDocument, mode, value), zoom: value / 100 });
+  }
+
+  async function changeMode(next: ViewMode) {
+    if (next === mode || !documentBytes.current || loading) return;
+    try { window.localStorage.setItem(MODE_KEY, next); } catch {}
+    setMode(next);
+    setZoom(100);
+    setPlainText(null);
     // Re-rendering resets the scroll position, so remember where the reader was and put them back.
     const scroller = iframeRef.current?.contentDocument?.scrollingElement;
     if (scroller) restoreRatio.current = readScrollRatio(scroller);
     reportingReady.current = false;
     setLoading(true);
     try {
-      await renderDocument(documentBytes.current, nextFit, nextZoom);
-      progressThrottle.call({ scrollRatio: scroller ? readScrollRatio(iframeRef.current?.contentDocument?.scrollingElement ?? scroller) : 0, zoom: nextZoom / 100 });
+      await renderDocument(documentBytes.current, next, 100);
       setLoading(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn't update the Word preview.");
@@ -208,16 +273,19 @@ export function DocxReader({
 
   return (
     <section className="overflow-hidden rounded-md border border-border bg-card" aria-label={`${title} Word document viewer`}>
-      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/40 p-2">
-        <Button type="button" variant={fitWidth ? "secondary" : "ghost"} size="sm" className="gap-1.5" aria-pressed={fitWidth} onClick={() => void updateLayout(!fitWidth, zoom)}>
-          <ZoomIn className="h-4 w-4" />{fitWidth ? "Fit width" : "Page width"}
-        </Button>
-        <Button type="button" variant="ghost" size="icon" title="Zoom out" aria-label="Zoom out" disabled={zoom <= 60} onClick={() => void updateLayout(fitWidth, Math.max(60, zoom - 10))}><Minus className="h-4 w-4" /></Button>
-        <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">{zoom}%</span>
-        <Button type="button" variant="ghost" size="icon" title="Zoom in" aria-label="Zoom in" disabled={zoom >= 160} onClick={() => void updateLayout(fitWidth, Math.min(160, zoom + 10))}><Plus className="h-4 w-4" /></Button>
-        <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => void showPlainText()} loading={loadingText} loadingText="Loading…"><Type className="h-4 w-4" />Plain text</Button>
-        <Button type="button" variant="ghost" size="icon" title="Print" aria-label="Print document" onClick={() => iframeRef.current?.contentWindow?.print()}><Printer className="h-4 w-4" /></Button>
-        <Button type="button" variant="ghost" size="sm" className="ml-auto gap-1.5" onClick={onDownload}><Download className="h-4 w-4" />Download</Button>
+      <div className="flex items-center gap-1 border-b border-border bg-muted/40 p-1 max-lg:order-last max-lg:border-b-0 max-lg:border-t">
+        <div className="flex items-center gap-0.5 rounded-md bg-secondary p-0.5" role="group" aria-label="Page layout">
+          {([["reading", "Reading"], ["page", "Page"]] as const).map(([value, label]) => (
+            <Button key={value} type="button" variant="ghost" size="xs" className={mode === value ? "bg-card shadow-sm hover:bg-card" : ""} aria-pressed={mode === value} onClick={() => void changeMode(value)}>{label}</Button>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center">
+          <Button type="button" variant="ghost" size="icon" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => changeZoom(zoom - ZOOM_STEP)}><Minus className="h-4 w-4" /></Button>
+          <Button type="button" variant="ghost" size="xs" className="min-w-12 tabular-nums" title="Reset to 100%" onClick={() => changeZoom(100)}>{zoom}%</Button>
+          <Button type="button" variant="ghost" size="icon" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(zoom + ZOOM_STEP)}><Plus className="h-4 w-4" /></Button>
+        </div>
+        <Button type="button" variant="ghost" size="sm" className="gap-1.5 max-sm:hidden" onClick={() => void showPlainText()} loading={loadingText} loadingText="Loading…"><Type className="h-4 w-4" />Plain text</Button>
+        <Button type="button" variant="ghost" size="icon" className="max-sm:hidden" title="Print" aria-label="Print document" onClick={() => iframeRef.current?.contentWindow?.print()}><Printer className="h-4 w-4" /></Button>
       </div>
 
       {plainText !== null ? (

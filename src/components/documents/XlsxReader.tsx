@@ -7,14 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Download, FileSpreadsheet, Search, Table2, Copy } from "lucide-react";
 import { toast } from "sonner";
-import { MAX_XLSX_PREVIEW_BYTES, parseSpreadsheet, readResponseWithLimit, type SpreadsheetSheet } from "@/lib/documentViewerUtils";
+import { MAX_XLSX_PREVIEW_BYTES, columnWidths, readResponseWithLimit, type SpreadsheetSheet } from "@/lib/documentViewerUtils";
 import { driveResponseErrorMessage } from "@/lib/driveErrors";
 import { createThrottle } from "@/lib/throttle";
+import { parseSpreadsheetInWorker } from "@/lib/spreadsheetClient";
 
 const PROGRESS_INTERVAL_MS = 1000;
 
 const ROW_HEIGHT = 38;
-const COLUMN_WIDTH = 180;
 
 export function XlsxReader({
   title,
@@ -23,6 +23,7 @@ export function XlsxReader({
   initialSheetIndex,
   initialRowIndex,
   onProgress,
+  onBytes,
 }: {
   title: string;
   sourceUrl: string | null;
@@ -33,6 +34,7 @@ export function XlsxReader({
   initialRowIndex?: number;
   /** Throttled to at most one call per second. Not called while a search filter is active. */
   onProgress?: (progress: { sheetIndex: number; rowIndex: number }) => void;
+  onBytes?: (bytes: ArrayBuffer) => void;
 }) {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   // Saved position, seeded once. Later prop changes are ignored.
@@ -41,6 +43,8 @@ export function XlsxReader({
   const reportingReady = React.useRef(false);
   const onProgressRef = React.useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onBytesRef = React.useRef(onBytes);
+  React.useEffect(() => { onBytesRef.current = onBytes; });
   const progressThrottle = React.useMemo(() => createThrottle<{ sheetIndex: number; rowIndex: number }>(
     (value) => onProgressRef.current?.(value),
     PROGRESS_INTERVAL_MS,
@@ -69,7 +73,8 @@ export function XlsxReader({
         const response = await fetch(sourceUrl, { credentials: "same-origin", signal: controller.signal });
         if (!response.ok) throw new Error(await driveResponseErrorMessage(response, response.status === 404 ? "This file is no longer available in Google Drive." : `Couldn't download this Excel workbook (${response.status}).`));
         const bytes = await readResponseWithLimit(response, MAX_XLSX_PREVIEW_BYTES, "This Excel workbook");
-        const parsed = parseSpreadsheet(bytes);
+        onBytesRef.current?.(bytes);
+        const parsed = await parseSpreadsheetInWorker(bytes, controller.signal);
         if (!active) return;
         // Restore the saved sheet and row, clamped to what this workbook really has.
         const saved = initialPosition.current;
@@ -107,7 +112,9 @@ export function XlsxReader({
     estimateSize: () => ROW_HEIGHT,
     overscan: 8,
   });
-  const tableWidth = Math.max(activeSheet?.columns.length ?? 1, 1) * COLUMN_WIDTH;
+  const widths = React.useMemo(() => (activeSheet ? columnWidths(activeSheet) : []), [activeSheet]);
+  const tableWidth = widths.reduce((total, width) => total + width, 0);
+  const gridTemplateColumns = widths.map((width) => `${width}px`).join(" ");
 
   // Once the sheet is on screen, jump to the saved row, then start reporting.
   React.useEffect(() => {
@@ -154,15 +161,15 @@ export function XlsxReader({
 
   return (
     <section className="overflow-hidden rounded-md border border-border bg-card" aria-label={`${title} spreadsheet viewer`}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 p-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 p-2 max-lg:order-last max-lg:border-b-0 max-lg:border-t">
         <label className="relative min-w-40 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this sheet" aria-label="Search this sheet" className="pl-8" />
         </label>
         <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => void copyTsv()} disabled={!activeSheet || copying}>
-          <Copy className="h-4 w-4" />Copy TSV
+          <Copy className="h-4 w-4" /><span className="max-sm:sr-only">Copy TSV</span>
         </Button>
-        <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={onDownload}><Download className="h-4 w-4" />Download</Button>
+        <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={onDownload}><Download className="h-4 w-4" /><span className="max-sm:sr-only">Download</span></Button>
       </div>
 
       {sheets.length > 1 && (
@@ -190,8 +197,8 @@ export function XlsxReader({
         </div>
       ) : activeSheet ? (
         <div data-reader-body ref={scrollRef} onScroll={handleScroll} className="h-[68vh] min-h-[26rem] overflow-auto" role="grid" aria-label={`${activeSheet.name} sheet`}>
-          <div className="sticky top-0 z-10 grid border-b border-border bg-muted text-xs font-semibold" role="row" style={{ gridTemplateColumns: `repeat(${activeSheet.columns.length}, minmax(${COLUMN_WIDTH}px, 1fr))`, minWidth: tableWidth }}>
-            {activeSheet.columns.map((column, index) => <div key={`${column}-${index}`} className="truncate border-r border-border px-3 py-2.5" role="columnheader" title={column}>{column}</div>)}
+          <div className="sticky top-0 z-10 grid border-b border-border bg-muted text-xs font-semibold" role="row" style={{ gridTemplateColumns, minWidth: tableWidth }}>
+            {activeSheet.columns.map((column, index) => <div key={`${column}-${index}`} className="truncate border-r border-border px-3 py-2.5" role="columnheader" title={column}>{column === `Column ${index + 1}` ? "" : column}</div>)}
           </div>
           <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), minWidth: tableWidth, position: "relative" }}>
             {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -200,8 +207,8 @@ export function XlsxReader({
                 <div
                   key={virtualRow.key}
                   role="row"
-                  className="absolute left-0 top-0 grid w-full border-b border-border/70 text-sm hover:bg-muted/40"
-                  style={{ height: ROW_HEIGHT, transform: `translateY(${virtualRow.start}px)`, gridTemplateColumns: `repeat(${activeSheet.columns.length}, minmax(${COLUMN_WIDTH}px, 1fr))` }}
+                  className="absolute left-0 top-0 grid border-b border-border/70 text-sm hover:bg-muted/40"
+                  style={{ height: ROW_HEIGHT, transform: `translateY(${virtualRow.start}px)`, gridTemplateColumns }}
                 >
                   {row.map((cell, cellIndex) => (
                     <div key={cellIndex} role="gridcell" className="overflow-hidden text-ellipsis whitespace-nowrap border-r border-border/60 px-3 py-2" title={cell}>{cell}</div>
@@ -215,7 +222,7 @@ export function XlsxReader({
         <div data-reader-body className="flex h-[60vh] flex-col items-center justify-center gap-2 text-sm text-muted-foreground"><Table2 className="h-6 w-6" />This workbook has no readable sheets.</div>
       )}
       {activeSheet?.truncated && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Preview limited to the first 20,000 rows across this workbook.</p>}
-      {activeSheet && !loading && !error && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{visibleRows.length.toLocaleString()} rows · values shown as text</p>}
+      {activeSheet && !loading && !error && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground [@media(max-height:30rem)]:hidden">{visibleRows.length.toLocaleString()} rows · values shown as text</p>}
     </section>
   );
 }

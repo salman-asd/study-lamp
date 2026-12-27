@@ -12,6 +12,14 @@ export function googleOpenUrl(mimeType: string | undefined, fileId: string): str
   return null;
 }
 
+/** Adds Google's account hint so a browser with several accounts picks the connected one. */
+export function withGoogleAccount(url: string, email: string | null | undefined): string {
+  if (!email || !/^[^\s@]+@[^\s@]+$/.test(email)) return url;
+  const next = new URL(url);
+  next.searchParams.set("authuser", email);
+  return next.toString();
+}
+
 export function googleNativeLabel(mimeType: string | undefined): "Google Doc" | "Google Sheet" | null {
   if (mimeType === "application/vnd.google-apps.document") return "Google Doc";
   if (mimeType === "application/vnd.google-apps.spreadsheet") return "Google Sheet";

@@ -47,11 +47,13 @@ export function typeLabelPlural(doc: ViewerDoc): string {
   return "Word and Excel files";
 }
 
-export function resolveViewer(doc: ViewerDoc, prefs: Pick<GeneralPrefs, ViewerPrefKey>, override?: ViewerKind | null): ViewerKind {
+export function resolveViewer(doc: ViewerDoc, prefs: Pick<GeneralPrefs, ViewerPrefKey>, override?: ViewerKind | null, embedAllowed = true): ViewerKind {
   const key = viewerPrefKey(doc);
   if (key === null) return "drive-preview";
   const options = viewerOptionsFor(doc);
   if (override && options.includes(override)) return override;
+  // A saved "preview" preference is for computers; elsewhere the reader opens and the setting is left as it is.
+  if (!embedAllowed) return "reader";
   const value: ViewerKind = prefs[key];
   return options.includes(value) ? value : "reader";
 }

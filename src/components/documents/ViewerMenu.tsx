@@ -1,17 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { Check, Eye } from "lucide-react";
+import { BookOpenText, ChevronDown, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { VIEWER_LABELS, viewerCopy, type ViewerKind } from "@/lib/documentViewer";
+import type { ViewerKind } from "@/lib/documentViewer";
 
-/** Viewer choice on the document page. Only the options that exist for this file type are passed in. */
-export function ViewerMenu({
-  options, active, isDefault, typeLabel, onJustThisDocument, onUseForAll,
-}: {
+const COPY: Record<ViewerKind, { name: string; detail: string }> = {
+  "reader": { name: "Study Lamp view", detail: "No sign-in, works offline, saves your place" },
+  "drive-preview": { name: "Drive view", detail: "Google's viewer, needs its own sign-in" },
+  "google-preview": { name: "Google view", detail: "Latest version, needs its own sign-in" },
+};
+
+export interface ViewerChoiceProps {
   options: ViewerKind[];
   active: ViewerKind;
   /** True when `active` comes from the saved default (Settings -> General), false for "this document only". */
@@ -20,36 +23,43 @@ export function ViewerMenu({
   typeLabel: string;
   onJustThisDocument: (kind: ViewerKind) => void;
   onUseForAll: (kind: ViewerKind) => void;
-}) {
+}
+
+/** The view choices, for use inside any dropdown menu. */
+export function ViewerChoiceItems({ options, active, isDefault, typeLabel, onJustThisDocument, onUseForAll, className = "" }: ViewerChoiceProps & { className?: string }) {
   if (options.length === 0) return null;
   return (
-    <div className="flex items-center gap-2">
+    <div className={className}>
+      <DropdownMenuLabel>View</DropdownMenuLabel>
+      {options.map((kind) => (
+        <DropdownMenuItem key={kind} className="items-start gap-2" onSelect={() => onJustThisDocument(kind)}>
+          <span className={`mt-1 h-3 w-3 shrink-0 rounded-full border ${active === kind ? "border-4 border-primary" : "border-muted-foreground"}`} aria-hidden />
+          <span>
+            <span className="block">{COPY[kind].name}{active === kind && <span className="sr-only"> (selected)</span>}</span>
+            <span className="block text-xs text-muted-foreground">{COPY[kind].detail}</span>
+          </span>
+        </DropdownMenuItem>
+      ))}
+      {!isDefault && <DropdownMenuItem onSelect={() => onUseForAll(active)}>Always use this for {typeLabel}</DropdownMenuItem>}
+      <DropdownMenuSeparator />
+    </div>
+  );
+}
+
+/** Large screens: a labelled button that says which view is showing. Phones use the choices in the \u22ef menu. */
+export function ViewerMenu(props: ViewerChoiceProps) {
+  if (props.options.length === 0) return null;
+  const Icon = props.active === "reader" ? BookOpenText : PanelsTopLeft;
+  return (
+    <div className="hidden lg:block">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5" aria-label={`Viewer: ${VIEWER_LABELS[active]}`} title={isDefault ? `Default for ${typeLabel}` : "This document only"}>
-            <Eye /><span className="hidden 2xl:inline">{VIEWER_LABELS[active]}</span>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5">
+            <Icon />{COPY[props.active].name}<ChevronDown className="h-3.5 w-3.5 opacity-60" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-80">
-          {options.map((kind, index) => {
-            const copy = viewerCopy(kind);
-            return (
-              <React.Fragment key={kind}>
-                {index > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="space-y-0.5 font-normal">
-                  <span className="block text-sm font-medium">{VIEWER_LABELS[kind]}</span>
-                  <span className="block text-xs text-muted-foreground">+ {copy.pros}</span>
-                  <span className="block text-xs text-muted-foreground">− {copy.cons}</span>
-                </DropdownMenuLabel>
-                <DropdownMenuItem onClick={() => onJustThisDocument(kind)}>
-                  {active === kind && !isDefault ? <Check className="h-4 w-4" /> : <span className="w-4" />}Just this document
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onUseForAll(kind)}>
-                  {active === kind && isDefault ? <Check className="h-4 w-4" /> : <span className="w-4" />}Use for all {typeLabel}
-                </DropdownMenuItem>
-              </React.Fragment>
-            );
-          })}
+        <DropdownMenuContent align="end" className="w-72">
+          <ViewerChoiceItems {...props} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

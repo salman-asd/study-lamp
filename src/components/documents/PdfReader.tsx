@@ -35,6 +35,8 @@ interface PdfReaderProps {
   onProgress?: (progress: { lastPage: number; zoom: number }) => void;
   onAnnotationsChange?: (annotations: unknown[]) => void;
   annotationStatus?: SaveStatus;
+  /** The downloaded file, handed over once so it can be kept offline. */
+  onBytes?: (bytes: ArrayBuffer) => void;
   onExplainPage?: (pageNumber: number, text: string) => Promise<void>;
   explainingPage?: boolean;
   /** Tailwind height classes for the reading area (from readerLayout.readerHeightClass). */
@@ -71,6 +73,7 @@ export function PdfReader({
   onAnnotationsChange,
   annotationStatus,
   onExplainPage,
+  onBytes,
   explainingPage = false,
   heightClass = "h-[68vh] min-h-[28rem] lg:h-[calc(100vh-15rem)] lg:min-h-[35rem]",
   documentKey = "default",
@@ -136,6 +139,8 @@ export function PdfReader({
   latestSavedAnnotations.current = savedAnnotations;
   latestExplainPage.current = onExplainPage;
   latestTitle.current = documentTitle;
+  const latestBytes = React.useRef(onBytes);
+  latestBytes.current = onBytes;
 
   React.useEffect(() => {
     const page = Math.max(1, initialPage);
@@ -228,6 +233,7 @@ export function PdfReader({
         });
         if (cancelled) return;
         bytesRef.current = buffer;
+        latestBytes.current?.(buffer); // before the engine takes it
         setDownload(null);
         setDownloaded(true);
         if (registry.current) openBytes(registry.current);
@@ -464,11 +470,11 @@ export function PdfReader({
 
   return (
     <div className="overflow-hidden rounded-md border border-border bg-card">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2 py-1">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2 py-1 max-lg:order-last max-lg:border-b-0 max-lg:border-t">
+        <div className="flex items-center gap-1">
           <Button type="button" variant={zoomLabel === "fit-width" ? "secondary" : "ghost"} size="sm" className="gap-1.5 px-2" aria-pressed={zoomLabel === "fit-width"} title="Fit width" onClick={() => applyZoom("fit-width", false)} disabled={!documentReady}><StretchHorizontal className="h-4 w-4" /><span className="hidden xl:inline">Fit width</span></Button>
-          <Button type="button" variant={zoomLabel === "fit-page" ? "secondary" : "ghost"} size="sm" className="gap-1.5 px-2" aria-pressed={zoomLabel === "fit-page"} title="Fit page" onClick={() => applyZoom("fit-page", false)} disabled={!documentReady}><Maximize className="h-4 w-4" /><span className="hidden xl:inline">Fit page</span></Button>
-          <Button type="button" variant={zoomLabel === 1 ? "secondary" : "ghost"} size="sm" className="px-2" aria-pressed={zoomLabel === 1} title="Actual size" onClick={() => applyZoom(1, true)} disabled={!documentReady}>100%</Button>
+          <Button type="button" variant={zoomLabel === "fit-page" ? "secondary" : "ghost"} size="sm" className="gap-1.5 px-2 max-sm:hidden" aria-pressed={zoomLabel === "fit-page"} title="Fit page" onClick={() => applyZoom("fit-page", false)} disabled={!documentReady}><Maximize className="h-4 w-4" /><span className="hidden xl:inline">Fit page</span></Button>
+          <Button type="button" variant={zoomLabel === 1 ? "secondary" : "ghost"} size="sm" className="px-2 max-sm:hidden" aria-pressed={zoomLabel === 1} title="Actual size" onClick={() => applyZoom(1, true)} disabled={!documentReady}>100%</Button>
           <Button type="button" variant="ghost" size="icon" title="Zoom out" aria-label="Zoom out" onClick={() => applyZoom(zoomLevel.current - 0.1, true)} disabled={!documentReady}><Minus className="h-4 w-4" /></Button>
           <Button type="button" variant="ghost" size="icon" title="Zoom in" aria-label="Zoom in" onClick={() => applyZoom(zoomLevel.current + 0.1, true)} disabled={!documentReady}><Plus className="h-4 w-4" /></Button>
         </div>
@@ -480,7 +486,7 @@ export function PdfReader({
         </p>
         {onExplainPage && (
           <OfflineGuard reason="AI page explanation needs an internet connection">
-            <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => void explainCurrentPage().catch((error) => toast.error(error instanceof Error ? error.message : "Couldn't read this page."))} loading={explainingPage} loadingText="Explaining…"><BookOpenText className="h-4 w-4" />Explain this page</Button>
+            <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => void explainCurrentPage().catch((error) => toast.error(error instanceof Error ? error.message : "Couldn't read this page."))} loading={explainingPage} loadingText="Explaining…"><BookOpenText className="h-4 w-4" /><span className="max-sm:sr-only">Explain this page</span></Button>
           </OfflineGuard>
         )}
       </div>

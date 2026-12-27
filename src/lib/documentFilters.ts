@@ -48,3 +48,12 @@ export function filterAndSortStudyMaterials(
       return filtered.sort((a, b) => dateMillis(b.createdAt) - dateMillis(a.createdAt));
   }
 }
+
+/** Documents opened recently, newest first, for the "Continue reading" row. */
+export function recentlyRead<T extends { readerProgress?: { updatedAt: { toMillis?: () => number } | null } | null }>(
+  documents: readonly T[],
+  limit = 3,
+): T[] {
+  const readAt = (item: T) => item.readerProgress?.updatedAt?.toMillis?.() ?? 0;
+  return documents.filter((item) => readAt(item) > 0).sort((a, b) => readAt(b) - readAt(a)).slice(0, limit);
+}

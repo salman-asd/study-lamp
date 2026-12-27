@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import dynamic from "next/dynamic";
 import type { SaveStatus } from "@/lib/blobClient";
 import { Download } from "lucide-react";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReaderProgressInput } from "@/lib/readerProgress";
 import type { PersonalDocument } from "@/types";
-import { GooglePreviewFrame } from "@/components/documents/GooglePreviewFrame";
+import { GoogleLaunchCard, GooglePreviewFrame } from "@/components/documents/GooglePreviewFrame";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import type { ViewerKind } from "@/lib/documentViewer";
 import type { ReaderZoomPref } from "@/lib/generalPrefs";
@@ -60,15 +61,20 @@ export interface DocumentReaderSwitchProps {
   /** Tailwind height classes for the PDF reading area. */
   pdfHeightClass?: string;
   zoomPref?: ReaderZoomPref;
+  /** False on phones and in the installed app: the Google iframe then waits for a tap. */
+  embedAllowed?: boolean;
+  onBytes?: (bytes: ArrayBuffer) => void;
 }
 
 /** PDF -> PDF reader; Word / Excel -> their readers; anything else -> Drive's own preview ("Open in Drive" fallback). */
 export function DocumentReaderSwitch({
   doc, signedStreamUrl, streamError, driveViewUrl, annotations, requestedPage, explainingPage,
   onDownload, onPlainText, refreshSourceUrl, onPageJumpHandled, onProgress, onAnnotationsChange, annotationStatus, onExplainPage,
-  viewer = "reader", previewUrl, openInGoogleUrl, onUseReader, pdfHeightClass, zoomPref,
+  viewer = "reader", previewUrl, openInGoogleUrl, onUseReader, pdfHeightClass, zoomPref, embedAllowed = true, onBytes,
 }: DocumentReaderSwitchProps) {
   const { isOnline } = useConnectivity();
+  const [tried, setTried] = React.useState<string | null>(null);
+  const useReader = doc.fileType === "pptx" ? undefined : onUseReader;
   if (viewer !== "reader" && previewUrl) {
     if (!isOnline) {
       return (
@@ -85,7 +91,11 @@ export function DocumentReaderSwitch({
         </div>
       );
     }
-    return <GooglePreviewFrame url={previewUrl} title={doc.title} openUrl={openInGoogleUrl ?? driveViewUrl} onUseReader={onUseReader ?? (() => undefined)} />;
+    const openUrl = openInGoogleUrl ?? driveViewUrl;
+    if (!embedAllowed && tried !== doc.driveFileId) {
+      return <GoogleLaunchCard openUrl={openUrl} onUseReader={useReader} onDownload={onDownload} onTryEmbed={() => setTried(doc.driveFileId)} />;
+    }
+    return <GooglePreviewFrame url={previewUrl} title={doc.title} openUrl={openUrl} onUseReader={useReader} />;
   }
   if (doc.fileType === "pdf") {
     return (
@@ -109,6 +119,7 @@ export function DocumentReaderSwitch({
         heightClass={pdfHeightClass}
         documentKey={doc.id}
         zoomPref={zoomPref}
+        onBytes={onBytes}
       />
     );
   }
@@ -122,6 +133,7 @@ export function DocumentReaderSwitch({
       onPlainText={onPlainText}
       progress={doc.readerProgress ?? null}
       onProgress={onProgress}
+      onBytes={onBytes}
     />
   );
 }
@@ -139,7 +151,9 @@ function DocumentPreview({
   onPlainText,
   progress,
   onProgress,
+  onBytes,
 }: {
+  onBytes?: (bytes: ArrayBuffer) => void;
   document: PersonalDocument;
   sourceUrl: string | null;
   sourceError: string | null;
@@ -152,18 +166,18 @@ function DocumentPreview({
 }) {
   if (document.fileType === "docx") {
     if (!sourceUrl) return <PreviewUnavailable message={sourceError} onDownload={onDownload} />;
-    return <DocxReader title={document.title} sourceUrl={sourceUrl} onDownload={onDownload} onPlainText={onPlainText} initialScrollRatio={progress?.scrollRatio} initialZoom={progress?.zoom} onProgress={onProgress} />;
+    return <DocxReader title={document.title} sourceUrl={sourceUrl} onDownload={onDownload} onPlainText={onPlainText} initialScrollRatio={progress?.scrollRatio} initialZoom={progress?.zoom} onProgress={onProgress} onBytes={onBytes} />;
   }
   if (document.fileType === "xlsx") {
     if (!sourceUrl) return <PreviewUnavailable message={sourceError} onDownload={onDownload} />;
-    return <XlsxReader title={document.title} sourceUrl={sourceUrl} onDownload={onDownload} initialSheetIndex={progress?.sheetIndex} initialRowIndex={progress?.rowIndex} onProgress={onProgress} />;
+    return <XlsxReader title={document.title} sourceUrl={sourceUrl} onDownload={onDownload} initialSheetIndex={progress?.sheetIndex} initialRowIndex={progress?.rowIndex} onProgress={onProgress} onBytes={onBytes} />;
   }
   return (
     <iframe
       data-reader-body
       src={`https://drive.google.com/file/d/${document.driveFileId}/preview`}
       title={document.title}
-      className="h-[70vh] w-full rounded-b-lg border-0"
+      className="h-[68dvh] w-full rounded-b-lg border-0"
       allow="autoplay"
     />
   );

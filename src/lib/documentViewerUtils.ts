@@ -135,3 +135,12 @@ export function parseSpreadsheet(buffer: ArrayBuffer): SpreadsheetSheet[] {
     };
   });
 }
+/** Pixel width per column from its longest text (first 200 rows), so a small sheet is not spread over wide columns. */
+export function columnWidths(sheet: Pick<SpreadsheetSheet, "columns" | "rows">): number[] {
+  return sheet.columns.map((column, index) => {
+    const placeholder = column === `Column ${index + 1}`;
+    let longest = placeholder ? 0 : column.length;
+    for (const row of sheet.rows.slice(0, 200)) longest = Math.max(longest, row[index]?.length ?? 0);
+    return Math.min(280, Math.max(56, longest * 8 + 26));
+  });
+}

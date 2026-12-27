@@ -303,6 +303,30 @@ export async function pinDocumentFromUrl(params: {
     blob = await response.blob();
   }
 
+  return storePinnedBlob(params, blob, contentType, capBytes);
+}
+
+/** Keeps bytes a reader has already downloaded, so opening a file does not fetch it twice. */
+export async function pinDocumentBlob(
+  params: Omit<PinDetails, "source"> & { blob: Blob; capBytes?: number },
+): Promise<PinRecord> {
+  if (isSharedDeviceMode()) throw new Error("Offline files are disabled in shared-device mode.");
+  if (typeof caches === "undefined" || typeof window === "undefined") {
+    throw new Error("Offline file storage is unavailable in this browser.");
+  }
+  return storePinnedBlob({ ...params, source: "recent" }, params.blob, params.blob.type || "application/octet-stream", params.capBytes ?? DEFAULT_PIN_CAP_BYTES);
+}
+
+interface PinDetails {
+  uid: string;
+  docId: string;
+  title: string;
+  fileType: string;
+  rev: string;
+  source: "manual" | "recent";
+}
+
+async function storePinnedBlob(params: PinDetails, blob: Blob, contentType: string, capBytes: number): Promise<PinRecord> {
   if (blob.size <= 0) {
     throw new Error("Downloaded file is empty.");
   }

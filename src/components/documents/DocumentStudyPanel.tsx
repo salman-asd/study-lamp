@@ -102,14 +102,36 @@ export function DocumentStudyDrawer({ onHide, ...props }: DocumentStudyPanelProp
 /** Mobile entry point: a button that opens the same tools in a bottom sheet. */
 export function DocumentStudyMobileSheet(props: DocumentStudyPanelProps) {
   const [mobileStudyOpen, setMobileStudyOpen] = React.useState(false);
+  const [full, setFull] = React.useState(false);
+  // The open sheet owns one history entry, so Android's Back button closes it instead of leaving the page.
+  React.useEffect(() => {
+    if (!mobileStudyOpen) return;
+    const onPop = () => setMobileStudyOpen(false);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [mobileStudyOpen]);
+  const openSheet = () => {
+    window.history.pushState({ ...window.history.state, slStudySheet: true }, "");
+    setMobileStudyOpen(true);
+  };
+  const changeOpen = (open: boolean) => {
+    if (open) openSheet();
+    else if (window.history.state?.slStudySheet) window.history.back();
+    else setMobileStudyOpen(false);
+  };
   return (
-    <div className="lg:hidden">
-      <Button type="button" variant="outline" className="w-full gap-2" onClick={() => setMobileStudyOpen(true)}>
+    <div className="shrink-0 pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <Button type="button" variant="outline" className="w-full gap-2" onClick={openSheet}>
         <BookOpenText className="h-4 w-4" /> Summary, quiz, and notes
       </Button>
-      <Dialog open={mobileStudyOpen} onOpenChange={setMobileStudyOpen}>
-        <DialogContent className="bottom-0 left-0 top-auto max-h-[86dvh] max-w-none translate-x-0 translate-y-0 overflow-y-auto w-full rounded-b-none rounded-t-lg p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
-          <DialogHeader><DialogTitle>Study panel</DialogTitle></DialogHeader>
+      <Dialog open={mobileStudyOpen} onOpenChange={changeOpen}>
+        <DialogContent className={`${full ? "h-[92dvh]" : "h-[55dvh]"} content-start bottom-0 left-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 overflow-y-auto w-full rounded-b-none rounded-t-lg p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden`}>
+          <DialogHeader className="flex-row items-center justify-between pr-8">
+            <DialogTitle>Study panel</DialogTitle>
+            <Button type="button" variant="ghost" size="icon" aria-label={full ? "Make the study panel smaller" : "Make the study panel full height"} onClick={() => setFull((value) => !value)}>
+              {full ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </DialogHeader>
           <DocumentStudyTools {...toolsProps(props)} />
         </DialogContent>
       </Dialog>

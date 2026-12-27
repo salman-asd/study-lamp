@@ -2,12 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, FilePlus2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ConfirmChangesDialog } from "@/components/sync/ConfirmChangesDialog";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import {
   GoogleAppendError,
   applyGoogleAppend,
@@ -36,7 +36,8 @@ function toAppendError(error: unknown): GoogleAppendError {
  * Flow: preview (read-only) -> the dialog shows the EXACT text or rows -> Apply. The browser only sends back
  * the plan token and the item the user confirmed; the server rebuilds the content.
  */
-export function GoogleAppendMenu({ doc }: { doc: PersonalDocument }) {
+export function useGoogleAppend(doc: PersonalDocument | null) {
+  const { isOnline } = useConnectivity();
   const { user } = useAuth();
   const router = useRouter();
   const [session, setSession] = React.useState<Session | null>(null);
@@ -45,13 +46,14 @@ export function GoogleAppendMenu({ doc }: { doc: PersonalDocument }) {
   const [error, setError] = React.useState<GoogleAppendError | null>(null);
 
   const items = React.useMemo(() => (session ? [session.data.item] : []), [session]);
-  const isDoc = doc.fileType === "docx";
-  const isSheet = doc.fileType === "xlsx";
-  if (!doc.googleNative || (!isDoc && !isSheet)) return null;
+  const isDoc = doc?.fileType === "docx";
+  const isSheet = doc?.fileType === "xlsx";
+  const available = Boolean(doc?.googleNative && (isDoc || isSheet));
 
   async function startPreview(request: Request) {
-    if (!user || busy) return;
+    if (!user || !doc || busy) return;
     setBusy(true);
+    const toastId = toast.loading("Preparing preview…");
     setError(null);
     try {
       const idToken = await user.getIdToken();
@@ -69,12 +71,13 @@ export function GoogleAppendMenu({ doc }: { doc: PersonalDocument }) {
       else if (failure.code === "reconnect") toast.error(failure.message, { action: { label: "Reconnect", onClick: () => router.push("/settings/google#drive") } });
       else toast.error(failure.message);
     } finally {
+      toast.dismiss(toastId);
       setBusy(false);
     }
   }
 
   async function handleApply({ accepted }: { accepted: string[] }) {
-    if (!user || !session) return;
+    if (!user || !doc || !session) return;
     setError(null);
     try {
       const idToken = await user.getIdToken();
@@ -121,33 +124,25 @@ export function GoogleAppendMenu({ doc }: { doc: PersonalDocument }) {
     </>
   ) : null;
 
-  return (
+  const disabled = busy || !user || !isOnline;
+  const menuItems = available ? (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={busy || !user} loading={busy} loadingText="Preparing preview...">
-            <FilePlus2 className="mr-1.5 h-4 w-4" />Add to Google<ChevronDown className="ml-1 h-3.5 w-3.5" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {isDoc && (
-            <>
-              <DropdownMenuLabel>Add to Google Doc…</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => void startPreview({ target: "docs", kind: "summary" })}>Summary</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void startPreview({ target: "docs", kind: "notes" })}>Notes</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void startPreview({ target: "docs", kind: "quiz_review" })}>Quiz review</DropdownMenuItem>
-            </>
-          )}
-          {isSheet && (
-            <>
-              <DropdownMenuLabel>Add to Google Sheet…</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => void startPreview({ target: "sheets" })}>Quiz results</DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>{isDoc ? "Add to this Google Doc" : "Add to this Google Sheet"}</DropdownMenuLabel>
+      {isDoc ? (
+        <>
+          <DropdownMenuItem disabled={disabled} onSelect={() => void startPreview({ target: "docs", kind: "summary" })}>Summary</DropdownMenuItem>
+          <DropdownMenuItem disabled={disabled} onSelect={() => void startPreview({ target: "docs", kind: "notes" })}>Notes</DropdownMenuItem>
+          <DropdownMenuItem disabled={disabled} onSelect={() => void startPreview({ target: "docs", kind: "quiz_review" })}>Quiz review</DropdownMenuItem>
+        </>
+      ) : (
+        <DropdownMenuItem disabled={disabled} onSelect={() => void startPreview({ target: "sheets" })}>Quiz results</DropdownMenuItem>
+      )}
+    </>
+  ) : null;
 
-      <ConfirmChangesDialog
+  const dialog = (
+    <ConfirmChangesDialog
         open={open && session !== null}
         onOpenChange={handleOpenChange}
         items={items}
@@ -160,8 +155,9 @@ export function GoogleAppendMenu({ doc }: { doc: PersonalDocument }) {
         renderItemExtra={() => (session ? <PreviewBody session={session} /> : null)}
         onApply={handleApply}
       />
-    </>
   );
+
+  return { menuItems, dialog };
 }
 
 function PreviewBody({ session }: { session: Session }) {

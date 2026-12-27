@@ -12,6 +12,8 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-provider";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -35,17 +37,18 @@ import { listDriveConnections, resolvePickedFiles } from "@/lib/driveClient";
 import { runDriveFileImport } from "@/lib/driveImportFlow";
 import { driveThumbnailMarker } from "@/lib/driveThumbnailMarker";
 import { useSignedDriveThumbnail } from "@/hooks/useSignedDriveThumbnail";
-import { countStudyMaterials, filterAndSortStudyMaterials } from "@/lib/documentFilters";
+import { countStudyMaterials, filterAndSortStudyMaterials, recentlyRead } from "@/lib/documentFilters";
 import type { StudyMaterialSort, StudyMaterialTypeFilter } from "@/lib/documentFilters";
 import type { DrivePickerKind } from "@/lib/driveMime";
 import { SIZE_PLACEHOLDER, googleNativeLabel } from "@/lib/googleLinks";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import type { Category, DriveConnectionSummary, PersonalDocument, Tag } from "@/types";
-import { FileText, FileSpreadsheet, LayoutGrid, List, Plus, Presentation, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
+import { FileText, FileSpreadsheet, LayoutGrid, List, MoreHorizontal, Plus, Presentation, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/googleSettings";
 
 const VIEW_STORAGE_KEY = "study-materials-view";
+const PHONE_VIEW_KEY = "sl.studyView.phone";
 const TYPE_TABS: Array<{ value: StudyMaterialTypeFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "pdf", label: "PDF" },
@@ -107,8 +110,22 @@ function StudyMaterialsContent() {
   const [sortOverride, setSortOverride] = React.useState<StudyMaterialSort | null>(null);
   const sort = sortOverride ?? prefs.studySort;
   const setSort = setSortOverride;
-  const viewMode = prefs.studyViewMode;
-  const setViewMode = (mode: "grid" | "list") => { void setPref("studyViewMode", mode); };
+  // Phones keep their own choice (compact rows by default) without changing the synced desktop setting.
+  const isPhone = useMediaQuery("(max-width: 639px)");
+  const [phoneView, setPhoneView] = React.useState<"grid" | "list">(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(PHONE_VIEW_KEY) === "grid" ? "grid" : "list";
+    } catch {
+      return "list";
+    }
+  });
+  const viewMode = isPhone ? phoneView : prefs.studyViewMode;
+  const setViewMode = (mode: "grid" | "list") => {
+    if (!isPhone) { void setPref("studyViewMode", mode); return; }
+    setPhoneView(mode);
+    try { window.localStorage.setItem(PHONE_VIEW_KEY, mode); } catch {}
+  };
+  const [showFilters, setShowFilters] = React.useState(false);
   const [classificationTarget, setClassificationTarget] = React.useState<PersonalDocument | null>(null);
   const [editCategoryId, setEditCategoryId] = React.useState<string | null>(null);
   const [editTagIds, setEditTagIds] = React.useState<string[]>([]);
@@ -268,6 +285,8 @@ function StudyMaterialsContent() {
   const tagNames = new Map(tags.map((tag) => [tag.id, tag.name]));
   const connectionEmails = new Map(connections.map((connection) => [connection.id, connection.googleEmail]));
   const importOptions = IMPORT_OPTIONS[activeType];
+  const continueReading = activeType === "all" && !query && !categoryId && tagIds.length === 0 ? recentlyRead(documents) : [];
+  const filterWrap = `min-w-0 flex-1 basis-36 @4xl:max-w-44 ${showFilters ? "" : "max-sm:hidden"}`;
 
   return (
     <AppShell>
@@ -295,7 +314,7 @@ function StudyMaterialsContent() {
             ))}
           </TabsList>
                 <Input className="min-w-0 flex-1 basis-40" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles" aria-label="Search study materials" />
-                <div className="min-w-0 flex-1 basis-36 @4xl:max-w-44">
+                <div className={filterWrap}>
                   <Select value={categoryId || "all"} onValueChange={(value) => setCategoryId(value === "all" ? "" : value)}>
                     <SelectTrigger aria-label="Filter by category"><SelectValue placeholder="All categories" /></SelectTrigger>
                     <SelectContent>
@@ -304,10 +323,10 @@ function StudyMaterialsContent() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="min-w-0 flex-1 basis-36 @4xl:max-w-44">
+                <div className={filterWrap}>
                   <SearchableTagMultiSelect tags={tags} selectedTagIds={tagIds} onChange={setTagIds} />
                 </div>
-                <div className="min-w-0 flex-1 basis-36 @4xl:max-w-44">
+                <div className={filterWrap}>
                   <Select value={sort} onValueChange={(value) => setSort(value as StudyMaterialSort)}>
                     <SelectTrigger aria-label="Sort study materials"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -318,6 +337,9 @@ function StudyMaterialsContent() {
                   </Select>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                  <Button type="button" variant={showFilters ? "secondary" : "ghost"} size="icon" className="sm:hidden" title="Filters" aria-label="Filters" aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}>
+                    <SlidersHorizontal />
+                  </Button>
                   <Button type="button" variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" title="Grid view" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>
                     <LayoutGrid />
                   </Button>
@@ -336,6 +358,17 @@ function StudyMaterialsContent() {
               )}
         </div>
 
+          {continueReading.length > 0 && (
+            <nav aria-label="Continue reading" className="flex min-w-0 items-center gap-2 overflow-x-auto py-2">
+              <span className="shrink-0 text-sm text-muted-foreground">Continue reading</span>
+              {continueReading.map((item) => (
+                <Button key={item.id} asChild variant="outline" size="sm" className="shrink-0">
+                  <Link href={`/study-materials/${item.id}`}>{TYPE_ICON[item.fileType]}<span className="max-w-40 truncate">{item.title}</span></Link>
+                </Button>
+              ))}
+            </nav>
+          )}
+
           <TabsContent value={activeType} className="space-y-3">
             {loading ? (
               <div className={viewMode === "grid" ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" : "space-y-2"}>
@@ -353,15 +386,15 @@ function StudyMaterialsContent() {
             ) : (
               <div className={viewMode === "grid" ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" : "space-y-2"}>
                 {visibleDocuments.map((document) => (
-                  <Card key={document.id} className={`group min-w-0 overflow-hidden transition-[border-color,box-shadow] duration-150 hover:border-ring/50 hover:shadow-md ${newIds.has(document.id) ? "ring-2 ring-primary" : ""}`}>
-                    <CardContent className={viewMode === "grid" ? "p-0" : "flex min-w-0 items-center gap-4 p-3"}>
+                  <Card key={document.id} className={`group relative min-w-0 overflow-hidden transition-[border-color,box-shadow] duration-150 hover:border-ring/50 hover:shadow-md ${newIds.has(document.id) ? "ring-2 ring-primary" : ""}`}>
+                    <CardContent className={viewMode === "grid" ? "p-0" : "flex min-w-0 items-center gap-3 p-2 sm:gap-4 sm:p-3"}>
                       <DocumentThumbnail document={document} viewMode={viewMode} />
                       <div className={viewMode === "grid" ? "min-w-0 space-y-1.5 p-3" : "min-w-0 flex-1 space-y-1.5"}>
                         <div className="flex min-w-0 items-start gap-2">
-                          <Link href={`/study-materials/${document.id}`} className="min-w-0 flex-1 font-medium hover:underline">
+                          <Link href={`/study-materials/${document.id}`} className="min-w-0 flex-1 font-medium after:absolute after:inset-0 hover:underline">
                             <span className="line-clamp-2 break-words">{document.title}</span>
                           </Link>
-                          <Badge variant="outline" className="shrink-0 gap-1.5">
+                          <Badge variant="outline" className="shrink-0 gap-1.5 max-sm:hidden">
                             {TYPE_ICON[document.fileType]}{googleNativeLabel(document.mimeType) ?? TYPE_LABEL[document.fileType]}
                           </Badge>
                         </div>
@@ -374,15 +407,18 @@ function StudyMaterialsContent() {
                           {document.categoryId && categoryNames.has(document.categoryId) && <Badge variant="secondary">{categoryNames.get(document.categoryId)}</Badge>}
                           {(document.tagIds ?? []).map((id) => tagNames.get(id)).filter((name): name is string => Boolean(name)).map((name) => <Badge key={`${document.id}-${name}`} variant="outline">{name}</Badge>)}
                         </div>
-                        <div className="flex justify-end gap-1">
-                          <Button type="button" variant="ghost" size="sm" onClick={() => openClassificationEditor(document)}>
-                            <Tags className="h-3.5 w-3.5" /> Organize
-                          </Button>
-                          <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => void handleDelete(document.id, document.title)} aria-label={`Remove ${document.title}`} title="Remove from Study Materials">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
                       </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Actions for ${document.title}`} className={viewMode === "grid" ? "absolute right-2 top-2 z-10 bg-card/90" : "relative z-10"}>
+                            <MoreHorizontal />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => openClassificationEditor(document)}><Tags className="h-4 w-4" />Organize</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void handleDelete(document.id, document.title)}><Trash2 className="h-4 w-4" />Remove from Study Materials</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </CardContent>
                   </Card>
                 ))}
@@ -435,7 +471,7 @@ function StudyMaterialsContent() {
 function DocumentThumbnail({ document, viewMode }: { document: PersonalDocument; viewMode: "grid" | "list" }) {
   const className = viewMode === "grid"
     ? "relative aspect-[16/9] w-full overflow-hidden bg-muted"
-    : "relative h-16 w-24 shrink-0 overflow-hidden rounded-sm bg-muted";
+    : "relative h-14 w-16 shrink-0 overflow-hidden rounded-sm bg-muted sm:h-16 sm:w-24";
   // Thumbnail bytes live server-side; the card resolves a marker to a short-lived
   // signed URL, exactly like video thumbnails. Documents imported before the
   // marker existed derive it from their Drive ids (the route self-heals).

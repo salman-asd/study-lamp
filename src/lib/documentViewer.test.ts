@@ -20,6 +20,12 @@ describe("resolveViewer", () => {
     assert.equal(resolveViewer(gsheet, { ...DEFAULT_GENERAL_PREFS, viewerGoogleSheet: "google-preview" }), "google-preview");
     assert.equal(resolveViewer(docx, { ...DEFAULT_GENERAL_PREFS, viewerOffice: "drive-preview" }), "drive-preview");
   });
+  it("uses the reader where the preview cannot be embedded, unless chosen for this document", () => {
+    const prefs = { ...DEFAULT_GENERAL_PREFS, viewerPdf: "drive-preview" as const };
+    assert.equal(resolveViewer(pdf, prefs, null, false), "reader");
+    assert.equal(resolveViewer(pdf, prefs, "drive-preview", false), "drive-preview");
+    assert.equal(resolveViewer(pptx, prefs, null, false), "drive-preview");
+  });
   it("does not mix types", () => {
     assert.equal(resolveViewer(pdf, { ...DEFAULT_GENERAL_PREFS, viewerGoogleDoc: "google-preview" }), "reader");
   });

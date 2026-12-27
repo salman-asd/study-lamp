@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Page, PageHeader } from "@/components/layout/PageHeader";
 import * as React from "react";
 import Link from "next/link";
@@ -13,15 +13,16 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentReaderSwitch } from "@/components/documents/DocumentReaderSwitch";
-import { PinOfflineButton } from "@/components/documents/PinOfflineButton";
+import { useOfflineCopy } from "@/components/documents/PinOfflineButton";
 import { OfflineGuard } from "@/components/pwa/OfflineGuard";
-import { GoogleAppendMenu } from "@/components/documents/GoogleAppendMenu";
-import { getPinnedBlobUrl, pinDocumentFromUrl, resolveSourceDecision } from "@/lib/offline/pins";
+import { useGoogleAppend } from "@/components/documents/GoogleAppendMenu";
+import { getPinnedBlobUrl, pinDocumentBlob, resolveSourceDecision } from "@/lib/offline/pins";
 import { readCachedOfflineCapMb } from "@/lib/generalPrefsClient";
 import { useConnectivity } from "@/hooks/useConnectivity";
+import { useEmbedAllowed } from "@/hooks/useEmbedAllowed";
 import { DocumentStudyDrawer, DocumentStudyMobileSheet, DocumentStudyPanel } from "@/components/documents/DocumentStudyPanel";
 import { ReaderToolbar } from "@/components/documents/ReaderToolbar";
-import { ViewerMenu } from "@/components/documents/ViewerMenu";
+import { ViewerChoiceItems, ViewerMenu } from "@/components/documents/ViewerMenu";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import {
   previewUrl, readViewerOverride, resolveViewer, typeLabelPlural, viewerOptionsFor, viewerPrefKey, writeViewerOverride, type ViewerKind,
@@ -33,10 +34,10 @@ import { useDocumentProgress } from "@/hooks/useDocumentProgress";
 import { useDocumentStudy } from "@/hooks/useDocumentStudy";
 import { getPersonalDocumentAnnotations, getPersonalDocumentClient } from "@/lib/firestore/personalDocuments";
 import { getNote, getSummary } from "@/lib/firestore/notes";
-import { getSignedDriveUrls, refreshGoogleDocumentMeta, refreshSignedDriveUrl } from "@/lib/driveClient";
-import { formatGoogleModified, googleNativeLabel, googleOpenUrl } from "@/lib/googleLinks";
+import { getSignedDriveUrls, listDriveConnections, refreshGoogleDocumentMeta, refreshSignedDriveUrl } from "@/lib/driveClient";
+import { formatGoogleModified, googleNativeLabel, googleOpenUrl, withGoogleAccount } from "@/lib/googleLinks";
 import type { PersonalDocument } from "@/types";
-import { BookOpenText, Download, ExternalLink, MoreHorizontal } from "lucide-react";
+import { BookOpenText, Download, ExternalLink, MoreHorizontal, RefreshCw, CloudDownload, CloudOff } from "lucide-react";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/googleSettings";
 
@@ -120,7 +121,8 @@ function StudyMaterialDetailContent() {
     return () => window.removeEventListener("keydown", onKey);
   }, [focus]);
 
-  const viewer: ViewerKind = doc ? resolveViewer(doc, prefs, viewerOverride) : "reader";
+  const embedAllowed = useEmbedAllowed();
+  const viewer: ViewerKind = doc ? resolveViewer(doc, prefs, viewerOverride, embedAllowed) : "reader";
   const embeddedUrl = doc && viewer !== "reader" ? previewUrl(doc, viewer) : null;
 
   // Google-native files: check Drive once per open and keep the stored "last changed" time current.
@@ -139,24 +141,53 @@ function StudyMaterialDetailContent() {
     return () => { active = false; };
   }, [user, googleNativeId]);
 
+  // The connected account's address, used only as Google's account hint on preview and "open" links.
+  const [accountEmail, setAccountEmail] = React.useState<string | null>(null);
+  const connectionId = doc?.driveConnectionId ?? null;
+  React.useEffect(() => {
+    if (!user || !connectionId || !isOnline) return;
+    let active = true;
+    void user.getIdToken()
+      .then((idToken) => listDriveConnections(idToken))
+      .then((connections) => { if (active) setAccountEmail(connections.find((item) => item.id === connectionId)?.googleEmail ?? null); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user, connectionId, isOnline]);
+
+  // The file is prepared again only when the file itself changes, never because the network came or went.
+  const docRef = React.useRef(doc);
+  React.useEffect(() => { docRef.current = doc; });
+  const onlineRef = React.useRef(isOnline);
+  React.useEffect(() => { onlineRef.current = isOnline; }, [isOnline]);
+  const [retryKey, setRetryKey] = React.useState(0);
+  // Only a return to the network retries a failed open.
+  const [wasOnline, setWasOnline] = React.useState(isOnline);
+  if (wasOnline !== isOnline) {
+    setWasOnline(isOnline);
+    if (isOnline && streamError) setRetryKey((value) => value + 1);
+  }
+  const autoPin = React.useRef<{ uid: string; docId: string; title: string; fileType: string; rev: string } | null>(null);
+  const sourceKey = doc && doc.fileType !== "pptx" && !embeddedUrl
+    ? [doc.id, doc.driveFileId, doc.driveConnectionId, String(doc.modifiedTime || "")].join("|")
+    : null;
+
   React.useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
+    autoPin.current = null;
     setSignedStreamUrl(null);
     setStreamError(null);
     setPinUpdateAvailable(false);
+    const target = docRef.current;
     // A Google preview needs no signed Study Lamp link, so none is requested for it.
-    if (!user || !doc || doc.fileType === "pptx" || embeddedUrl) {
+    if (!user || !target || !sourceKey) {
       return () => { active = false; };
     }
-    const currentRev = String(doc.modifiedTime || doc.driveFileId || "v1");
+    const currentRev = String(target.modifiedTime || target.driveFileId || "v1");
     void (async () => {
-      const pinned = await getPinnedBlobUrl(doc.id);
-      const decision = resolveSourceDecision({
-        pin: pinned?.pin ?? null,
-        online: isOnline,
-        currentRev,
-      });
+      const pinned = await getPinnedBlobUrl(target.id);
+      const online = onlineRef.current;
+      const decision = resolveSourceDecision({ pin: pinned?.pin ?? null, online, currentRev });
 
       if (decision.source === "pin" && pinned) {
         if (active) {
@@ -168,41 +199,26 @@ function StudyMaterialDetailContent() {
         return;
       }
 
-      if (pinned) {
-        URL.revokeObjectURL(pinned.url);
-      }
+      if (pinned) URL.revokeObjectURL(pinned.url);
 
-      if (!isOnline) {
+      if (!online) {
         if (active) setStreamError("This document is not saved offline on this device. Connect to view it.");
         return;
       }
 
-      if (decision.updateAvailable && active) {
-        setPinUpdateAvailable(true);
-      }
+      if (decision.updateAvailable && active) setPinUpdateAvailable(true);
 
       try {
         const idToken = await user.getIdToken();
         const [url] = await getSignedDriveUrls(idToken, user.uid, [{
-          fileId: doc.driveFileId,
-          connectionId: doc.driveConnectionId,
-          purpose: doc.googleNative ? "export" : "stream",
+          fileId: target.driveFileId,
+          connectionId: target.driveConnectionId,
+          purpose: target.googleNative ? "export" : "stream",
         }]);
-        if (active) setSignedStreamUrl(url);
-
-        // Best-effort auto-keep of the last 5 opened documents (O6 / OD7).
-        if (!pinned) {
-          void pinDocumentFromUrl({
-            uid: user.uid,
-            docId: doc.id,
-            title: doc.title,
-            fileType: doc.fileType,
-            rev: currentRev,
-            source: "recent",
-            fetchUrl: async () => url,
-            capBytes: readCachedOfflineCapMb() * 1024 * 1024,
-          }).catch(() => {});
-        }
+        if (!active) return;
+        // Keep the last 5 opened documents (O6 / OD7) from the bytes the reader downloads.
+        if (!pinned) autoPin.current = { uid: user.uid, docId: target.id, title: target.title, fileType: target.fileType, rev: currentRev };
+        setSignedStreamUrl(url);
       } catch (error) {
         if (active) setStreamError(error instanceof Error ? error.message : "Couldn't prepare the document preview.");
       }
@@ -211,7 +227,39 @@ function StudyMaterialDetailContent() {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [user, doc, embeddedUrl, isOnline]);
+  }, [user, sourceKey, retryKey]);
+
+  const keepBytes = React.useCallback((bytes: ArrayBuffer) => {
+    const details = autoPin.current;
+    if (!details) return;
+    autoPin.current = null;
+    const type = details.fileType === "pdf" ? "application/pdf" : "application/octet-stream";
+    void pinDocumentBlob({ ...details, blob: new Blob([bytes], { type }), capBytes: readCachedOfflineCapMb() * 1024 * 1024 }).catch(() => {});
+  }, []);
+
+  const offline = useOfflineCopy({
+    uid: user?.uid ?? "",
+    docId: doc?.id ?? "",
+    title: doc?.title ?? "",
+    fileType: doc?.fileType ?? "",
+    rev: String(doc?.modifiedTime || doc?.driveFileId || "v1"),
+    fetchSignedUrl: refreshSignedStreamUrl,
+  });
+  const append = useGoogleAppend(doc);
+  const [refreshing, setRefreshing] = React.useState(false);
+  async function refreshFromGoogle() {
+    if (!user || !doc || refreshing) return;
+    setRefreshing(true);
+    try {
+      const result = await refreshGoogleDocumentMeta(await user.getIdToken(), doc.id);
+      if (result.changed) setDoc((current) => (current && current.id === doc.id ? { ...current, modifiedTime: result.modifiedTime } : current));
+      toast.success(result.changed ? "Loading the newest version from Google." : "Already up to date.");
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn't check Google for changes."));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function refreshSignedStreamUrl(): Promise<string> {
     if (!user || !doc) throw new Error("Sign in again to reconnect to Google Drive.");
@@ -273,9 +321,10 @@ function StudyMaterialDetailContent() {
     );
   }
 
-  const driveViewUrl = `https://drive.google.com/file/d/${doc.driveFileId}/view`;
+  const driveViewUrl = withGoogleAccount(`https://drive.google.com/file/d/${doc.driveFileId}/view`, accountEmail);
   const nativeLabel = doc.googleNative ? googleNativeLabel(doc.mimeType) : null;
-  const googleUrl = doc.googleNative ? googleOpenUrl(doc.mimeType, doc.driveFileId) : null;
+  const nativeUrl = doc.googleNative ? googleOpenUrl(doc.mimeType, doc.driveFileId) : null;
+  const googleUrl = nativeUrl ? withGoogleAccount(nativeUrl, accountEmail) : null;
   const lastChanged = doc.googleNative ? formatGoogleModified(doc.modifiedTime) : null;
   const jumpToNotePage = () => { if (study.notePageNumber) setRequestedPage(study.notePageNumber); };
   const dock: StudyDock = transientDock ?? resolveStudyDock(prefs.studyDock, viewportWidth);
@@ -292,62 +341,64 @@ function StudyMaterialDetailContent() {
     setViewerOverride(null);
     writeViewerOverride(window.sessionStorage, doc.id, null);
     if (prefKey) void setPref(prefKey, kind as GeneralPrefs[ViewerPrefKey]);
+    if (kind !== "reader" && !embedAllowed) toast.info("Saved. The preview opens by default on computers; here the reader does.");
+  };
+
+  const viewerChoice = {
+    options: viewerOptions,
+    active: viewer,
+    isDefault: viewerOverride === null || !viewerOptions.includes(viewerOverride),
+    typeLabel: typeLabelPlural(doc),
+    onJustThisDocument: chooseForDocument,
+    onUseForAll: chooseForAll,
   };
 
   return (
     <AppShell focusMode={focus}>
-      <Page width="full" className="lg:flex lg:h-full lg:flex-col">
+      <Page width="full" className="flex h-full min-h-0 flex-col">
         <PageHeader
+          className="[&>div:first-child]:max-sm:basis-40"
           title={doc.title}
           back={{ href: "/study-materials", label: "Back to Study Materials" }}
-          badge={<Badge variant="outline" className="shrink-0">{nativeLabel ?? doc.fileType.toUpperCase()}</Badge>}
+          badge={<Badge variant="outline" className="shrink-0 max-sm:hidden">{nativeLabel ?? doc.fileType.toUpperCase()}</Badge>}
           info={<>
+            {offline.pinned && <p>Saved for offline reading on this device.</p>}
             <p>Stored in Google Drive{lastChanged ? `. Last changed in Google ${lastChanged}` : ""}.</p>
             {onGooglePreview && <p>Annotations, Explain this page, page jump and progress are off in the Google preview. Summary, quiz and notes still work.</p>}
           </>}
           actions={<>
-            <ViewerMenu
-              options={viewerOptions}
-              active={viewer}
-              isDefault={viewerOverride === null || !viewerOptions.includes(viewerOverride)}
-              typeLabel={typeLabelPlural(doc)}
-              onJustThisDocument={chooseForDocument}
-              onUseForAll={chooseForAll}
-            />
-            {user && doc.fileType !== "pptx" && (
-              <PinOfflineButton
-                uid={user.uid}
-                docId={doc.id}
-                title={doc.title}
-                fileType={doc.fileType}
-                rev={String(doc.modifiedTime || doc.driveFileId || "v1")}
-                fetchSignedUrl={refreshSignedStreamUrl}
-              />
-            )}
-            <OfflineGuard reason="Exporting to Google Docs or Sheets needs an internet connection">
-              <GoogleAppendMenu doc={doc} />
-            </OfflineGuard>
+            <ViewerMenu {...viewerChoice} />
             <ReaderToolbar dock={dock} onDockChange={changeDock} focus={focus} onFocusChange={setFocus} />
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={(open) => { if (open) offline.refresh(); }}>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" size="icon" aria-label="More actions" title="More actions"><MoreHorizontal /></Button>
+                <Button type="button" variant="outline" size="icon" aria-label="Document options" title="Document options"><MoreHorizontal /></Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className="max-h-[75dvh] w-72 overflow-y-auto">
+                <ViewerChoiceItems {...viewerChoice} className="lg:hidden" />
+                {doc.fileType !== "pptx" && (
+                  <DropdownMenuItem onSelect={() => void offline.toggle()} disabled={offline.busy || (!offline.pinned && !isOnline)}>
+                    {offline.pinned ? <><CloudOff className="h-4 w-4" />Remove offline copy</> : <><CloudDownload className="h-4 w-4" />Save for offline</>}
+                  </DropdownMenuItem>
+                )}
+                {doc.googleNative && !onGooglePreview && <DropdownMenuItem onSelect={() => void refreshFromGoogle()} disabled={!isOnline || refreshing}><RefreshCw className="h-4 w-4" />Refresh from Google</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={() => handleDownload()} disabled={!isOnline}><Download className="h-4 w-4" />Download</DropdownMenuItem>
+                {append.menuItems}
+                <DropdownMenuSeparator />
                 {googleUrl && <DropdownMenuItem asChild><a href={googleUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" />Open in Google</a></DropdownMenuItem>}
                 <DropdownMenuItem asChild><a href={driveViewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" />Open in Drive</a></DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {append.dialog}
           </>}
         />
         {pinUpdateAvailable && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-warning">
-            <span>A newer version exists in Google Drive. Toggle &ldquo;Available offline&rdquo; to update the saved copy.</span>
+            <span>A newer version exists in Google Drive. Remove the offline copy and save it again to update it.</span>
           </div>
         )}
 
-        <div className={`grid min-w-0 gap-3 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${pageGridClass(dock)}`}>
-          <section className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+        <div className={`grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 ${pageGridClass(dock)}`}>
+          <section className="flex min-h-0 min-w-0 flex-col gap-3">
             <div className="reader-fill">
             <DocumentReaderSwitch
               doc={doc}
@@ -366,7 +417,9 @@ function StudyMaterialDetailContent() {
               annotationStatus={annotationStatus}
               onExplainPage={study.handleExplainPage}
               viewer={viewer}
-              previewUrl={embeddedUrl}
+              previewUrl={embeddedUrl ? withGoogleAccount(embeddedUrl, accountEmail) : null}
+              embedAllowed={embedAllowed}
+              onBytes={keepBytes}
               openInGoogleUrl={googleUrl}
               onUseReader={() => chooseForDocument("reader")}
               pdfHeightClass={readerHeightClass(dock, focus)}

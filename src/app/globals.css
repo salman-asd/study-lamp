@@ -691,19 +691,22 @@ body {
   .animate-fade-in { animation: none !important; }
 }
 
-/* Document reader on large screens: the viewer takes all height left under the title row.
-   Phones and tablets keep the fixed viewport heights and scroll the page. */
+/* Document reader: on every screen the viewer takes the height left under the title row,
+   so only the document scrolls. */
+.reader-fill,
+.reader-fill > * {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+.reader-fill [data-reader-body] {
+  flex: 1 1 0%;
+  height: auto;
+  min-height: 10rem;
+}
 @media (min-width: 64rem) {
-  .reader-fill,
-  .reader-fill > * {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0%;
-    min-height: 0;
-  }
   .reader-fill [data-reader-body] {
-    flex: 1 1 0%;
-    height: auto;
     min-height: 16rem;
   }
 }
