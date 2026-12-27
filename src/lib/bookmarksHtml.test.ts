@@ -52,11 +52,11 @@ describe("bookmarksHtml: parseBookmarksHtml", () => {
       "https://react.dev/learn?utm_source=x",
     ]);
   });
-  it("keeps only the first-level folder name (root links have none)", () => {
+  it("keeps the full folder path (root links have none)", () => {
     const byUrl = new Map(parsed.map((item) => [item.url, item]));
     assert.equal(byUrl.get("https://root.example.com/")?.folder, "");
     assert.equal(byUrl.get("https://react.dev/learn")?.folder, "Dev");
-    assert.equal(byUrl.get("https://example.com/nested")?.folder, "Dev");
+    assert.equal(byUrl.get("https://example.com/nested")?.folder, "Dev / Nested deeply");
     assert.equal(byUrl.get("https://example.com/after-nested")?.folder, "Dev");
     assert.equal(byUrl.get("https://news.example.com/today")?.folder, "News");
   });
@@ -72,10 +72,87 @@ describe("bookmarksHtml: parseBookmarksHtml", () => {
     assert.deepEqual(parseBookmarksHtml("<html><body>no bookmarks here</body></html>"), []);
     assert.deepEqual(parseBookmarksHtml("<DL><A HREF=>broken</A></DL>"), []);
   });
-  it("caps folder names at 40 chars", () => {
-    const longName = "F".repeat(80);
-    const items = parseBookmarksHtml(`<DL><DT><H3>${longName}</H3><DL><DT><A HREF="https://example.com/">x</A></DL></DL>`);
-    assert.equal(items[0]?.folder.length, 40);
+  it("keeps long folder paths distinct instead of merging them at 40 characters", () => {
+    const shared = "A very long shared folder name that is longer than forty characters";
+    const first = `${shared} / Updated`;
+    const second = `${shared} / Archived`;
+    assert.ok(first.length > 40);
+    const html = `<DL><p>
+      <DT><H3>${shared}</H3>
+      <DL><p>
+        <DT><H3>Updated</H3>
+        <DL><p><DT><A HREF="https://first.example/">First</A></DL>
+        <DT><H3>Archived</H3>
+        <DL><p><DT><A HREF="https://second.example/">Second</A></DL>
+      </DL>
+    </DL>`;
+    const items = parseBookmarksHtml(html);
+    const byUrl = new Map(items.map((item) => [item.url, item]));
+    assert.equal(byUrl.get("https://first.example/")?.folder, first);
+    assert.equal(byUrl.get("https://second.example/")?.folder, second);
+    // The import preview keeps them as separate folders, not one merged row.
+    const plan = planBookmarkImport(items, { existingCount: 0, existingKeys: new Set() });
+    assert.deepEqual(plan.preview.folders.map((folder) => folder.name).sort(), [first, second].sort());
+    assert.equal(plan.preview.folders.length, 2);
+    assert.equal(plan.preview.folders.find((folder) => folder.name === first)?.total, 1);
+    assert.equal(plan.preview.folders.find((folder) => folder.name === second)?.total, 1);
+  });
+  it("ignores browser root folders and keeps nested Chrome folder paths distinct (B2)", () => {
+    const chrome = `<DL><p>
+      <DT><H3 ADD_DATE="1700000000" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+      <DL><p>
+        <DT><A HREF="https://bar-root.example/" ADD_DATE="1700000001">Bar root</A>
+        <DT><H3>Dev</H3>
+        <DL><p>
+          <DT><A HREF="https://react.dev/learn">React</A>
+          <DT><H3>Frontend</H3>
+          <DL><p>
+            <DT><A HREF="https://css-tricks.com/">CSS</A>
+          </DL><p>
+          <DT><A HREF="https://nodejs.org/">Node</A>
+        </DL><p>
+        <DT><H3>Shopping</H3>
+        <DL><p>
+          <DT><A HREF="https://shop.example/">Shop</A>
+        </DL><p>
+      </DL><p>
+      <DT><H3>Other bookmarks</H3>
+      <DL><p>
+        <DT><A HREF="https://other.example/">Other</A>
+      </DL><p>
+      <DT><H3>Mobile bookmarks</H3>
+      <DL><p>
+        <DT><A HREF="https://mobile.example/">Mobile</A>
+      </DL><p>
+    </DL><p>`;
+    const byUrl = new Map(parseBookmarksHtml(chrome).map((item) => [item.url, item]));
+    assert.equal(byUrl.get("https://bar-root.example/")?.folder, "");
+    assert.equal(byUrl.get("https://react.dev/learn")?.folder, "Dev");
+    assert.equal(byUrl.get("https://css-tricks.com/")?.folder, "Dev / Frontend");
+    assert.equal(byUrl.get("https://nodejs.org/")?.folder, "Dev");
+    assert.equal(byUrl.get("https://shop.example/")?.folder, "Shopping");
+    assert.equal(byUrl.get("https://other.example/")?.folder, "");
+    assert.equal(byUrl.get("https://mobile.example/")?.folder, "");
+  });
+  it("also ignores Firefox/Safari root folder names", () => {
+    const firefox = `<DL><p>
+      <DT><H3>Bookmarks Menu</H3>
+      <DL><p><DT><H3>Reading</H3><DL><p><DT><A HREF="https://read.example/">Read</A></DL></DL>
+      <DT><H3>Bookmarks Toolbar</H3>
+      <DL><p><DT><A HREF="https://toolbar.example/">Toolbar</A></DL>
+    </DL>`;
+    const byUrl = new Map(parseBookmarksHtml(firefox).map((item) => [item.url, item]));
+    assert.equal(byUrl.get("https://read.example/")?.folder, "Reading");
+    assert.equal(byUrl.get("https://toolbar.example/")?.folder, "");
+    const safari = `<DL><p>
+      <DT><H3>BookmarksBar</H3>
+      <DL><p><DT><H3>Study</H3><DL><p><DT><A HREF="https://study.example/">Study</A></DL></DL>
+      <DT><H3>BookmarksMenu</H3>
+      <DL><p><DT><A HREF="https://menu.example/">Menu</A></DL>
+    </DL>`;
+    const safariByUrl = new Map(parseBookmarksHtml(safari).map((item) => [item.url, item]));
+    assert.equal(safariByUrl.get("https://study.example/")?.folder, "Study");
+    assert.equal(safariByUrl.get("https://menu.example/")?.folder, "");
   });
 });
 
@@ -100,10 +177,13 @@ describe("bookmarkImport: planBookmarkImport", () => {
     assert.equal(plan.items[0].folder, "News");
     assert.deepEqual(plan.selected, { total: 2, newCount: 2, duplicateCount: 0, invalidCount: 0 });
     const folderNames = plan.preview.folders.map((folder) => folder.name);
-    assert.deepEqual(folderNames, ["", "Dev", "News"]);
+    assert.deepEqual(folderNames, ["", "Dev", "Dev / Nested deeply", "News"]);
     const dev = plan.preview.folders.find((folder) => folder.name === "Dev");
-    assert.equal(dev?.total, 5);
-    assert.equal(dev?.invalidCount, 1);
+    assert.equal(dev?.total, 3);
+    assert.equal(dev?.invalidCount, 0);
+    const nested = plan.preview.folders.find((folder) => folder.name === "Dev / Nested deeply");
+    assert.equal(nested?.total, 2);
+    assert.equal(nested?.invalidCount, 1);
     const news = plan.preview.folders.find((folder) => folder.name === "News");
     assert.deepEqual(news, { name: "News", total: 2, newCount: 2, duplicateCount: 0, invalidCount: 0 });
     // Whole-file preview still reports the cross-folder duplicate.

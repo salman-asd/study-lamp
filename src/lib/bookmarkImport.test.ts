@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { planBookmarkImport } from "./bookmarkImport";
+import { parsePastedLinks, planBookmarkImport } from "./bookmarkImport";
 import type { ParsedBookmark } from "./bookmarksHtml";
 
 function entry(url: string, folder: string, title = url): ParsedBookmark {
@@ -87,5 +87,31 @@ describe("bookmarkImport: planBookmarkImport", () => {
     assert.equal(full.items.length, 0);
     assert.equal(full.cappedCount, 5);
     assert.equal(full.preview.remaining, 0);
+  });
+
+  it("carries the chosen folder → category mapping into the items to write", () => {
+    const entries = [entry("https://example.com/a", "Dev"), entry("https://example.com/b", "News"), entry("https://root.example/", "")];
+    const plan = planBookmarkImport(entries, {
+      existingCount: 0,
+      existingKeys: new Set(),
+      folderCategories: { Dev: "cat-dev", News: null },
+    });
+    const byFolder = new Map(plan.items.map((item) => [item.folder, item.categoryId]));
+    assert.equal(byFolder.get(""), null);
+    assert.equal(byFolder.get("Dev"), "cat-dev");
+    assert.equal(byFolder.get("News"), null);
+  });
+
+  it("parses pasted links: one per line, blank lines ignored, invalid lines reported", () => {
+    const parsed = parsePastedLinks("https://example.com/a\n\n  https://www.docs.python.org/3/  \nnot a url\njavascript:alert(1)\nhttp://example.org/b");
+    assert.deepEqual(parsed.entries.map((item) => item.url), [
+      "https://example.com/a",
+      "https://www.docs.python.org/3/",
+      "http://example.org/b",
+    ]);
+    assert.equal(parsed.entries[0].title, "example.com");
+    assert.equal(parsed.entries[1].title, "docs.python.org");
+    assert.deepEqual(parsed.invalidLines, ["not a url", "javascript:alert(1)"]);
+    assert.deepEqual(parsePastedLinks("  \n ").entries, []);
   });
 });

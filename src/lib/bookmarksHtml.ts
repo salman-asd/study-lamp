@@ -7,13 +7,14 @@
  * works when DOMParser is unavailable.
  *
  * Returned shape: `{ folder, title, url, addDate }[]`.
- * - `folder` is the FIRST-LEVEL folder name only (links inside nested folders
- *   inherit their top-level folder); root-level links have `folder: ""`.
+ * - `folder` is the full folder path ("Dev / Frontend"), with browser root
+ *   folders such as "Bookmarks bar" or "Bookmarks Menu" omitted; links at the
+ *   root have `folder: ""`.
  * - `addDate` is a Unix time in milliseconds, or null when missing/invalid.
  * - URLs are NOT filtered here (the preview classifies non-http(s) as invalid).
  */
 
-import { MAX_FOLDER_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH } from "@/lib/links";
+import { MAX_TITLE_LENGTH, MAX_URL_LENGTH } from "@/lib/links";
 
 export interface ParsedBookmark {
   folder: string;
@@ -66,12 +67,43 @@ function stripTags(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
 }
 
-const TOKEN = /<DL\b[^>]*>|<\/DL\s*>|<H3\b[^>]*>([\s\S]*?)<\/H3\s*>|<A\b([^>]*)>([\s\S]*?)<\/A\s*>/gi;
+const TOKEN = /<DL\b[^>]*>|<\/DL\s*>|<H3\b([^>]*)>([\s\S]*?)<\/H3\s*>|<A\b([^>]*)>([\s\S]*?)<\/A\s*>/gi;
+
+/**
+ * Browser-created root folders. They group the export but are not folders the
+ * student chose, so they are skipped and their children become the top level.
+ */
+const BROWSER_ROOT_FOLDERS = new Set([
+  "bookmarks bar",
+  "bookmarksbar",
+  "bookmarks toolbar",
+  "bookmarks menu",
+  "bookmarksmenu",
+  "other bookmarks",
+  "mobile bookmarks",
+  "favorites bar",
+  "favoritesbar",
+  "other favorites",
+  "mobile favorites",
+  "bookmarks",
+  "favorites",
+  "reading list",
+]);
+
+function isBrowserRootFolder(name: string, attributes: string): boolean {
+  if (/PERSONAL_TOOLBAR_FOLDER\s*=\s*["']?true/i.test(attributes)) return true;
+  return BROWSER_ROOT_FOLDERS.has(name.trim().toLowerCase());
+}
+
+interface FolderEntry {
+  name: string;
+  ignored: boolean;
+}
 
 /**
  * Parses a Netscape bookmark export. Never throws: malformed markup simply
- * yields fewer entries. Folder names are capped at 40 chars, titles at 200,
- * URLs are trimmed and capped at 2048.
+ * yields fewer entries. Folder paths are kept in full for the import preview,
+ * titles are capped at 200 and URLs are trimmed and capped at 2048.
  */
 export function parseBookmarksHtml(html: string): ParsedBookmark[] {
   const items: ParsedBookmark[] = [];
@@ -79,8 +111,8 @@ export function parseBookmarksHtml(html: string): ParsedBookmark[] {
 
   // Depth 0 is the implicit root; the outer <DL> is depth 1.
   let depth = 0;
-  const folderStack: Array<string | undefined> = [];
-  let pendingFolder: string | undefined;
+  const folderStack: Array<FolderEntry | undefined> = [];
+  let pendingFolder: { name: string; attributes: string } | undefined;
 
   TOKEN.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -89,8 +121,18 @@ export function parseBookmarksHtml(html: string): ParsedBookmark[] {
     if (/^<DL\b/i.test(token)) {
       depth += 1;
       // The folder name announced by the preceding <H3> belongs to this <DL>.
-      const name = pendingFolder !== undefined ? pendingFolder.slice(0, MAX_FOLDER_LENGTH) : undefined;
-      folderStack[depth] = name;
+      if (pendingFolder !== undefined) {
+        // Only the first folder level right under the outer list can be a
+        // browser root ("Bookmarks bar", "Favorites bar", ...). A folder with
+        // the same name deeper in the tree is a real folder the user made.
+        const ignored = depth === 2 && isBrowserRootFolder(pendingFolder.name, pendingFolder.attributes);
+        folderStack[depth] = {
+          name: pendingFolder.name,
+          ignored,
+        };
+      } else {
+        folderStack[depth] = undefined;
+      }
       pendingFolder = undefined;
       continue;
     }
@@ -101,19 +143,27 @@ export function parseBookmarksHtml(html: string): ParsedBookmark[] {
       continue;
     }
     if (/^<H3\b/i.test(token)) {
-      pendingFolder = stripTags(match[1] ?? "");
+      pendingFolder = {
+        name: stripTags(match[2] ?? ""),
+        attributes: match[1] ?? "",
+      };
       continue;
     }
     // <A HREF=...>title</A>
-    const attributes = match[2] ?? "";
+    const attributes = match[3] ?? "";
     const href = readAttribute(attributes, "HREF");
     if (href === null) continue;
     const url = href.trim().slice(0, MAX_URL_LENGTH);
     if (!url) continue;
-    const title = (stripTags(match[3] ?? "") || url).slice(0, MAX_TITLE_LENGTH);
-    // First-level folder only: links at depth 1 (directly inside the root list)
-    // have no folder; deeper links inherit folderStack[2] (the first real folder).
-    const folder = depth >= 2 ? (folderStack[2] ?? "") : "";
+    const title = (stripTags(match[4] ?? "") || url).slice(0, MAX_TITLE_LENGTH);
+    // Full folder path below the outer root list, with browser root folders
+    // skipped (links directly in a root folder have no folder).
+    const parts: string[] = [];
+    for (let level = 2; level <= depth; level += 1) {
+      const entry = folderStack[level];
+      if (entry && !entry.ignored && entry.name) parts.push(entry.name);
+    }
+    const folder = parts.join(" / ");
     items.push({
       folder,
       title,

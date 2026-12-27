@@ -374,7 +374,6 @@ service cloud.firestore {
           request.resource.data.title.size() <= 200 &&
           optionalString(request.resource.data, 'note', 500) &&
           validLinkTags(request.resource.data) &&
-          optionalString(request.resource.data, 'folder', 40) &&
           optionalString(request.resource.data, 'categoryId', 200) &&
           optionalString(request.resource.data, 'roadmapId', 40) &&
           optionalString(request.resource.data, 'stepId', 40) &&
@@ -383,13 +382,12 @@ service cloud.firestore {
           optionalTimestamp(request.resource.data, 'updatedAt');
         allow update: if (isSelf(uid) || isAdmin()) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'title', 'note', 'tags', 'folder', 'categoryId', 'roadmapId', 'stepId', 'updatedAt'
+            'title', 'note', 'tags', 'categoryId', 'roadmapId', 'stepId', 'updatedAt'
           ]) &&
           request.resource.data.title is string &&
           request.resource.data.title.size() <= 200 &&
           optionalString(request.resource.data, 'note', 500) &&
           validLinkTags(request.resource.data) &&
-          optionalString(request.resource.data, 'folder', 40) &&
           optionalString(request.resource.data, 'categoryId', 200) &&
           optionalString(request.resource.data, 'roadmapId', 40) &&
           optionalString(request.resource.data, 'stepId', 40) &&

@@ -1,10 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MAX_FOLDER_LENGTH, MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH,
-  buildCaptureSaveMessage, cleanTags, domainOf, extractSharedLinkPayload, findDuplicate, groupLinks, isHttpUrl,
-  letterAvatar, normalizeUrl, parseTagList, sanitizeUrl, searchLinks, sortLinks, uniqueFolders, uniqueTags,
-  validateLinkInput,
+  MAX_NOTE_LENGTH, MAX_TAGS, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, MAX_URL_LENGTH,
+  buildCaptureSaveMessage, cleanTags, domainOf, extractSharedLinkPayload, findCategoryByName, findDuplicate,
+  groupLinks, isHttpUrl, isUncategorizedLink, letterAvatar, linkCategoryLabel, linkCreatedAtMillis,
+  linkMatchesCategoryFilter,
+  linkRestoreFields, normalizeUrl, parseTagList, planTagAddition, resolveCategoryName, sanitizeUrl, searchLinks,
+  sortLinks, uniqueTags, validateLinkInput,
 } from "./links";
 
 describe("links: scheme safety", () => {
@@ -75,12 +77,12 @@ describe("links: tags", () => {
 
 describe("links: validateLinkInput", () => {
   it("normalizes a valid input", () => {
-    const result = validateLinkInput({ url: "https://example.com/a", title: "  Title  ", note: " note ", tags: ["x"], folder: " Reading " });
+    const result = validateLinkInput({ url: "https://example.com/a", title: "  Title  ", note: " note ", tags: ["x"], categoryId: " cat-1 " });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.value.title, "Title");
     assert.equal(result.value.note, "note");
-    assert.equal(result.value.folder, "Reading");
+    assert.equal(result.value.categoryId, "cat-1");
     assert.deepEqual(result.value.tags, ["x"]);
   });
   it("rejects bad schemes, empty title (manual) and over-length fields", () => {
@@ -88,12 +90,6 @@ describe("links: validateLinkInput", () => {
     assert.equal(validateLinkInput({ url: "https://example.com", title: "   " }).ok, false);
     assert.equal(validateLinkInput({ url: "https://example.com", title: "x".repeat(MAX_TITLE_LENGTH + 1) }).ok, false);
     assert.equal(validateLinkInput({ url: "https://example.com", title: "x", note: "n".repeat(MAX_NOTE_LENGTH + 1) }).ok, false);
-    assert.equal(validateLinkInput({ url: "https://example.com", title: "x", folder: "f".repeat(MAX_FOLDER_LENGTH + 5) }).ok, true);
-  });
-  it("truncates the folder to 40 chars instead of failing", () => {
-    const result = validateLinkInput({ url: "https://example.com", title: "x", folder: "f".repeat(100) });
-    assert.equal(result.ok, true);
-    if (result.ok) assert.equal(result.value.folder.length, MAX_FOLDER_LENGTH);
   });
   it("allows an empty title for imports (requireTitle: false) and falls back to the URL later", () => {
     const result = validateLinkInput({ url: "https://example.com" }, { requireTitle: false });
@@ -114,8 +110,8 @@ interface FakeLink {
   title: string;
   note?: string | null;
   tags?: string[];
-  folder?: string | null;
-  createdAt: Date | null;
+  categoryId?: string | null;
+  createdAt: Date | object | null;
 }
 
 function link(partial: Partial<FakeLink> & { url: string }): FakeLink {
@@ -126,7 +122,7 @@ function link(partial: Partial<FakeLink> & { url: string }): FakeLink {
     title: partial.title ?? partial.url,
     note: partial.note ?? null,
     tags: partial.tags ?? [],
-    folder: partial.folder ?? null,
+    categoryId: partial.categoryId ?? null,
     createdAt: partial.createdAt ?? null,
   };
 }
@@ -165,11 +161,10 @@ describe("links: search and sort", () => {
 
 describe("links: grouping and facets", () => {
   const all = [
-    link({ id: "1", url: "https://a.com/1", folder: "Reading", tags: ["react", "web"], createdAt: new Date("2026-03-04") }),
-    link({ id: "2", url: "https://b.com/2", folder: null, tags: ["web"], createdAt: null }),
+    link({ id: "1", url: "https://a.com/1", tags: ["react", "web"], createdAt: new Date("2026-03-04") }),
+    link({ id: "2", url: "https://b.com/2", tags: ["web"], createdAt: null }),
   ];
-  it("groups by folder, tag, domain and day", () => {
-    assert.deepEqual(groupLinks(all, "folder").map((group) => [group.label, group.items.length]), [["No folder", 1], ["Reading", 1]]);
+  it("groups by tag, domain and day", () => {
     assert.deepEqual(groupLinks(all, "tag").map((group) => [group.label, group.items.length]), [["react", 1], ["web", 2]]);
     assert.deepEqual(groupLinks(all, "domain").map((group) => [group.label, group.items.length]), [["a.com", 1], ["b.com", 1]]);
     const byDay = groupLinks(all, "day");
@@ -178,9 +173,141 @@ describe("links: grouping and facets", () => {
     assert.equal(byDay[0].label.includes("2026"), true);
     assert.equal(byDay[1].label, "Unknown date");
   });
-  it("lists unique folders and tags", () => {
-    assert.deepEqual(uniqueFolders(all), ["Reading"]);
+  it("lists unique tags", () => {
     assert.deepEqual(uniqueTags(all), ["react", "web"]);
+  });
+  it("groups by category and treats a deleted category as Uncategorized", () => {
+    const names = { dev: "Development", design: "Design" };
+    const items = [
+      link({ id: "1", url: "https://a.com/1", categoryId: "dev" }),
+      link({ id: "2", url: "https://b.com/2", categoryId: "deleted-id" }),
+      link({ id: "3", url: "https://c.com/3", categoryId: null }),
+      link({ id: "4", url: "https://d.com/4", categoryId: "design" }),
+    ];
+    const groups = groupLinks(items, "category", { categoryNames: names });
+    assert.deepEqual(groups.map((group) => [group.label, group.items.length]), [
+      ["Design", 1],
+      ["Development", 1],
+      ["Uncategorized", 2],
+    ]);
+  });
+  it("uses local dates for day grouping so early-morning links stay on the same day (B7)", () => {
+    const local = new Date(2026, 2, 4, 0, 30, 0);
+    const grouped = groupLinks([link({ id: "early", url: "https://a.com/1", createdAt: local }), link({ id: "late", url: "https://b.com/2", createdAt: new Date(2026, 2, 4, 23, 30, 0) })], "day");
+    assert.equal(grouped.length, 1);
+    assert.equal(grouped[0].items.length, 2);
+    assert.equal(grouped[0].key, "2026-03-04");
+  });
+});
+
+describe("links: categories", () => {
+  const names = new Map([["dev", "Development"]]);
+  const all = [
+    link({ id: "1", url: "https://react.dev", title: "React docs", tags: ["react"], categoryId: "dev" }),
+    link({ id: "2", url: "https://example.com/x", title: "Other page", categoryId: "deleted-id" }),
+    link({ id: "3", url: "https://plain.com", title: "Plain page", categoryId: null }),
+  ];
+  it("resolves names and shows missing/deleted categories as Uncategorized", () => {
+    assert.equal(resolveCategoryName("dev", names), "Development");
+    assert.equal(resolveCategoryName("gone", names), "");
+    assert.equal(resolveCategoryName(null, names), "");
+    assert.equal(linkCategoryLabel(all[0], names), "Development");
+    assert.equal(linkCategoryLabel(all[1], names), "Uncategorized");
+    assert.equal(isUncategorizedLink(all[1], names), true);
+    assert.equal(isUncategorizedLink(all[0], names), false);
+    assert.equal(isUncategorizedLink(all[2], names), true);
+  });
+  it("search matches the category name and Uncategorized for deleted categories", () => {
+    assert.deepEqual(searchLinks(all, "development", names).map((item) => item.id), ["1"]);
+    assert.deepEqual(searchLinks(all, "react dev", names).map((item) => item.id), ["1"]);
+    assert.deepEqual(searchLinks(all, "uncategorized", names).map((item) => item.id), ["2", "3"]);
+    // Without a name map, the category is not searched (existing behaviour).
+    assert.deepEqual(searchLinks(all, "development").map((item) => item.id), []);
+  });
+  it("filters by category including Uncategorized for none and deleted categories", () => {
+    const ids = (filter: string) => all.filter((item) => linkMatchesCategoryFilter(item, filter, names)).map((item) => item.id);
+    assert.deepEqual(ids("all"), ["1", "2", "3"]);
+    assert.deepEqual(ids("dev"), ["1"]);
+    assert.deepEqual(ids("deleted-id"), ["2"]);
+    // Missing/deleted categories and links with no category are all Uncategorized.
+    assert.deepEqual(ids("__none"), ["2", "3"]);
+  });
+  it("finds an existing category by name ignoring case and whitespace", () => {
+    const categories = [{ id: "c1", name: "Development" }, { id: "c2", name: "  Design " }];
+    assert.equal(findCategoryByName(categories, " development ")?.id, "c1");
+    assert.equal(findCategoryByName(categories, "DESIGN")?.id, "c2");
+    assert.equal(findCategoryByName(categories, "Reading"), null);
+    assert.equal(findCategoryByName(categories, "   "), null);
+  });
+});
+
+describe("links: write/undo helpers", () => {
+  it("gives a newly added link a local createdAt so Newest sorts it first (B1)", () => {
+    const nowMillis = new Date("2026-06-01T12:00:00Z").getTime();
+    const created = linkCreatedAtMillis(null, nowMillis);
+    assert.equal(created, nowMillis);
+    const fakeTimestamp = (millis: number) => ({ toMillis: () => millis });
+    const existing = [
+      link({ id: "old", url: "https://old.com", createdAt: fakeTimestamp(nowMillis - 60_000) }),
+      { ...link({ id: "new", url: "https://new.com" }), createdAt: fakeTimestamp(created) },
+    ];
+    assert.deepEqual(sortLinks(existing, "newest").map((item) => item.id), ["new", "old"]);
+  });
+  it("keeps an imported bookmark's original date when valid and falls back to now (B8/D4)", () => {
+    const nowMillis = 1_800_000_000_000;
+    assert.equal(linkCreatedAtMillis(1_700_000_000_000, nowMillis), 1_700_000_000_000);
+    assert.equal(linkCreatedAtMillis(null, nowMillis), nowMillis);
+    assert.equal(linkCreatedAtMillis(0, nowMillis), nowMillis);
+    assert.equal(linkCreatedAtMillis(Number.NaN, nowMillis), nowMillis);
+  });
+  it("preserves every stored field when restoring an undone link (B5)", () => {
+    const original = {
+      id: "link-1",
+      url: "https://example.com/a",
+      urlKey: "",
+      title: "Example",
+      note: "my note",
+      tags: ["one", "two"],
+      categoryId: "cat-1",
+      roadmapId: "road-1",
+      stepId: "step-1",
+      source: "import" as const,
+      createdAt: null,
+    };
+    const restored = linkRestoreFields(original);
+    assert.deepEqual(restored, {
+      url: "https://example.com/a",
+      urlKey: normalizeUrl("https://example.com/a"),
+      title: "Example",
+      note: "my note",
+      tags: ["one", "two"],
+      categoryId: "cat-1",
+      roadmapId: "road-1",
+      stepId: "step-1",
+      source: "import",
+    });
+    // Nullable fields are restored as null rather than dropped.
+    const sparse = linkRestoreFields({ ...original, note: null, categoryId: null, roadmapId: null, stepId: null, tags: undefined });
+    assert.equal(sparse.note, null);
+    assert.equal(sparse.categoryId, null);
+    assert.equal(sparse.roadmapId, null);
+    assert.equal(sparse.stepId, null);
+    assert.deepEqual(sparse.tags, []);
+  });
+  it("reports a tag skipped when a link already has 5 tags (B6)", () => {
+    const five = ["a", "b", "c", "d", "e"];
+    const skipped = planTagAddition(five, "new");
+    assert.equal(skipped.skipped, true);
+    assert.equal(skipped.added, false);
+    assert.deepEqual(skipped.tags, five);
+    const added = planTagAddition(["a"], "new");
+    assert.equal(added.added, true);
+    assert.equal(added.skipped, false);
+    assert.deepEqual(added.tags, ["a", "new"]);
+    const already = planTagAddition(["a", "new"], "NEW");
+    assert.equal(already.added, false);
+    assert.equal(already.skipped, false);
+    assert.deepEqual(already.tags, ["a", "new"]);
   });
 });
 

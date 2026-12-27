@@ -40,6 +40,14 @@ describe("generalPrefs", () => {
     });
     assert.ok(generalPrefsSize(biggest) < MAX_GENERAL_PREFS_BYTES);
   });
+  it("accepts savedViewMode grid/list and rejects unknown values", () => {
+    assert.equal(DEFAULT_GENERAL_PREFS.savedViewMode, "grid");
+    assert.deepEqual(sanitizePartialPrefs({ savedViewMode: "list" }), { savedViewMode: "list" });
+    assert.deepEqual(sanitizePartialPrefs({ savedViewMode: "grid" }), { savedViewMode: "grid" });
+    assert.deepEqual(sanitizePartialPrefs({ savedViewMode: "table" }), {});
+    assert.deepEqual(sanitizePartialPrefs({ savedViewMode: 1 }), {});
+    assert.equal(sanitizeGeneralPrefs({ savedViewMode: "masonry" }).savedViewMode, "grid");
+  });
   it("defaults and rejects an unknown note background", () => {
     assert.equal(DEFAULT_GENERAL_PREFS.noteBg, "paper");
     assert.deepEqual(sanitizePartialPrefs({ noteBg: "neon" }), {});

@@ -11,30 +11,31 @@ import {
 import { Input } from "@/components/ui/input";
 import { addLink, updateLink, type LinkUpdate } from "@/lib/firestore/links";
 import {
-  MAX_FOLDER_LENGTH, MAX_LINKS, MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS, MAX_TITLE_LENGTH,
+  MAX_LINKS, MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS, MAX_TITLE_LENGTH,
   parseTagList, safeOpenHref, sanitizeUrl, validateLinkInput,
 } from "@/lib/links";
-import type { LinkBookmark } from "@/types";
+import type { Category, LinkBookmark } from "@/types";
+import { CategoryPicker } from "./CategoryPicker";
 
 export interface AddLinkPrefill {
   url?: string;
   title?: string;
   note?: string;
   tags?: string[];
-  folder?: string;
+  categoryId?: string | null;
 }
 
 export type AddLinkSavedOutcome =
   | { isNew: true; link: LinkBookmark }
   | {
       isNew: false;
-      link: Pick<LinkBookmark, "id" | "title" | "note" | "tags" | "folder">;
+      link: Pick<LinkBookmark, "id" | "title" | "note" | "tags" | "categoryId">;
     };
 
 /**
- * "Add link" dialog (v13.2 BK4/BK5): URL + optional title, note, folder, tags.
- * Also edits an existing link: the URL field is read-only in edit mode because
- * `url` / `urlKey` are immutable (delete and re-add to change it).
+ * "Add link" dialog (v13.2 BK4/BK5): URL + optional title, note, category and
+ * tags using the shared category picker. Also edits an existing link: the URL
+ * field is read-only in edit mode because `url` / `urlKey` are immutable.
  * A duplicate URL shows "Already saved · Open" instead of writing twice.
  */
 export function AddLinkDialog({
@@ -45,6 +46,8 @@ export function AddLinkDialog({
   editLink,
   prefill,
   lockStep,
+  categories,
+  onCategoriesRefresh,
   onSaved,
 }: {
   open: boolean;
@@ -53,10 +56,12 @@ export function AddLinkDialog({
   /** The loaded list, for the duplicate check and the 500 cap. */
   existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title">>;
   /** When set, the dialog edits this link instead of adding one. */
-  editLink?: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "folder"> | null;
+  editLink?: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "categoryId"> | null;
   prefill?: AddLinkPrefill;
   /** Step link to attach to the new link (from the step drawer). */
   lockStep?: { roadmapId: string; stepId: string } | null;
+  categories: Category[];
+  onCategoriesRefresh: () => Promise<void> | void;
   onSaved: (outcome: AddLinkSavedOutcome) => void;
 }) {
   return (
@@ -71,6 +76,8 @@ export function AddLinkDialog({
             editLink={editLink ?? null}
             prefill={prefill}
             lockStep={lockStep ?? null}
+            categories={categories}
+            onCategoriesRefresh={onCategoriesRefresh}
             onSaved={onSaved}
           />
         )}
@@ -86,20 +93,26 @@ function AddLinkForm({
   editLink,
   prefill,
   lockStep,
+  categories,
+  onCategoriesRefresh,
   onSaved,
 }: {
   onOpenChange: (open: boolean) => void;
   uid: string | undefined;
   existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title">>;
-  editLink: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "folder"> | null;
+  editLink: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "categoryId"> | null;
   prefill?: AddLinkPrefill;
   lockStep: { roadmapId: string; stepId: string } | null;
+  categories: Category[];
+  onCategoriesRefresh: () => Promise<void> | void;
   onSaved: (outcome: AddLinkSavedOutcome) => void;
 }) {
   const [url, setUrl] = React.useState(editLink ? editLink.url : prefill?.url ?? "");
   const [title, setTitle] = React.useState(editLink ? editLink.title : prefill?.title ?? "");
   const [note, setNote] = React.useState(editLink ? editLink.note ?? "" : prefill?.note ?? "");
-  const [folder, setFolder] = React.useState(editLink ? editLink.folder ?? "" : prefill?.folder ?? "");
+  const [categoryId, setCategoryId] = React.useState<string | null>(
+    editLink ? editLink.categoryId ?? null : prefill?.categoryId ?? null,
+  );
   const [tagsText, setTagsText] = React.useState(
     (editLink ? editLink.tags ?? [] : prefill?.tags ?? []).join(", ")
   );
@@ -116,7 +129,6 @@ function AddLinkForm({
     setDuplicate(null);
     setSaving(true);
     try {
-      const folderClean = folder.trim().slice(0, MAX_FOLDER_LENGTH);
       const tags = parseTagList(tagsText);
       if (editing && editLink) {
         const checked = validateLinkInput(
@@ -125,7 +137,7 @@ function AddLinkForm({
             title: title.trim(),
             note: note.trim(),
             tags,
-            folder: folderClean,
+            categoryId: categoryId ?? "",
           },
           { requireTitle: true }
         );
@@ -137,7 +149,7 @@ function AddLinkForm({
           title: checked.value.title,
           note: checked.value.note || null,
           tags: checked.value.tags,
-          folder: checked.value.folder || null,
+          categoryId: checked.value.categoryId || null,
         };
         await updateLink(uid, editLink.id, patch);
         onSaved({
@@ -147,7 +159,7 @@ function AddLinkForm({
             title: patch.title ?? editLink.title,
             note: patch.note ?? null,
             tags: patch.tags ?? [],
-            folder: patch.folder ?? null,
+            categoryId: patch.categoryId ?? null,
           },
         });
         toast.success("Link updated");
@@ -170,7 +182,7 @@ function AddLinkForm({
           title: title.trim(),
           note: note.trim(),
           tags,
-          folder: folderClean,
+          categoryId: categoryId ?? "",
           ...(lockStep ? { roadmapId: lockStep.roadmapId, stepId: lockStep.stepId } : {}),
         },
         { source: "manual", existing, existingCount: existing.length },
@@ -245,15 +257,18 @@ function AddLinkForm({
           />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium">Folder</span>
-            <Input
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
-              placeholder="e.g. Reading"
-              maxLength={MAX_FOLDER_LENGTH}
+          <div className="block min-w-0 space-y-1 text-sm">
+            <span className="font-medium">Category</span>
+            <CategoryPicker
+              userId={uid}
+              categories={categories}
+              categoryId={categoryId}
+              onChange={setCategoryId}
+              onCategoriesRefresh={onCategoriesRefresh}
+              label="Category"
+              placeholder="Choose a category"
             />
-          </label>
+          </div>
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Tags</span>
             <Input
