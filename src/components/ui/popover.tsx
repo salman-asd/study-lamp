@@ -30,7 +30,11 @@ const PopoverContent = React.forwardRef<
       }}
       onFocusOutside={(event) => {
         const target = event.target;
-        if (target instanceof Element && target.closest("[data-nested-popover-content]")) {
+        if (
+          target === document.body
+          || target === document.documentElement
+          || (target instanceof Element && target.closest("[data-nested-popover-content]"))
+        ) {
           event.preventDefault();
         }
         onFocusOutside?.(event);

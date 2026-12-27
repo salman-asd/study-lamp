@@ -149,8 +149,8 @@ function LibraryContent() {
 
         {/* Toolbar: search + sort stay visible; extra filters live in one Filters popover (matching Playlists). */}
         <div className="space-y-3">
-          <div className="flex flex-col gap-2 md:flex-row md:items-center">
-            <div className="relative min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 w-full sm:w-auto sm:min-w-44 sm:flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
                 value={query}
@@ -160,10 +160,10 @@ function LibraryContent() {
                 aria-label="Search title, creator, or playlist"
               />
             </div>
-            <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:shrink-0">
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className="gap-2">
+                  <Button variant="outline" className="shrink-0 gap-2">
                     <SlidersHorizontal aria-hidden /> Filters
                     {activeFilterCount > 0 && (
                       <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
@@ -241,7 +241,7 @@ function LibraryContent() {
                 </PopoverContent>
               </Popover>
               <Select value={sort} onValueChange={(value) => setSort(value as SortOption)}>
-                <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort library">
+                <SelectTrigger className="min-w-0 flex-1 sm:w-auto sm:flex-none" aria-label="Sort library">
                   <SelectValue placeholder="Sort" />
                 </SelectTrigger>
                 <SelectContent>

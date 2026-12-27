@@ -223,15 +223,15 @@ function MyPlaylistsContent() {
 
         {/* Toolbar: search + sort stay visible; the rest lives in one Filters popover. */}
         <div className="space-y-3">
-          <div className="flex flex-col gap-2 md:flex-row md:items-center">
-            <div className="relative min-w-0 flex-1" data-tour="pl-search">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 w-full sm:w-auto sm:min-w-44 sm:flex-1" data-tour="pl-search">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title or description" className="w-full pl-9" aria-label="Search playlists" />
             </div>
-            <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:shrink-0">
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className="gap-2" data-tour="pl-filters">
+                  <Button variant="outline" className="shrink-0 gap-2" data-tour="pl-filters">
                     <SlidersHorizontal aria-hidden /> Filters
                     {activeFilterCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{activeFilterCount}</span>}
                   </Button>
@@ -272,12 +272,12 @@ function MyPlaylistsContent() {
                 </PopoverContent>
               </Popover>
               <Select value={sort} onValueChange={(value) => setSort(value as PersonalPlaylistSort)}>
-                <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort playlists"><SelectValue placeholder="Sort" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 sm:w-auto sm:flex-none" aria-label="Sort playlists"><SelectValue placeholder="Sort" /></SelectTrigger>
                 <SelectContent>
                   {(Object.keys(PERSONAL_PLAYLIST_SORT_LABELS) as PersonalPlaylistSort[]).map((key) => <SelectItem key={key} value={key}>{PERSONAL_PLAYLIST_SORT_LABELS[key]}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
+              <div className="inline-flex h-(--control-h) shrink-0 items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
                 <Button variant={view === "grid" ? "secondary" : "ghost"} size="icon" className="h-full w-6" onClick={() => changeView("grid")} aria-label="Grid view" aria-pressed={view === "grid"}><LayoutGrid /></Button>
                 <Button variant={view === "list" ? "secondary" : "ghost"} size="icon" className="h-full w-6" onClick={() => changeView("list")} aria-label="List view" aria-pressed={view === "list"}><ListIcon /></Button>
               </div>
