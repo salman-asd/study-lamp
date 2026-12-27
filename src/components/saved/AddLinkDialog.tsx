@@ -271,9 +271,9 @@ function AddLinkForm({
               <span className="font-medium">Already saved</span>
               <span className="block truncate text-muted-foreground">{duplicate.title}</span>
             </span>
-            <Button asChild size="sm" variant="outline">
+            <Button asChild variant="outline">
               <Link href={safeOpenHref(duplicate.url) ?? "#"} target="_blank" rel="noopener noreferrer">
-                Open <ExternalLink className="h-3.5 w-3.5" />
+                Open <ExternalLink />
               </Link>
             </Button>
           </div>

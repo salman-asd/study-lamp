@@ -267,7 +267,7 @@ export function LinksTab({
     const stepOptions = roadmaps.filter((roadmap) => roadmap.steps.length > 0).slice(0, 6);
     return (
       <li key={link.id} className={`flex items-start gap-2 rounded-lg border border-border bg-card p-2.5 transition-colors ${checked ? "border-primary/60 bg-primary/5" : ""}`}>
-        <label className="-ml-2.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center sm:h-9 sm:w-9">
+        <label className="-ml-1.5 flex h-(--control-h) w-(--control-h) shrink-0 cursor-pointer items-center justify-center">
           <input
             type="checkbox"
             checked={checked}
@@ -317,16 +317,16 @@ export function LinksTab({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {href && (
-            <Button asChild size="sm" variant="outline" className="h-11 px-3 sm:h-9 sm:px-2.5">
+            <Button asChild variant="outline">
               <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${link.title}`}>
-                Open <ExternalLink className="h-3.5 w-3.5" />
+                Open <ExternalLink />
               </a>
             </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" className="h-11 w-11 sm:h-9 sm:w-9" aria-label={`Actions for ${link.title}`}>
-                <MoreHorizontal className="h-4 w-4" />
+              <Button size="icon" variant="ghost" aria-label={`Actions for ${link.title}`}>
+                <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -378,25 +378,25 @@ export function LinksTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-        <div className="flex flex-col gap-2 md:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search title, note, tag or domain"
-              className="h-11 pl-8 sm:h-9"
+              className="pl-9"
               aria-label="Search saved links"
             />
           </div>
           <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
-            <SelectTrigger className="h-11 md:h-9 md:w-36" aria-label="Sort links"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="md:w-36" aria-label="Sort links"><SelectValue /></SelectTrigger>
             <SelectContent>
               {(Object.keys(SORT_LABELS) as SortMode[]).map((mode) => <SelectItem key={mode} value={mode}>{SORT_LABELS[mode]}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={group} onValueChange={(value) => setGroup(value === "none" ? "none" : (value as Exclude<GroupMode, "none">))}>
-            <SelectTrigger className="h-11 md:h-9 md:w-44" aria-label="Group links"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="md:w-44" aria-label="Group links"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">No grouping</SelectItem>
               {GROUP_MODES.map((mode) => <SelectItem key={mode} value={mode}>{GROUP_LABELS[mode]}</SelectItem>)}
@@ -405,7 +405,7 @@ export function LinksTab({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={folderFilter} onValueChange={setFolderFilter}>
-            <SelectTrigger className="h-11 w-40 sm:h-9" aria-label="Filter by folder"><SelectValue placeholder="All folders" /></SelectTrigger>
+            <SelectTrigger className="min-w-0 flex-1 basis-32 sm:w-40 sm:flex-none" aria-label="Filter by folder"><SelectValue placeholder="All folders" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All folders</SelectItem>
               {folders.length > 0 && <SelectItem value="__none">No folder</SelectItem>}
@@ -413,23 +413,23 @@ export function LinksTab({
             </SelectContent>
           </Select>
           <Select value={tagFilter} onValueChange={setTagFilter}>
-            <SelectTrigger className="h-11 w-36 sm:h-9" aria-label="Filter by tag"><SelectValue placeholder="All tags" /></SelectTrigger>
+            <SelectTrigger className="min-w-0 flex-1 basis-32 sm:w-36 sm:flex-none" aria-label="Filter by tag"><SelectValue placeholder="All tags" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All tags</SelectItem>
               {tags.map((tag) => <SelectItem key={tag} value={tag}>{tag}</SelectItem>)}
             </SelectContent>
           </Select>
           {(query || folderFilter !== "all" || tagFilter !== "all") && (
-            <Button size="sm" variant="ghost" className="h-11 sm:h-8" onClick={() => { setQuery(""); setFolderFilter("all"); setTagFilter("all"); }}>
-              <X className="h-3.5 w-3.5" /> Clear filters
+            <Button variant="ghost" onClick={() => { setQuery(""); setFolderFilter("all"); setTagFilter("all"); }}>
+              <X /> Clear filters
             </Button>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" className="h-11 sm:h-9" onClick={() => setImportOpen(true)}>
-              <Upload className="h-4 w-4" /> Import from browser
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload /> Import from browser
             </Button>
-            <Button size="sm" className="h-11 sm:h-9" onClick={() => openAdd()}>
-              <Plus className="h-4 w-4" /> Add link
+            <Button onClick={() => openAdd()}>
+              <Plus /> Add link
             </Button>
           </div>
         </div>
@@ -441,16 +441,16 @@ export function LinksTab({
       {selected.size > 0 && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-card p-2.5 shadow-sm">
           <span className="text-sm font-medium">{selected.size} selected</span>
-          <Button size="sm" variant="ghost" className="text-xs" onClick={() => setSelected(allSelected ? new Set() : new Set(filtered.map((link) => link.id)))}>
+          <Button variant="ghost" onClick={() => setSelected(allSelected ? new Set() : new Set(filtered.map((link) => link.id)))}>
             {allSelected ? "Clear selection" : `Select all ${filtered.length}`}
           </Button>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Input value={bulkTag} onChange={(event) => setBulkTag(event.target.value)} placeholder="Add tag" className="w-32 text-xs" aria-label="Tag to add to selected links" />
-            <Button size="sm" variant="outline" className="text-xs" disabled={!bulkTag.trim() || busy} onClick={() => void handleBulkTag()}>Tag</Button>
-            <Input value={bulkFolder} onChange={(event) => setBulkFolder(event.target.value)} placeholder="Move to folder" className="w-36 text-xs" aria-label="Folder for selected links" />
-            <Button size="sm" variant="outline" className="text-xs" disabled={busy} onClick={() => void handleMoveToFolder(Array.from(selected), bulkFolder.trim() || null)}>Move</Button>
-            <Button size="sm" variant="outline" className="text-xs text-destructive" disabled={busy} onClick={() => void handleBulkDelete()}>
-              <Trash2 className="h-3.5 w-3.5" /> Delete
+            <Input value={bulkTag} onChange={(event) => setBulkTag(event.target.value)} placeholder="Add tag" className="w-32" aria-label="Tag to add to selected links" />
+            <Button variant="outline" disabled={!bulkTag.trim() || busy} onClick={() => void handleBulkTag()}>Tag</Button>
+            <Input value={bulkFolder} onChange={(event) => setBulkFolder(event.target.value)} placeholder="Move to folder" className="w-36" aria-label="Folder for selected links" />
+            <Button variant="outline" disabled={busy} onClick={() => void handleMoveToFolder(Array.from(selected), bulkFolder.trim() || null)}>Move</Button>
+            <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => void handleBulkDelete()}>
+              <Trash2 /> Delete
             </Button>
           </div>
         </div>
@@ -469,8 +469,8 @@ export function LinksTab({
             &ldquo;Add link&rdquo; or import your browser bookmarks.
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Button size="sm" onClick={() => openAdd()}><Plus className="h-4 w-4" /> Add link</Button>
-            <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4" /> Import from browser</Button>
+            <Button onClick={() => openAdd()}><Plus /> Add link</Button>
+            <Button variant="outline" onClick={() => setImportOpen(true)}><Upload /> Import from browser</Button>
           </div>
         </div>
       ) : filtered.length === 0 ? (
