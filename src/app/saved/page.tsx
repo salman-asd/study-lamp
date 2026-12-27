@@ -118,33 +118,6 @@ function SavedContent() {
           title="Saved"
           info={<p>Web pages you saved to read later.</p>}
           badge={<OfflineCopyBadge fromCache={linksFromCache} />}
-          actions={
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="hidden sm:inline-flex"
-                aria-label="Import bookmarks"
-                title="Import bookmarks"
-                onClick={() => setImportOpen(true)}
-              >
-                <Upload />
-                <span>Import bookmarks</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="hidden sm:inline-flex"
-                aria-label="Add link"
-                title="Add link"
-                onClick={() => openAdd()}
-              >
-                <Plus />
-                <span>Add link</span>
-              </Button>
-            </>
-          }
         />
 
         <LinksTab
@@ -160,6 +133,31 @@ function SavedContent() {
           onOpenImport={() => setImportOpen(true)}
           onEditLink={openEdit}
           onSelectionActiveChange={setSelectionActive}
+          toolbarActions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Import bookmarks"
+                title="Import bookmarks"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload />
+                <span>Import bookmarks</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                aria-label="Add link"
+                title="Add link"
+                onClick={() => openAdd()}
+              >
+                <Plus />
+                <span>Add link</span>
+              </Button>
+            </>
+          }
         />
 
         {!selectionActive && (

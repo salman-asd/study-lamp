@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Link2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { SyncDot } from "@/components/pwa/SyncDot";
 import { domainOf, safeOpenHref } from "@/lib/links";
 import type { LinkStepRef } from "@/lib/linkStepRef";
@@ -135,12 +136,11 @@ export function LinkRow({
             </button>
           ))}
           {extraTags > 0 && (
-            <span
-              className="shrink-0 text-xs text-muted-foreground"
-              title={tags.slice(3).map((tag) => `#${tag}`).join(" ")}
-            >
-              +{extraTags}
-            </span>
+            <AppTooltip label={tags.slice(3).map((tag) => `#${tag}`).join(" ")} disabled={anySelected}>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                +{extraTags}
+              </span>
+            </AppTooltip>
           )}
         </div>
 

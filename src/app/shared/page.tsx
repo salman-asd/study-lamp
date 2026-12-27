@@ -13,12 +13,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { listSharesByOwnerLocalFirst, listSharesForRecipientLocalFirst, revokeShare, setShareApproval } from "@/lib/firestore/shares";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import type { ShareRecord } from "@/types";
-import { Check, Clock3, ExternalLink, ListVideo, MapPin, Settings2, Share2, UserRound, X } from "lucide-react";
+import { Check, Clock3, ExternalLink, Inbox, ListVideo, MapPin, NotebookPen, Send, Settings2, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { SharedNotesList } from "@/components/shared/SharedNotesList";
+import { cn } from "@/lib/utils";
 
 export default function SharedPage() {
   return <RequireAuth><SharedContent /></RequireAuth>;
@@ -71,18 +73,61 @@ function SharedContent() {
   const acceptedGroups = groupShares(accepted);
   const pendingGroups = groupShares(pending);
 
+  const shareTabs = [
+    { value: "all", label: "All", count: allGroups.length, icon: Share2 },
+    { value: "by-me", label: "Shared by me", count: ownedGroups.length, icon: Send },
+    { value: "to-me", label: "Shared to me", count: acceptedGroups.length, icon: Inbox },
+    { value: "approval", label: "Needs approval", count: pendingGroups.length, icon: Clock3 },
+    { value: "notes", label: "Notes", count: null as number | null, icon: NotebookPen },
+  ] as const;
+
   return (
     <AppShell>
       <Page width="content">
         <PageHeader title="Shared" info={<p>Playlists, videos and notes shared with you or by you.</p>} badge={<OfflineCopyBadge fromCache={fromCache} />} />
 
         <Tabs defaultValue={["approval", "notes"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "all"}>
-          <TabsList className="w-full justify-start overflow-x-auto">
-            <TabsTrigger value="all">All ({allGroups.length})</TabsTrigger>
-            <TabsTrigger value="by-me">Shared by me ({ownedGroups.length})</TabsTrigger>
-            <TabsTrigger value="to-me">Shared to me ({acceptedGroups.length})</TabsTrigger>
-            <TabsTrigger value="approval">Needs approval ({pendingGroups.length})</TabsTrigger>
-            <TabsTrigger value="notes">Notes</TabsTrigger>
+          {/* On small screens, inactive tabs collapse to icon + count so all 5 fit on one row with zero horizontal scrolling; the active tab expands to show its full label. */}
+          <TabsList className="flex w-full items-center gap-0.5 overflow-x-hidden sm:inline-flex sm:w-auto sm:justify-start">
+            {shareTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isApprovalAlert = tab.value === "approval" && (tab.count ?? 0) > 0;
+              const fullTitle = tab.count !== null ? `${tab.label} (${tab.count})` : tab.label;
+              return (
+                <TabsTrigger
+                  key={tab.value}
+                  value={tab.value}
+                  className="group relative min-w-0 px-2 transition-[flex-grow,padding] duration-200 motion-reduce:transition-none data-[state=active]:flex-1 data-[state=active]:px-2.5 sm:flex-initial sm:px-2.5"
+                >
+                  <AppTooltip label={fullTitle} side="bottom">
+                    <span className="inline-flex min-w-0 items-center justify-center gap-1.5">
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="sr-only min-w-0 truncate group-data-[state=active]:not-sr-only sm:not-sr-only">
+                        {tab.label}
+                      </span>
+                      {tab.count !== null && (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium leading-none tabular-nums",
+                            isApprovalAlert
+                              ? "bg-accent/25 text-accent-foreground dark:text-accent"
+                              : "bg-background/70 text-muted-foreground group-data-[state=active]:bg-secondary group-data-[state=active]:text-foreground",
+                          )}
+                        >
+                          {tab.count}
+                        </span>
+                      )}
+                    </span>
+                  </AppTooltip>
+                  {isApprovalAlert && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent group-data-[state=active]:hidden sm:hidden"
+                    />
+                  )}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
           {([['all', all], ['by-me', owned], ['to-me', accepted], ['approval', pending]] as const).map(([value, items]) => (
             <TabsContent key={value} value={value}>

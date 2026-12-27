@@ -60,6 +60,7 @@ export function LinksTab({
   onOpenImport,
   onEditLink,
   onSelectionActiveChange,
+  toolbarActions,
 }: {
   uid: string | undefined;
   links: LinkBookmark[];
@@ -75,6 +76,7 @@ export function LinksTab({
   onOpenImport: () => void;
   onEditLink: (link: LinkBookmark) => void;
   onSelectionActiveChange?: (active: boolean) => void;
+  toolbarActions?: React.ReactNode;
 }) {
   const searchParams = useSearchParams();
   const [query, setQuery] = React.useState(() => searchParams.get("q") ?? "");
@@ -327,6 +329,7 @@ export function LinksTab({
         onClearFilters={clearFilters}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
+        actions={toolbarActions}
       />
 
       {selected.size > 0 && (

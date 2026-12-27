@@ -10,13 +10,14 @@ const TooltipTrigger = TooltipPrimitive.Trigger;
 const TooltipContent = React.forwardRef<
   React.ElementRef<typeof TooltipPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
->(({ className, sideOffset = 6, ...props }, ref) => (
+>(({ className, sideOffset = 8, collisionPadding = 8, ...props }, ref) => (
   <TooltipPrimitive.Portal>
     <TooltipPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        "z-50 max-w-xs break-words whitespace-normal overflow-hidden rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md animate-fade-in select-none",
+        "z-50 max-w-xs break-words whitespace-normal overflow-hidden rounded-lg border border-border bg-popover px-3 py-2 text-xs leading-relaxed text-popover-foreground shadow-md animate-fade-in",
         className,
       )}
       {...props}
@@ -25,12 +26,12 @@ const TooltipContent = React.forwardRef<
 ));
 TooltipContent.displayName = TooltipPrimitive.Content.displayName;
 
-/** Consistent theme-aware tooltip used across Study Lamp UI and Notes controls. */
+/** Consistent theme-aware tooltip matching the PageInfo popover card style. */
 function AppTooltip({
   label,
   side = "top",
   align = "center",
-  sideOffset = 6,
+  sideOffset = 8,
   disabled = false,
   children,
 }: {

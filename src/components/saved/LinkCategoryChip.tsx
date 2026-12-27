@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { resolveCategoryName } from "@/lib/links";
 import type { LinkBookmark } from "@/types";
 import { cn } from "@/lib/utils";
@@ -22,9 +23,11 @@ export function LinkCategoryChip({
   const name = resolveCategoryName(link.categoryId, categoryNames);
   if (name) {
     return (
-      <Badge variant="secondary" className={cn("max-w-full", className)} title={name}>
-        <span className="truncate">{name}</span>
-      </Badge>
+      <AppTooltip label={name}>
+        <Badge variant="secondary" className={cn("max-w-full", className)}>
+          <span className="truncate">{name}</span>
+        </Badge>
+      </AppTooltip>
     );
   }
   return (

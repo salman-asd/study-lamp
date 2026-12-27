@@ -78,6 +78,7 @@ export function SavedToolbar({
   onClearFilters,
   viewMode,
   onViewModeChange,
+  actions,
 }: {
   query: string;
   onQueryChange: (value: string) => void;
@@ -97,6 +98,7 @@ export function SavedToolbar({
   onClearFilters: () => void;
   viewMode: SavedViewMode;
   onViewModeChange: (mode: SavedViewMode) => void;
+  actions?: React.ReactNode;
 }) {
   const sortedCategories = React.useMemo(
     () => [...categories].sort((a, b) => a.name.localeCompare(b.name)),
@@ -192,7 +194,7 @@ export function SavedToolbar({
         </div>
       </div>
 
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <p
           className={`min-w-0 text-xs ${nearLimit ? "font-medium text-destructive" : "text-muted-foreground"}`}
           role="status"
@@ -200,8 +202,11 @@ export function SavedToolbar({
         >
           {counterText}
         </p>
-        <div className="inline-flex sm:hidden">
-          <ViewToggle viewMode={viewMode} onViewModeChange={onViewModeChange} />
+        <div className="flex items-center gap-2">
+          {actions && <div className="hidden items-center gap-1.5 sm:flex">{actions}</div>}
+          <div className="inline-flex sm:hidden">
+            <ViewToggle viewMode={viewMode} onViewModeChange={onViewModeChange} />
+          </div>
         </div>
       </div>
     </div>

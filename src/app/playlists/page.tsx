@@ -26,7 +26,8 @@ import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import type { PersonalPlaylist, PersonalPlaylistVisibility } from "@/types";
-import { LayoutGrid, List as ListIcon, ListVideo, Plus, Search, SlidersHorizontal, X, Youtube } from "lucide-react";
+import { LayoutGrid, List as ListIcon, ListVideo, Plus, Search, SlidersHorizontal, Youtube } from "lucide-react";
+import { FilterChip } from "@/components/shared/FilterChip";
 import { formatWatchTime } from "@/lib/utils";
 import { toast } from "sonner";
 import { QuickAddVideoDialog } from "@/components/video/QuickAddVideoDialog";
@@ -199,25 +200,25 @@ function MyPlaylistsContent() {
           title="Playlists"
           info={<p>{isViewingOther ? "Managing this student's personal playlists as admin." : "Private to you: no other student can see these."}</p>}
           badge={<>
-            <OfflineCopyBadge fromCache={fromCache} />
-            <TourChip tourId="playlists" />
             {!loading && playlists.length > 0 && (
-              <span className="hidden truncate text-xs text-muted-foreground lg:inline">
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
                 {playlists.length} playlist{playlists.length === 1 ? "" : "s"} · {totalVideos} video{totalVideos === 1 ? "" : "s"}
                 {totalSeconds > 0 && <> · {formatWatchTime(totalSeconds)}</>}
               </span>
             )}
+            <OfflineCopyBadge fromCache={fromCache} />
+            <TourChip tourId="playlists" />
           </>}
-          actions={
-            <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
-              {!isViewingOther && <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus /> Add Video</Button>}
-              <OfflineGuard reason="Importing playlists needs an internet connection">
-                <Button asChild variant="outline" data-tour="pl-import"><Link href="/playlists/import"><Youtube /> Import Playlist</Link></Button>
-              </OfflineGuard>
-              <Button onClick={() => setDialogOpen(true)} data-tour="pl-new"><Plus /> New Playlist</Button>
-            </div>
-          }
         />
+
+        {/* Desktop/tablet action bar (mobile uses the bottom-right FAB). */}
+        <div className="hidden flex-wrap items-center justify-end gap-1.5 sm:flex">
+          {!isViewingOther && <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus /> Add Video</Button>}
+          <OfflineGuard reason="Importing playlists needs an internet connection">
+            <Button asChild variant="outline" data-tour="pl-import"><Link href="/playlists/import"><Youtube /> Import Playlist</Link></Button>
+          </OfflineGuard>
+          <Button onClick={() => setDialogOpen(true)} data-tour="pl-new"><Plus /> New Playlist</Button>
+        </div>
 
         {/* Toolbar: search + sort stay visible; the rest lives in one Filters popover. */}
         <div className="space-y-3">
@@ -400,16 +401,5 @@ function MyPlaylistsContent() {
         </DialogContent>
       </Dialog>
     </AppShell>
-  );
-}
-
-function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs">
-      {label}
-      <button type="button" onClick={onRemove} aria-label={`Remove filter ${label}`} className="rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <X className="h-3 w-3" />
-      </button>
-    </span>
   );
 }

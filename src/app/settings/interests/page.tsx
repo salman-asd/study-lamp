@@ -414,11 +414,12 @@ function InterestsContent() {
                 <p data-tour="int-save">Changes save as you make them — there is no separate Save button.</p>
 </>}
           badge={<TourChip tourId="settings-interests" />}
-          actions={<>
-            <AiLanguagePicker label="Language for AI actions on this page" value={language} onChange={setLanguage} disabled={!languageReady} />
-            <Button type="button" onClick={() => setAddOpen(true)} disabled={!user}><Plus /> Add interest</Button>
-          </>}
         />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <AiLanguagePicker label="Language for AI actions on this page" value={language} onChange={setLanguage} disabled={!languageReady} />
+          <Button type="button" onClick={() => setAddOpen(true)} disabled={!user}><Plus /> Add interest</Button>
+        </div>
 
         <PlanSuggestions />
 

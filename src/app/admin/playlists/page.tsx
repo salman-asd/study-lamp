@@ -70,11 +70,12 @@ function AdminPlaylistsContent() {
         <PageHeader
           title="Shared playlists"
           info={<p>The shared learning library visible to all students.</p>}
-          actions={<>
-            <Button variant="outline" onClick={() => setShowArchived((s) => !s)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
-            <Button onClick={() => setDialogOpen(true)}><Plus /> New playlist</Button>
-          </>}
         />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" onClick={() => setShowArchived((s) => !s)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
+          <Button onClick={() => setDialogOpen(true)}><Plus /> New playlist</Button>
+        </div>
 
         {loading ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

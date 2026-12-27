@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Link2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AppTooltip } from "@/components/ui/tooltip";
 import { SyncDot } from "@/components/pwa/SyncDot";
 import { domainOf, safeOpenHref } from "@/lib/links";
 import type { LinkStepRef } from "@/lib/linkStepRef";
@@ -150,12 +151,11 @@ export function LinkCard({
                   </button>
                 ))}
                 {extraTags > 0 && (
-                  <span
-                    className="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
-                    title={tags.slice(3).map((tag) => `#${tag}`).join(" ")}
-                  >
-                    +{extraTags}
-                  </span>
+                  <AppTooltip label={tags.slice(3).map((tag) => `#${tag}`).join(" ")} disabled={anySelected}>
+                    <span className="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
+                      +{extraTags}
+                    </span>
+                  </AppTooltip>
                 )}
               </div>
             )}

@@ -690,11 +690,12 @@ function RoadmapContent() {
           title="Roadmap"
           info={<p>One plan per interest and level. Track real statuses across every view.</p>}
           badge={<><OfflineCopyBadge fromCache={!loading && !isOnline} /><TourChip tourId="roadmap" /></>}
-          actions={<>
-            <PlanHealthBadge />
-            <AiLanguagePicker label="Language for AI actions on this page" value={language} onChange={setLanguage} disabled={!languageReady || offerGenerating} />
-          </>}
         />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <PlanHealthBadge />
+          <AiLanguagePicker label="Language for AI actions on this page" value={language} onChange={setLanguage} disabled={!languageReady || offerGenerating} />
+        </div>
 
         <PlanSuggestions />
 

@@ -295,24 +295,24 @@ function StudyMaterialsContent() {
           title="Study Materials"
           info={<p>Your PDFs, Word documents, and spreadsheets.</p>}
           badge={<OfflineCopyBadge fromCache={fromCache} />}
-          actions={
-            <OfflineGuard reason="Importing files requires Google Drive" className="max-sm:hidden">
-              <Button className="max-sm:hidden" onClick={() => setImportOpen(true)}><Plus /> Add material</Button>
-            </OfflineGuard>
-          }
         />
 
         <Tabs value={activeType} onValueChange={changeType}>
         <div className="@container mt-3 min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList aria-label="Study material type" className="shrink-0 justify-start overflow-x-auto">
+              {TYPE_TABS.map((tab) => (
+                <TabsTrigger key={tab.value} value={tab.value} className="gap-1.5">
+                  {tab.label}<span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs tabular-nums">{counts[tab.value]}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <OfflineGuard reason="Importing files requires Google Drive" className="max-sm:hidden">
+              <Button className="max-sm:hidden" onClick={() => setImportOpen(true)}><Plus /> Add material</Button>
+            </OfflineGuard>
+          </div>
           {/* One toolbar row when the content is wide; wraps by container width, not window width. */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <TabsList aria-label="Study material type" className="shrink-0 justify-start overflow-x-auto">
-            {TYPE_TABS.map((tab) => (
-              <TabsTrigger key={tab.value} value={tab.value} className="gap-1.5">
-                {tab.label}<span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs tabular-nums">{counts[tab.value]}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
                 <Input className="min-w-0 flex-1 basis-40" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles" aria-label="Search study materials" />
                 <div className={filterWrap}>
                   <Select value={categoryId || "all"} onValueChange={(value) => setCategoryId(value === "all" ? "" : value)}>

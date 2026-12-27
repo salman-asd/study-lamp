@@ -93,8 +93,11 @@ function NotificationsContent() {
           title="Notifications"
           info={<p>Pace nudges and roadmap updates land here.</p>}
           badge={<OfflineCopyBadge fromCache={fromCache} />}
-          actions={<Button variant="outline" onClick={() => void handleMarkAll()} disabled={unread === 0} loading={marking}>{marking ? "Marking…" : "Mark all read"}</Button>}
         />
+
+        <div className="flex justify-end">
+          <Button variant="outline" onClick={() => void handleMarkAll()} disabled={unread === 0} loading={marking}>{marking ? "Marking…" : "Mark all read"}</Button>
+        </div>
 
         {loading ? (
           Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 w-full rounded-lg" />)
