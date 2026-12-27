@@ -74,7 +74,7 @@ export function BulkBar({
   return (
     <>
       {/* Desktop / tablet bar */}
-      <div className="sticky top-0 z-20 hidden flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-card p-2 shadow-sm sm:flex">
+      <div className="sticky top-[calc(var(--page-header-h,0.75rem)-0.75rem)] z-20 hidden flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-card p-2 shadow-sm sm:flex">
         <span className="text-sm font-medium" role="status" aria-live="polite">
           {selectedCount} selected
         </span>

@@ -220,6 +220,19 @@
   }
 }
 
+/* Touch screens get the larger controls described in docs/ui-guidelines.md. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 2.5rem;
+    --control-text: 0.875rem;
+  }
+}
+
+/* No grey flash on tap: buttons already have their own pressed state. */
+a, button, [role="button"], summary {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   @apply bg-background text-foreground font-sans antialiased;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";

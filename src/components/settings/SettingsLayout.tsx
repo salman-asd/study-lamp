@@ -196,7 +196,7 @@ export function SettingsLayout({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
       {/* Big screens (lg+): always visible left sidebar */}
       <aside aria-label={navLabel} className="hidden lg:block">
-        <div className="sticky top-2">{renderNavItems()}</div>
+        <div className="sticky top-[calc(var(--page-header-h,0.75rem)-0.25rem)]">{renderNavItems()}</div>
       </aside>
 
       {/* Small screens (< lg): floating left sidebar triggered by the icon beside the Settings title */}
@@ -209,7 +209,7 @@ export function SettingsLayout({
           />
           <aside
             aria-label={navLabel}
-            className="absolute left-0 top-0 z-50 flex max-h-[calc(100dvh-2rem)] w-64 max-w-[85vw] flex-col rounded-xl border border-border bg-card p-2.5 shadow-2xl"
+            className="fixed left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-50 flex max-h-[calc(100dvh-2rem)] w-64 max-w-[85vw] flex-col rounded-xl border border-border bg-card p-2.5 shadow-2xl"
           >
             <div className="mb-2 flex items-center gap-1.5 border-b border-border px-1 pb-2">
               <button

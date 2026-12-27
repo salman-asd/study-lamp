@@ -357,6 +357,7 @@ function StudyMaterialDetailContent() {
     <AppShell focusMode={focus}>
       <Page width="full" className="flex h-full min-h-0 flex-col">
         <PageHeader
+          appBar={false}
           className="[&>div:first-child]:max-sm:basis-40"
           title={doc.title}
           back={{ href: "/study-materials", label: "Back to Study Materials" }}

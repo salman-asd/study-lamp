@@ -109,7 +109,7 @@ export function WatchLayout({
             className={cn(
               // Cancel <main>'s p-4 so the video touches both screen edges on phones.
               "-mx-4 bg-background md:mx-0",
-              stickyPlayer && "max-lg:portrait:sticky max-lg:portrait:-top-4 max-lg:portrait:z-20 md:max-lg:portrait:-top-6",
+              stickyPlayer && "max-lg:portrait:sticky max-lg:portrait:-top-3 max-lg:portrait:z-20",
             )}
           >
             {player}

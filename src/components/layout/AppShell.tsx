@@ -6,6 +6,7 @@ import { Sidebar } from "./Sidebar";
 // import { Header } from "./Header";
 import { QuickActions } from "./QuickActions";
 import { MobileMenuButton } from "./MobileMenuButton";
+import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
@@ -63,6 +64,7 @@ function AppShellInner({
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   const { focusMode: requestedFocus } = useAppChrome();
   const chromeHidden = focusMode || requestedFocus;
+  const mainRef = useScrollRestoration<HTMLElement>();
 
   const toggleCollapsed = React.useCallback(() => {
     try {
@@ -102,7 +104,7 @@ function AppShellInner({
     // this was min-h-screen with no overflow control, so a tall page (a
     // playlist with hundreds of videos) scrolled the *whole* layout —
     // sidebar and header included — out of view.
-    <div className="flex h-dvh overflow-hidden print:block print:h-auto print:overflow-visible">
+    <div className="flex h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-hidden print:block print:h-auto print:overflow-visible">
       <div className="contents print:hidden">
         <RouteProgressBar />
         {!chromeHidden && (
@@ -124,12 +126,13 @@ function AppShellInner({
           </div>
         )}
         <main
+          ref={mainRef}
           className={
             flush && !chromeHidden
               ? "min-h-0 flex-1 overflow-hidden print:h-auto print:overflow-visible"
               : chromeHidden
-                ? "flex-1 overflow-y-auto overflow-x-hidden p-3 print:h-auto print:overflow-visible print:p-0"
-                : "flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
+                ? "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 print:h-auto print:overflow-visible print:p-0"
+                : "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 py-3 [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
           }
         >
           {children}

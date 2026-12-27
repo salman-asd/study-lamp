@@ -369,6 +369,12 @@ function DashboardContent() {
   return (
     <AppShell>
       <Page width="full">
+        <PageHeader
+          title="Home"
+          info={<p>{greeting()}, {profile?.displayName?.split(" ")[0] || "there"}. Your progress, goals and pace.</p>}
+          badge={<><OfflineCopyBadge fromCache={fromCache} /><TourChip tourId="welcome" /></>}
+        />
+
         {!loading && user?.uid && (
           <InterestsBanner
             uid={user.uid}
@@ -388,12 +394,6 @@ function DashboardContent() {
             streakDays: profile?.stats?.currentStreakDays ?? 0,
             totalVideos: videos.length,
           }}
-        />
-
-        <PageHeader
-          title="Home"
-          info={<p>{greeting()}, {profile?.displayName?.split(" ")[0] || "there"}. Your progress, goals and pace.</p>}
-          badge={<><OfflineCopyBadge fromCache={fromCache} /><TourChip tourId="welcome" /></>}
         />
 
         <div className="rounded-lg border border-border bg-card p-3">

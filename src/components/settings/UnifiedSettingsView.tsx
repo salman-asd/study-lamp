@@ -1012,7 +1012,7 @@ function UnifiedSettingsContent({ defaultGroupId }: { defaultGroupId: string }) 
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:-ml-1.5 lg:hidden"
           >
             <Menu className="hidden h-4 w-4 md:inline" aria-hidden />
-            <PanelLeftOpen className="h-4 w-4 md:hidden" aria-hidden />
+            <PanelLeftOpen className="h-5 w-5 md:hidden" aria-hidden />
           </button>
         }
         info={

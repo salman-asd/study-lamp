@@ -1,7 +1,6 @@
 "use client";
 
-import { MobileMenuButton } from "@/components/layout/MobileMenuButton";
-import { Page } from "@/components/layout/PageHeader";
+import { Page, PageHeader } from "@/components/layout/PageHeader";
 import * as React from "react";
 import Link from "next/link";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
@@ -56,7 +55,7 @@ import { formatDuration, formatWatchTime } from "@/lib/utils";
 import { compareLessonPartPage } from "@/lib/lessonPartPageSort";
 import { compareByKeywords, parseKeywordInput } from "@/lib/keywordSort";
 import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalPlaylistVisibility, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
-import { ArrowLeft, CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
+import { CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 const PERSONAL_PLAYLIST_VISIBILITY_LABELS: Record<PersonalPlaylistVisibility, string> = {
@@ -931,11 +930,11 @@ function PersonalPlaylistEditorContent() {
 
   return (
     <AppShell>
-      <MobileMenuButton className="mb-1" />
       <Page width="content">
-        <Link href={backHref} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" /> Back to {isViewingOther ? "Their Playlists" : "Playlists"}
-        </Link>
+        <PageHeader
+          title="Playlist"
+          back={{ href: backHref, label: isViewingOther ? "Back to their playlists" : "Back to Playlists" }}
+        />
 
         {!mounted || loading ? (
           <Skeleton className="h-28 w-full rounded-lg" />
@@ -964,7 +963,7 @@ function PersonalPlaylistEditorContent() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-2">
                     <Badge variant="secondary">{playlist ? PERSONAL_PLAYLIST_VISIBILITY_LABELS[playlist.visibility] : "Private"}</Badge>
-                    <h1 className="font-display text-lg font-semibold leading-tight">{playlist?.title}</h1>
+                    <h2 className="font-display text-lg font-semibold leading-tight">{playlist?.title}</h2>
                     <TourChip tourId="playlist-detail" />
                   </div>
                   <div className="flex flex-wrap gap-2">
