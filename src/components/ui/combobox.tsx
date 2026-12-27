@@ -21,6 +21,7 @@ interface ComboboxProps {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyMessage?: string;
+  ariaLabel?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -32,6 +33,7 @@ export function Combobox({
   placeholder = "Select an option",
   searchPlaceholder = "Search...",
   emptyMessage = "No option found.",
+  ariaLabel,
   disabled = false,
   className,
 }: ComboboxProps) {
@@ -100,9 +102,10 @@ export function Combobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-label={ariaLabel}
           disabled={disabled}
           className={cn(
-            "min-w-0 justify-between font-normal",
+            "min-w-0 justify-between bg-background px-2.5 font-normal shadow-sm",
             className
           )}
         >
@@ -112,7 +115,7 @@ export function Combobox({
 
           <ChevronDown
             className={cn(
-              "ml-2 h-4 w-4 shrink-0 opacity-50 transition-transform",
+              "ml-2 h-3.5 w-3.5 shrink-0 opacity-50 transition-transform",
               open && "rotate-180"
             )}
           />
@@ -123,23 +126,25 @@ export function Combobox({
         <PopoverPrimitive.Content
           align="start"
           sideOffset={4}
-          style={{ width: "var(--radix-popover-trigger-width)" }}
-          className="z-50 overflow-hidden rounded-md border bg-background shadow-md"
+          collisionPadding={8}
+          data-nested-popover-content=""
+          style={{ minWidth: "var(--radix-popover-trigger-width)" }}
+          className="z-50 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-md"
         >
-          <div className="p-2">
+          <div className="p-1.5">
             <Input
               ref={searchInputRef}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={searchPlaceholder}
-              className=""
+              aria-label={searchPlaceholder}
             />
           </div>
 
           <div
             ref={listRef}
             onWheel={handleWheel}
-            className="max-h-60 overflow-y-auto overflow-x-hidden border-t overscroll-contain"
+            className="max-h-56 overflow-y-auto overflow-x-hidden border-t border-border overscroll-contain"
           >
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">

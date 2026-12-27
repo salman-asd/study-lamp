@@ -20,6 +20,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylistsLocalFirst, listPersonalVideos, recomputePlaylistSummary } from "@/lib/firestore/personalPlaylists";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
@@ -238,10 +239,23 @@ function MyPlaylistsContent() {
                 <PopoverContent className="w-80 space-y-4">
                   <div className="space-y-1.5">
                     <Label>Category</Label>
-                    <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                      <SelectTrigger><SelectValue placeholder="All categories" /></SelectTrigger>
-                      <SelectContent><SelectItem value="all">All categories</SelectItem>{categoryCounts.map((category) => <SelectItem key={category.id} value={category.id}>{category.name} ({category.count})</SelectItem>)}</SelectContent>
-                    </Select>
+                    <Combobox
+                      value={selectedCategory}
+                      onChange={setSelectedCategory}
+                      options={[
+                        { value: "all", label: "All categories" },
+                        ...categoryCounts.map((category) => ({
+                          value: category.id,
+                          label: `${category.name} (${category.count})`,
+                          searchText: category.name,
+                        })),
+                      ]}
+                      placeholder="All categories"
+                      searchPlaceholder="Search categories"
+                      emptyMessage="No matching categories."
+                      ariaLabel="Filter by category"
+                      className="w-full"
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Visibility</Label>

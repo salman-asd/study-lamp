@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FilterChip } from "@/components/shared/FilterChip";
@@ -184,23 +185,41 @@ function LibraryContent() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Category</Label>
-                    <Select value={categoryId} onValueChange={setCategoryId}>
-                      <SelectTrigger aria-label="Filter by category"><SelectValue placeholder="All categories" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All categories</SelectItem>
-                        {categories.map((value) => <SelectItem key={value} value={value}>{categoryName(value)}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    <Combobox
+                      value={categoryId}
+                      onChange={setCategoryId}
+                      options={[
+                        { value: "all", label: "All categories" },
+                        ...categories.map((value) => ({
+                          value,
+                          label: categoryName(value),
+                        })),
+                      ]}
+                      placeholder="All categories"
+                      searchPlaceholder="Search categories"
+                      emptyMessage="No matching categories."
+                      ariaLabel="Filter by category"
+                      className="w-full"
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Tag</Label>
-                    <Select value={tagId} onValueChange={setTagId}>
-                      <SelectTrigger aria-label="Filter by tag"><SelectValue placeholder="All tags" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All tags</SelectItem>
-                        {tags.map((value) => <SelectItem key={value} value={value}>{tagName(value)}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    <Combobox
+                      value={tagId}
+                      onChange={setTagId}
+                      options={[
+                        { value: "all", label: "All tags" },
+                        ...tags.map((value) => ({
+                          value,
+                          label: tagName(value),
+                        })),
+                      ]}
+                      placeholder="All tags"
+                      searchPlaceholder="Search tags"
+                      emptyMessage="No matching tags."
+                      ariaLabel="Filter by tag"
+                      className="w-full"
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Source</Label>

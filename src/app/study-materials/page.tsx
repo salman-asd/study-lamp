@@ -18,11 +18,14 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DriveImportPanel } from "@/components/drive/DriveImportPanel";
-import { SearchableTagMultiSelect, SelectedTagChips, TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
+import { FilterChip } from "@/components/shared/FilterChip";
+import { SearchableTagMultiSelect, TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
 import {
   deletePersonalDocument,
   listPersonalDocumentsFromServer,
@@ -43,7 +46,7 @@ import type { DrivePickerKind } from "@/lib/driveMime";
 import { SIZE_PLACEHOLDER, googleNativeLabel } from "@/lib/googleLinks";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import type { Category, DriveConnectionSummary, PersonalDocument, Tag } from "@/types";
-import { FileText, FileSpreadsheet, LayoutGrid, List, MoreHorizontal, Plus, Presentation, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
+import { FileText, FileSpreadsheet, LayoutGrid, List, MoreHorizontal, Plus, Presentation, Search, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/googleSettings";
 
@@ -125,7 +128,6 @@ function StudyMaterialsContent() {
     setPhoneView(mode);
     try { window.localStorage.setItem(PHONE_VIEW_KEY, mode); } catch {}
   };
-  const [showFilters, setShowFilters] = React.useState(false);
   const [classificationTarget, setClassificationTarget] = React.useState<PersonalDocument | null>(null);
   const [editCategoryId, setEditCategoryId] = React.useState<string | null>(null);
   const [editTagIds, setEditTagIds] = React.useState<string[]>([]);
@@ -286,7 +288,8 @@ function StudyMaterialsContent() {
   const connectionEmails = new Map(connections.map((connection) => [connection.id, connection.googleEmail]));
   const importOptions = IMPORT_OPTIONS[activeType];
   const continueReading = activeType === "all" && !query && !categoryId && tagIds.length === 0 ? recentlyRead(documents) : [];
-  const filterWrap = `min-w-0 flex-1 basis-36 @4xl:max-w-44 ${showFilters ? "" : "max-sm:hidden"}`;
+  const activeFilterCount = (categoryId ? 1 : 0) + tagIds.length;
+  const clearFilters = () => { setQuery(""); setCategoryId(""); setTagIds([]); };
 
   return (
     <AppShell>
@@ -298,7 +301,7 @@ function StudyMaterialsContent() {
         />
 
         <Tabs value={activeType} onValueChange={changeType}>
-        <div className="@container mt-3 min-w-0 space-y-2">
+        <div className="mt-3 min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <TabsList aria-label="Study material type" className="shrink-0 justify-start overflow-x-auto">
               {TYPE_TABS.map((tab) => (
@@ -311,53 +314,92 @@ function StudyMaterialsContent() {
               <Button className="max-sm:hidden" onClick={() => setImportOpen(true)}><Plus /> Add material</Button>
             </OfflineGuard>
           </div>
-          {/* One toolbar row when the content is wide; wraps by container width, not window width. */}
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Input className="min-w-0 flex-1 basis-40" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles" aria-label="Search study materials" />
-                <div className={filterWrap}>
-                  <Select value={categoryId || "all"} onValueChange={(value) => setCategoryId(value === "all" ? "" : value)}>
-                    <SelectTrigger aria-label="Filter by category"><SelectValue placeholder="All categories" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All categories</SelectItem>
-                      {categories.map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className={filterWrap}>
-                  <SearchableTagMultiSelect tags={tags} selectedTagIds={tagIds} onChange={setTagIds} />
-                </div>
-                <div className={filterWrap}>
-                  <Select value={sort} onValueChange={(value) => setSort(value as StudyMaterialSort)}>
-                    <SelectTrigger aria-label="Sort study materials"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="recent">Recently added</SelectItem>
-                      <SelectItem value="title">Title</SelectItem>
-                      <SelectItem value="size">File size</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  <Button type="button" variant={showFilters ? "secondary" : "ghost"} size="icon" className="sm:hidden" title="Filters" aria-label="Filters" aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}>
-                    <SlidersHorizontal />
+          {/* Toolbar: search + sort + layout stay visible; extra filters live in one Filters popover (matching Playlists). */}
+          <div className="flex flex-col gap-2 md:flex-row md:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search titles"
+                className="w-full pl-9"
+                aria-label="Search study materials"
+              />
+            </div>
+            <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:shrink-0">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className="gap-2">
+                    <SlidersHorizontal aria-hidden /> Filters
+                    {activeFilterCount > 0 && (
+                      <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
+                        {activeFilterCount}
+                      </span>
+                    )}
                   </Button>
-                  <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
-                    <Button type="button" variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="Grid view" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>
-                      <LayoutGrid />
-                    </Button>
-                    <Button type="button" variant={viewMode === "list" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="List view" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>
-                      <List />
-                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-80 space-y-4">
+                  <div className="space-y-1.5">
+                    <Label>Category</Label>
+                    <Combobox
+                      value={categoryId || "all"}
+                      onChange={(value) => setCategoryId(value === "all" ? "" : value)}
+                      options={[
+                        { value: "all", label: "All categories" },
+                        ...categories.map((category) => ({
+                          value: category.id,
+                          label: category.name,
+                        })),
+                      ]}
+                      placeholder="All categories"
+                      searchPlaceholder="Search categories"
+                      emptyMessage="No matching categories."
+                      ariaLabel="Filter by category"
+                      className="w-full"
+                    />
                   </div>
-                </div>
+                  <div className="space-y-1.5">
+                    <Label>Tags</Label>
+                    <SearchableTagMultiSelect tags={tags} selectedTagIds={tagIds} onChange={setTagIds} />
+                  </div>
+                  {activeFilterCount > 0 && (
+                    <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+                  )}
+                </PopoverContent>
+              </Popover>
+              <Select value={sort} onValueChange={(value) => setSort(value as StudyMaterialSort)}>
+                <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort study materials">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="recent">Recently added</SelectItem>
+                  <SelectItem value="title">Title</SelectItem>
+                  <SelectItem value="size">File size</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="inline-flex h-(--control-h) items-center gap-0.5 rounded-md border border-border p-0.5" role="group" aria-label="Layout">
+                <Button type="button" variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="Grid view" aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>
+                  <LayoutGrid />
+                </Button>
+                <Button type="button" variant={viewMode === "list" ? "secondary" : "ghost"} size="icon" className="h-full w-6" title="List view" aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>
+                  <List />
+                </Button>
+              </div>
+            </div>
           </div>
-          <SelectedTagChips tags={tags} selectedTagIds={tagIds} onChange={setTagIds} />
-              {(categoryId || tagIds.length > 0 || query) && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>{visibleDocuments.length} matching {visibleDocuments.length === 1 ? "item" : "items"}</span>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => { setQuery(""); setCategoryId(""); setTagIds([]); }}>Clear filters</Button>
-                </div>
+
+          {(activeFilterCount > 0 || query.trim()) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">{visibleDocuments.length} of {documents.length} shown</span>
+              {categoryId && (
+                <FilterChip label={categoryNames.get(categoryId) || "Category"} onRemove={() => setCategoryId("")} />
               )}
+              {tagIds.map((id) => (
+                <FilterChip key={id} label={tagNames.get(id) || "Tag"} onRemove={() => setTagIds((current) => current.filter((item) => item !== id))} />
+              ))}
+              <Button variant="ghost" size="sm" onClick={clearFilters}>Clear all</Button>
+            </div>
+          )}
         </div>
 
           {continueReading.length > 0 && (

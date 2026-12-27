@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { listCategories, listTags, createCategoryIfMissing, createTagIfMissing, deleteCategory, updateCategory } from "@/lib/firestore/categoriesTags";
 import type { Category, Tag } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -152,7 +153,8 @@ export function SearchableTagMultiSelect({
   selectedTagIds: string[];
   onChange: (value: string[]) => void;
 }) {
-  const pickerRef = React.useRef<HTMLDivElement>(null);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
   const [query, setQuery] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const normalizedQuery = query.trim().toLowerCase();
@@ -160,44 +162,85 @@ export function SearchableTagMultiSelect({
   const selectedTags = tags.filter((tag) => selectedTagIds.includes(tag.id));
   const summary = tagFilterSummary(selectedTags.map((tag) => tag.name));
 
-  React.useEffect(() => {
-    function closeOnOutsidePointer(event: PointerEvent) {
-      if (!pickerRef.current?.contains(event.target as Node)) setOpen(false);
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    if (next) {
+      setQuery("");
+      setTimeout(() => searchInputRef.current?.focus(), 0);
     }
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, []);
+  }
 
   function toggleTag(tagId: string) {
     onChange(selectedTagIds.includes(tagId) ? selectedTagIds.filter((id) => id !== tagId) : [...selectedTagIds, tagId]);
   }
 
+  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop += event.deltaY;
+  }
+
   return (
-    <div
-      ref={pickerRef}
-      className="relative min-w-0"
-      onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
-    >
-      <button
-        type="button"
-        className="flex h-(--control-h) w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 text-(length:--control-text)"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`Filter by tags: ${summary}`}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className={`truncate ${selectedTags.length ? "text-foreground" : "text-muted-foreground"}`}>{summary}</span>
-        <ChevronDown className="h-4 w-4 shrink-0 opacity-50" aria-hidden />
-      </button>
-      {open && <div className="absolute z-30 mt-1 w-full min-w-[12rem] rounded-md border border-border bg-popover p-1 shadow-md">
-        <Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tags" aria-label="Search tags" />
-        <div className="mt-1 max-h-48 overflow-y-auto">
-          <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-secondary" onClick={() => onChange([])}>All tags{selectedTagIds.length === 0 && <Check className="h-4 w-4" />}</button>
-          {matches.map((tag) => <button key={tag.id} type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-secondary" onClick={() => toggleTag(tag.id)}><span className="truncate">{tag.name}</span>{selectedTagIds.includes(tag.id) && <Check className="h-4 w-4 shrink-0" />}</button>)}
-          {!matches.length && <p className="px-2 py-2 text-sm text-muted-foreground">No matching tags.</p>}
-        </div>
-      </div>}
-    </div>
+    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          className="flex h-(--control-h) w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 text-(length:--control-text) shadow-sm transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={`Filter by tags: ${summary}`}
+        >
+          <span className={`truncate ${selectedTags.length ? "text-foreground" : "text-muted-foreground"}`}>{summary}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden />
+        </button>
+      </PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          data-nested-popover-content=""
+          style={{ minWidth: "var(--radix-popover-trigger-width)" }}
+          className="z-50 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-md"
+        >
+          <div className="p-1.5">
+            <Input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search tags"
+              aria-label="Search tags"
+            />
+          </div>
+          <div
+            ref={listRef}
+            onWheel={handleWheel}
+            className="max-h-56 overflow-y-auto overflow-x-hidden border-t border-border p-1 overscroll-contain"
+          >
+            <button
+              type="button"
+              className="flex w-full items-center justify-between rounded-sm px-2 py-1 text-left text-(length:--control-text) hover:bg-secondary"
+              onClick={() => onChange([])}
+            >
+              <span>All tags</span>
+              {selectedTagIds.length === 0 && <Check className="h-4 w-4 shrink-0" />}
+            </button>
+            {matches.map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left text-(length:--control-text) hover:bg-secondary"
+                onClick={() => toggleTag(tag.id)}
+              >
+                <span className="truncate">{tag.name}</span>
+                {selectedTagIds.includes(tag.id) && <Check className="h-4 w-4 shrink-0" />}
+              </button>
+            ))}
+            {!matches.length && <p className="px-2 py-3 text-center text-sm text-muted-foreground">No matching tags.</p>}
+          </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }
 

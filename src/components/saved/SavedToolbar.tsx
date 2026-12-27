@@ -5,6 +5,7 @@ import { LayoutGrid, List, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { MAX_LINKS } from "@/lib/links";
 import type { Category } from "@/types";
 import {
@@ -129,30 +130,40 @@ export function SavedToolbar({
         </div>
 
         <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <Select value={categoryFilter} onValueChange={onCategoryFilterChange}>
-            <SelectTrigger className="w-full min-w-0 sm:w-40" aria-label="Filter by category">
-              <SelectValue placeholder="All categories" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All categories</SelectItem>
-              <SelectItem value="__none">Uncategorized</SelectItem>
-              {sortedCategories.map((category) => (
-                <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={categoryFilter}
+            onChange={onCategoryFilterChange}
+            options={[
+              { value: "all", label: "All categories" },
+              { value: "__none", label: "Uncategorized" },
+              ...sortedCategories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              })),
+            ]}
+            placeholder="All categories"
+            searchPlaceholder="Search categories"
+            emptyMessage="No matching categories."
+            ariaLabel="Filter by category"
+            className="w-full min-w-0 sm:w-40"
+          />
 
-          <Select value={tagFilter} onValueChange={onTagFilterChange}>
-            <SelectTrigger className="w-full min-w-0 sm:w-36" aria-label="Filter by tag">
-              <SelectValue placeholder="All tags" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tags</SelectItem>
-              {tags.map((tag) => (
-                <SelectItem key={tag} value={tag}>{tag}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={tagFilter}
+            onChange={onTagFilterChange}
+            options={[
+              { value: "all", label: "All tags" },
+              ...tags.map((tag) => ({
+                value: tag,
+                label: tag,
+              })),
+            ]}
+            placeholder="All tags"
+            searchPlaceholder="Search tags"
+            emptyMessage="No matching tags."
+            ariaLabel="Filter by tag"
+            className="w-full min-w-0 sm:w-36"
+          />
 
           <Select value={sort} onValueChange={(value) => onSortChange(value as SavedSort)}>
             <SelectTrigger className="w-full min-w-0 sm:w-32" aria-label="Sort links">
