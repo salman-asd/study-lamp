@@ -37,12 +37,16 @@ export async function getShareByToken(token: string): Promise<ShareRecord | null
   return { id: snap.id, ...snap.data() } as ShareRecord;
 }
 
-export async function findShareForEntity(ownerUid: string, entityType: ShareEntityType, entityId: string): Promise<ShareRecord | null> {
-  const q = query(sharesCol(), where("ownerUid", "==", ownerUid), where("entityType", "==", entityType), where("entityId", "==", entityId), limit(1));
+export async function listSharesForEntity(ownerUid: string, entityType: ShareEntityType, entityId: string): Promise<ShareRecord[]> {
+  const q = query(sharesCol(), where("ownerUid", "==", ownerUid), where("entityType", "==", entityType), where("entityId", "==", entityId), limit(20));
   const { data: snap } = await readLocalFirst(q);
-  if (snap.empty) return null;
-  const [first] = snap.docs;
-  return { id: first.id, ...first.data() } as ShareRecord;
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ShareRecord);
+}
+
+/** The link share of an item. Shares sent to one person are separate records and are left alone. */
+export async function findShareForEntity(ownerUid: string, entityType: ShareEntityType, entityId: string): Promise<ShareRecord | null> {
+  const shares = await listSharesForEntity(ownerUid, entityType, entityId);
+  return shares.find((share) => !share.recipientEmail) ?? null;
 }
 
 export async function listSharesByOwnerLocalFirst(

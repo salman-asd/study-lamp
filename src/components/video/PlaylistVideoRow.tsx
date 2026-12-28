@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import {
-  GripVertical, CheckCircle2, Circle, Star, Clock, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown,
+  GripVertical, CheckCircle2, Circle, Star, Clock, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown, SquareCheck,
 } from "lucide-react";
+import { useLongPress } from "@/hooks/useLongPress";
 import { PriorityMenuItems } from "@/components/video/PriorityMenu";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ const PRIORITY_DOT: Record<"high" | "medium" | "low", string> = {
 };
 
 export function PlaylistVideoRow({
-  video, watchHref, selected, dragHandleProps, canDrag, isSorting,
+  video, watchHref, selected, selectionMode, dragHandleProps, canDrag, isSorting,
   canMoveUp, canMoveDown, onToggleSelect, onMoveUp, onMoveDown,
   onEdit, onRemove, onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
   onAddToPlaylist, tourAnchor,
@@ -34,6 +35,8 @@ export function PlaylistVideoRow({
   video: PersonalVideo;
   watchHref: string;
   selected: boolean;
+  /** True once any row is selected: checkboxes show and tapping a row toggles it. */
+  selectionMode: boolean;
   dragHandleProps?: any;
   canDrag: boolean;
   isSorting: boolean;
@@ -57,24 +60,42 @@ export function PlaylistVideoRow({
     page !== null ? `Page ${page}` : null,
   ].filter(Boolean).join(" · ");
   const isWatched = video.status === "completed";
+  const longPress = useLongPress(() => { if (!selected) onToggleSelect(); });
+
+  // In selection mode a tap anywhere on the row (except its buttons) toggles it instead of opening the video.
+  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    longPress.onClickCapture(event);
+    if (event.isPropagationStopped() || !selectionMode) return;
+    const target = event.target as HTMLElement;
+    // Menus are portalled: their clicks bubble here through React but are not inside the row.
+    if (!event.currentTarget.contains(target) || target.closest("button")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onToggleSelect();
+  };
 
   return (
     <div
       data-tour={tourAnchor}
+      {...longPress}
+      onClickCapture={handleClickCapture}
       className={cn(
-        "group flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5 transition-colors sm:gap-3 sm:px-2.5",
+        "group flex items-center gap-2 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] rounded-lg border border-border bg-card px-2 py-1.5 transition-colors sm:gap-3 sm:px-2.5",
         selected && "border-primary/70 bg-primary/5"
       )}
     >
-      <Checkbox
-        checked={selected}
-        onCheckedChange={onToggleSelect}
-        aria-label={`Select ${video.title}`}
-        className="shrink-0"
-      />
+      {selectionMode && (
+        <Checkbox
+          checked={selected}
+          onCheckedChange={onToggleSelect}
+          aria-label={`Select ${video.title}`}
+          className="shrink-0"
+        />
+      )}
 
       <span
         {...(canDrag ? dragHandleProps : {})}
+        data-no-hold
         className={cn(
           "hidden shrink-0 p-1 text-muted-foreground sm:block",
           canDrag ? "cursor-grab" : "pointer-events-none opacity-30"
@@ -167,6 +188,10 @@ export function PlaylistVideoRow({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={onToggleSelect}>
+            <SquareCheck className="h-3.5 w-3.5" /> {selected ? "Deselect" : "Select"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           {/* Favorite/Watch Later/Watched repeated here for narrow screens
               where the inline icon row above is hidden. */}
           <DropdownMenuItem className="sm:hidden" onClick={onToggleFavorite}>

@@ -92,7 +92,7 @@ export const TOURS: Record<TourId, TourDef> = {
     doneLabel: "Done",
     steps: [
       { target: "pl-search", title: "Find a playlist", body: "Search by title or description.", side: "bottom", align: "start" },
-      { target: "pl-filters", title: "Filters", body: "Narrow by category, visibility and tags. Active filters show as chips underneath.", side: "bottom", align: "start" },
+      { target: "pl-filters", title: "Filters", body: "Narrow by category and tags. Active filters show as chips underneath.", side: "bottom", align: "start" },
       { target: "pl-new", title: "Create a playlist", body: "Start an empty playlist, then add videos to it.", side: "bottom", align: "end" },
       { target: "pl-import", title: "Import in bulk", body: "Bring in a whole YouTube playlist or Facebook collection at once.", side: "bottom", align: "end" },
       { target: "pl-first-card", title: "A playlist card", body: "The stack shows the cover, video count and your progress bar. Click anywhere on the card to open it; the ⋯ menu shares, edits or deletes.", side: "right", align: "start" },

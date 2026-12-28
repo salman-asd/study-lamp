@@ -9,11 +9,11 @@ const playlists = [
   { id: "3", title: "Untitled Collection", description: "", categoryId: null, tagIds: [], visibility: "link", videoCount: 0 },
 ] as PersonalPlaylist[];
 
-const base = { query: "", categoryId: "all", tagIds: [], visibility: "all" as const, sort: "title-asc" as const };
+const base = { query: "", categoryId: "all", tagIds: [], sort: "title-asc" as const };
 
 describe("filterAndSortPersonalPlaylists", () => {
-  it("combines search, category, tag, and visibility filters", () => {
-    const result = filterAndSortPersonalPlaylists(playlists, { ...base, query: "frontend", categoryId: "web", tagIds: ["beginner"], visibility: "private" });
+  it("combines search, category, and tag filters", () => {
+    const result = filterAndSortPersonalPlaylists(playlists, { ...base, query: "frontend", categoryId: "web", tagIds: ["beginner"] });
     assert.deepEqual(result.map((playlist) => playlist.id), ["1"]);
   });
 

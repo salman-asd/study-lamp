@@ -6,14 +6,13 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { useConfirm, usePromptText } from "@/components/ui/confirm-provider";
 import {
-  createCategoryIfMissing, deleteCategory, updateCategory,
+  createBookmarkFolder, deleteCategory, updateCategory,
 } from "@/lib/firestore/categoriesTags";
 import { cn } from "@/lib/utils";
 import type { Category } from "@/types";
 
 /**
- * Searchable category dropdown used on Saved, the capture page and roadmap
- * step resources. It follows TagCategoryPicker's pattern (search, create,
+ * Searchable bookmark folder dropdown (Bookmarks and the capture page). It follows TagCategoryPicker's pattern (search, create,
  * rename, delete) but works with the page's loaded category list so every
  * picker stays in sync after a change.
  */
@@ -24,8 +23,8 @@ export function CategoryPicker({
   onChange,
   onCategoriesRefresh,
   label,
-  placeholder = "Choose a category",
-  noneLabel = "Uncategorized",
+  placeholder = "Choose a folder",
+  noneLabel = "No folder",
   allowNone = true,
   disabled = false,
   className,
@@ -103,13 +102,13 @@ export function CategoryPicker({
     if (!clean) return;
     setBusy(true);
     try {
-      const id = await createCategoryIfMissing(clean, userId);
+      const id = await createBookmarkFolder(clean, userId);
       await reload();
       onChange(id);
       setOpen(false);
       setQuery("");
     } catch (error: unknown) {
-      toast.error(error instanceof Error && error.message ? error.message : "Couldn't create that category.");
+      toast.error(error instanceof Error && error.message ? error.message : "Couldn't create that folder.");
     } finally {
       setBusy(false);
     }
@@ -118,7 +117,7 @@ export function CategoryPicker({
   async function renameCategory(category: Category) {
     if (!userId || busy) return;
     const nextName = (await promptText({
-      title: "Rename category",
+      title: "Rename folder",
       defaultValue: category.name,
       confirmLabel: "Rename",
       tone: "neutral",
@@ -129,7 +128,7 @@ export function CategoryPicker({
       await updateCategory(userId, category.id, nextName);
       await reload();
     } catch (error: unknown) {
-      toast.error(error instanceof Error && error.message ? error.message : "Couldn't rename that category.");
+      toast.error(error instanceof Error && error.message ? error.message : "Couldn't rename that folder.");
     } finally {
       setBusy(false);
     }
@@ -138,8 +137,8 @@ export function CategoryPicker({
   async function removeCategory(category: Category) {
     if (!userId || busy) return;
     const ok = await confirm({
-      title: "Delete category?",
-      description: `Delete category "${category.name}"? Links that use it will show as Uncategorized.`,
+      title: "Delete folder?",
+      description: `Delete folder "${category.name}"? Its links are kept, without a folder.`,
       confirmLabel: "Delete",
       tone: "danger",
     });
@@ -150,14 +149,14 @@ export function CategoryPicker({
       if (category.id === categoryId) onChange(null);
       await reload();
     } catch (error: unknown) {
-      toast.error(error instanceof Error && error.message ? error.message : "Couldn't delete that category.");
+      toast.error(error instanceof Error && error.message ? error.message : "Couldn't delete that folder.");
     } finally {
       setBusy(false);
     }
   }
 
   const triggerLabel = selected?.name
-    ?? (categoryId ? "Uncategorized" : placeholder);
+    ?? (categoryId ? "No folder" : placeholder);
 
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") return;
@@ -181,7 +180,7 @@ export function CategoryPicker({
       <button
         type="button"
         disabled={disabled}
-        aria-label={label ?? "Category"}
+        aria-label={label ?? "Folder"}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
@@ -203,11 +202,11 @@ export function CategoryPicker({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder="Search categories"
-            aria-label="Search categories"
+            placeholder="Search folders"
+            aria-label="Search folders"
             className="mb-1"
           />
-          <div className="max-h-56 overflow-y-auto" role="listbox" aria-label="Categories">
+          <div className="max-h-56 overflow-y-auto" role="listbox" aria-label="Folders">
             {allowNone && (
               <button
                 type="button"
@@ -264,10 +263,10 @@ export function CategoryPicker({
               </button>
             )}
             {matches.length === 0 && !normalizedQuery && !allowNone && (
-              <p className="px-2 py-2 text-sm text-muted-foreground">No categories yet.</p>
+              <p className="px-2 py-2 text-sm text-muted-foreground">No folders yet.</p>
             )}
             {matches.length === 0 && normalizedQuery && exactMatch === false && (
-              <p className="px-2 py-1 text-xs text-muted-foreground">No matching categories.</p>
+              <p className="px-2 py-1 text-xs text-muted-foreground">No matching folders.</p>
             )}
           </div>
         </div>

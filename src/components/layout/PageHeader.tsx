@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PageInfo } from "@/components/shared/PageInfo";
 import { cn } from "@/lib/utils";
 import { MobileMenuButton } from "./MobileMenuButton";
+import { MobileLogo } from "./MobileLogo";
 
 const WIDTHS = { narrow: "max-w-xl", form: "max-w-3xl", content: "max-w-6xl", full: "max-w-[87.5rem]" } as const;
 
@@ -93,9 +94,10 @@ export function PageHeader({ title, info, guideId, badge, leading, back, actions
             <Link href={back.href} aria-label={back.label} title={back.label}><ArrowLeft /></Link>
           </Button>
         )}
-        <h1 className="min-w-0 truncate font-display text-lg font-semibold leading-8" title={title}>{title}</h1>
+        <h1 className="min-w-0 truncate font-display text-lg font-semibold leading-8 max-md:text-xl" title={title}>{title}</h1>
         {info ? <PageInfo title={title} guideId={guideId}>{info}</PageInfo> : null}
         {badge}
+        <MobileLogo className="-mr-2 ml-auto" />
       </div>
       {actions ? <div className={cn("flex max-w-full flex-wrap items-center gap-1.5", appBar && "max-md:mb-3 max-md:justify-end")}>{actions}</div> : null}
     </header>

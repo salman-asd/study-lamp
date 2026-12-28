@@ -12,11 +12,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Check, ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { splitChipsForDisplay, tagFilterSummary } from "@/lib/tagFilterSummary";
+import { SuggestTaxonomy } from "@/components/ai/SuggestTaxonomy";
 
 export function TagCategoryPicker({
-  userId, categoryId, tagIds, onCategoryChange, onTagsChange,
+  userId, categoryId, tagIds, onCategoryChange, onTagsChange, suggestFrom,
 }: {
   userId: string;
+  /** When given, offers AI category and tag suggestions for this item. */
+  suggestFrom?: { title: string; description?: string };
   categoryId?: string | null;
   tagIds: string[];
   onCategoryChange: (value: string | null) => void;
@@ -108,6 +111,18 @@ export function TagCategoryPicker({
 
   return (
     <div ref={pickerRef} className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+      {suggestFrom && (
+        <SuggestTaxonomy
+          title={suggestFrom.title}
+          description={suggestFrom.description}
+          categoryNames={categories.map((category) => category.name)}
+          tagNames={tags.map((tag) => tag.name)}
+          selectedCategory={selectedCategory?.name}
+          selectedTags={selectedTags.map((tag) => tag.name)}
+          onPickCategory={addCategory}
+          onPickTag={addTag}
+        />
+      )}
       <div className="space-y-1.5">
         <Label>Category (optional)</Label>
         <div className="relative">

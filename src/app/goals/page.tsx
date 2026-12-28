@@ -368,7 +368,7 @@ function GoalsContent() {
 
   return (
     <AppShell>
-      <Page width="form" className="max-sm:pb-16">
+      <Page width="form" className="max-sm:pb-24">
         <PageHeader
           title="Goals"
           info={<p>Set intentions, track deadlines, and link goals to playlists or individual videos so progress adds up automatically.</p>}
@@ -554,7 +554,7 @@ function GoalsContent() {
         </div>
       </Page>
 
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
         <Button type="button" onClick={openAddDialog} className="rounded-full px-3.5 shadow-lg" aria-label="Add goal">
           <Plus /> Add goal
         </Button>

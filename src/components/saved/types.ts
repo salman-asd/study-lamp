@@ -13,7 +13,7 @@ export const SAVED_SORT_LABELS: Record<SavedSort, string> = {
 
 export const SAVED_GROUP_LABELS: Record<SavedGroupMode, string> = {
   none: "No grouping",
-  category: "Group: category",
+  category: "Group: folder",
   tag: "Group: tag",
   domain: "Group: domain",
   day: "Group: day",

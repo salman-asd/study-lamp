@@ -17,13 +17,11 @@ export const PERSONAL_PLAYLIST_SORT_LABELS: Record<PersonalPlaylistSort, string>
   "most-progress": "Most progress",
   "least-progress": "Least progress",
 };
-export type PersonalPlaylistVisibilityFilter = "all" | "private" | "link" | "public";
 
 export interface PersonalPlaylistFilters {
   query: string;
   categoryId: string;
   tagIds: string[];
-  visibility: PersonalPlaylistVisibilityFilter;
   sort: PersonalPlaylistSort;
 }
 
@@ -40,8 +38,7 @@ export function filterAndSortPersonalPlaylists(playlists: PersonalPlaylist[], fi
     const matchesQuery = !query || `${playlist.title} ${playlist.description || ""}`.toLowerCase().includes(query);
     const matchesCategory = filters.categoryId === "all" || playlist.categoryId === filters.categoryId;
     const matchesTags = filters.tagIds.length === 0 || filters.tagIds.every((tagId) => (playlist.tagIds || []).includes(tagId));
-    const matchesVisibility = filters.visibility === "all" || playlist.visibility === filters.visibility;
-    return matchesQuery && matchesCategory && matchesTags && matchesVisibility;
+    return matchesQuery && matchesCategory && matchesTags;
   });
 
   return filtered.sort((left, right) => {

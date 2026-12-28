@@ -94,11 +94,11 @@ export function BulkBar({
               move(selectedIds, value === NONE_VALUE ? null : value);
             }}
           >
-            <SelectTrigger className="w-44" aria-label="Move selected links to category">
-              <SelectValue placeholder="Move to category…" />
+            <SelectTrigger className="w-44" aria-label="Move selected links to folder">
+              <SelectValue placeholder="Move to folder…" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE_VALUE}>Remove category (Uncategorized)</SelectItem>
+              <SelectItem value={NONE_VALUE}>Remove from folder</SelectItem>
               {sortedCategories.map((category) => (
                 <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
               ))}
@@ -169,7 +169,7 @@ export function BulkBar({
             {allSelectedPinned ? <PinOff /> : <Pin />} {allSelectedPinned ? "Unpin" : "Pin"}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setSheet("category")} disabled={busy}>
-            <FolderInput /> Category
+            <FolderInput /> Folder
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setSheet("tag")} disabled={busy}>
             <Tag /> Tag
@@ -192,8 +192,8 @@ export function BulkBar({
           {sheet === "category" && (
             <>
               <DialogHeader>
-                <DialogTitle className="font-display text-base">Move {selectedCount} link{selectedCount === 1 ? "" : "s"} to category</DialogTitle>
-                <DialogDescription>Pick a category, or remove the category.</DialogDescription>
+                <DialogTitle className="font-display text-base">Move {selectedCount} link{selectedCount === 1 ? "" : "s"} to folder</DialogTitle>
+                <DialogDescription>Pick a folder, or remove them from their folder.</DialogDescription>
               </DialogHeader>
               <div className="-mx-1 max-h-[55dvh] space-y-0.5 overflow-y-auto px-1">
                 <button
@@ -201,7 +201,7 @@ export function BulkBar({
                   onClick={() => move(selectedIds, null)}
                   className="flex min-h-(--control-h) w-full items-center rounded-md px-2 text-left text-sm hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Remove category (Uncategorized)
+                  Remove from folder
                 </button>
                 {sortedCategories.map((category) => (
                   <button

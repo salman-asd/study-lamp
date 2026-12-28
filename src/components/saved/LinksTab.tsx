@@ -407,7 +407,7 @@ export function LinksTab({
           )}
         </div>
       ) : (
-        <div className={selected.size > 0 ? "pb-24 sm:pb-0" : "pb-16 sm:pb-0"}>
+        <div className={selected.size > 0 ? "pb-28 sm:pb-0" : "pb-24 sm:pb-0"}>
           {allGroups ? (
             <div className="space-y-4">
               {allGroups.map((section) => {

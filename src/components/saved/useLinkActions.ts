@@ -90,7 +90,7 @@ export function useLinkActions({
     onLinksChange((prev) => prev.map((link) => (targetIds.has(link.id) ? { ...link, categoryId } : link)));
     try {
       await updateLinksInBatches(uid, ids.map((id) => ({ id, patch: { categoryId } })));
-      toast.success(label ? `Moved to "${label}"` : "Removed from category");
+      toast.success(label ? `Moved to "${label}"` : "Removed from folder");
       if (options?.clearSelection !== false) setSelected(new Set());
     } catch {
       onLinksChange((prev) => prev.map((link) => (

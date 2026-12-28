@@ -30,7 +30,7 @@ export const POST = withAuthedRoute(async ({ uid, req }) => {
 
   try {
     const categorySnap = await adminDb.collection("users").doc(uid).collection("categories").get();
-    const candidateCategories = categorySnap.docs.map((categoryDoc) => ({
+    const candidateCategories = categorySnap.docs.filter((categoryDoc) => categoryDoc.data().scope !== "bookmark").map((categoryDoc) => ({
       id: categoryDoc.id,
       name: String(categoryDoc.data().name ?? ""),
     }));

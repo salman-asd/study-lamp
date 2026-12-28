@@ -10,11 +10,12 @@ import type { ShareExpiryOption, ShareVisibility } from "@/types";
 import { SHARE_EXPIRY_OPTIONS } from "@/types";
 import { isShareExpired } from "@/lib/sharing";
 
-const LABELS: Record<ShareVisibility, string> = {
-  private: "Private",
-  unlisted: "Anyone with link",
-  public: "Public",
-};
+// "public" behaves exactly like "unlisted" (the rules never list shares), so it is not offered;
+// records saved with it show as "Anyone with the link".
+const LABELS = {
+  private: "Only me and people I add",
+  unlisted: "Anyone with the link",
+} satisfies Partial<Record<ShareVisibility, string>>;
 
 const EXPIRY_LABELS: Record<ShareExpiryOption, string> = {
   never: "Never",
@@ -112,13 +113,13 @@ export function ShareDialog({
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Visibility</Label>
-            <Select value={visibility} onValueChange={(value) => handleVisibility(value as ShareVisibility)} disabled={working || loading}>
+            <Label>Who can open it</Label>
+            <Select value={visibility === "public" ? "unlisted" : visibility} onValueChange={(value) => handleVisibility(value as ShareVisibility)} disabled={working || loading}>
               <SelectTrigger>
-                <SelectValue placeholder="Visibility" />
+                <SelectValue placeholder="Who can open it" />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(LABELS) as ShareVisibility[]).map((option) => (
+                {(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((option) => (
                   <SelectItem key={option} value={option}>{LABELS[option]}</SelectItem>
                 ))}
               </SelectContent>

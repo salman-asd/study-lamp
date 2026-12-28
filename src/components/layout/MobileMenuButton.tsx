@@ -14,7 +14,7 @@ export function MobileMenuButton({ className }: { className?: string }) {
       type="button"
       variant="ghost"
       size="icon"
-      className={cn("relative h-10 w-10 md:hidden [&_svg]:size-6", className)}
+      className={cn("relative h-10 w-10 md:hidden [&_svg]:size-5", className)}
       onClick={openMenu}
       aria-label={menuAttention ? "Open menu, new notifications" : "Open menu"}
       data-tour="header-menu"

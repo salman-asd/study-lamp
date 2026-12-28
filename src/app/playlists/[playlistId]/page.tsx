@@ -42,7 +42,8 @@ import {
 import { PlaylistVideoRow } from "@/components/video/PlaylistVideoRow";
 import { TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
 import { db } from "@/lib/firebase";
-import { createDirectedShare, createOrUpdatePlaylistShare, findShareForEntity } from "@/lib/firestore/shares";
+import { SHARE_ACCESS_LABELS, summarizeShareAccess, type ShareAccess } from "@/lib/shareSummary";
+import { createDirectedShare, createOrUpdatePlaylistShare, findShareForEntity, listSharesForEntity } from "@/lib/firestore/shares";
 import { getShareUrl, shareExpiryOptionFromDate } from "@/lib/sharing";
 import { fetchVideoMetadata, type VideoMetadata } from "@/lib/video-metadata";
 import {
@@ -54,15 +55,10 @@ import {
 import { formatDuration, formatWatchTime } from "@/lib/utils";
 import { compareLessonPartPage } from "@/lib/lessonPartPageSort";
 import { compareByKeywords, parseKeywordInput } from "@/lib/keywordSort";
-import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalPlaylistVisibility, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
+import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
 import { CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-const PERSONAL_PLAYLIST_VISIBILITY_LABELS: Record<PersonalPlaylistVisibility, string> = {
-  private: "Private",
-  link: "Anyone with link",
-  public: "Public",
-};
 
 const PERSONAL_PLAYLIST_SORT_LABELS: Record<PersonalPlaylistSortMode, string> = {
   custom: "Custom",
@@ -111,7 +107,6 @@ function PersonalPlaylistEditorContent() {
   const [editing, setEditing] = React.useState<PersonalVideo | null>(null);
   const [detailTitle, setDetailTitle] = React.useState("");
   const [detailDescription, setDetailDescription] = React.useState("");
-  const [detailVisibility, setDetailVisibility] = React.useState<PersonalPlaylistVisibility>("private");
   const [detailCategoryId, setDetailCategoryId] = React.useState<string | null>(null);
   const [detailTagIds, setDetailTagIds] = React.useState<string[]>([]);
   const [sortMode, setSortMode] = React.useState<PersonalPlaylistSortMode>("custom");
@@ -121,6 +116,9 @@ function PersonalPlaylistEditorContent() {
   const [isSorting, setIsSorting] = React.useState(false);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareVisibility, setShareVisibility] = React.useState<ShareVisibility>("private");
+  const [shareAccess, setShareAccess] = React.useState<ShareAccess | null>(null);
+  // Bumped after any share change so the badge is read again.
+  const [shareRevision, setShareRevision] = React.useState(0);
   const [shareUrl, setShareUrl] = React.useState("");
   const [shareExpiresAt, setShareExpiresAt] = React.useState<unknown>(null);
   const [shareBusy, setShareBusy] = React.useState(false);
@@ -166,6 +164,16 @@ function PersonalPlaylistEditorContent() {
 
   React.useEffect(() => { load(); }, [load]);
 
+  // The badge shows who can really open this playlist. Shares are readable by their owner only.
+  React.useEffect(() => {
+    if (!user || !playlistId || ownerId !== user.uid) return;
+    let cancelled = false;
+    listSharesForEntity(user.uid, "playlist", playlistId)
+      .then((shares) => { if (!cancelled) setShareAccess(summarizeShareAccess(shares)); })
+      .catch(() => { if (!cancelled) setShareAccess(null); });
+    return () => { cancelled = true; };
+  }, [user, ownerId, playlistId, shareRevision]);
+
   // Refresh expired/missing Facebook thumbnails (they're signed and expire). Only for the
   // viewer's own playlists — an admin browsing a student's playlist must not write to it.
   const healable = React.useMemo(
@@ -205,7 +213,6 @@ function PersonalPlaylistEditorContent() {
     if (!playlist) return;
     setDetailTitle(playlist.title);
     setDetailDescription(playlist.description || "");
-    setDetailVisibility(playlist.visibility || "private");
     setDetailCategoryId(playlist.categoryId || null);
     setDetailTagIds(playlist.tagIds || []);
     setSortMode(playlist.sortMode || "custom");
@@ -682,7 +689,7 @@ function PersonalPlaylistEditorContent() {
         playlistId,
         detailTitle.trim() || "Untitled playlist",
         detailDescription.trim(),
-        detailVisibility,
+        undefined,
         detailCategoryId,
         detailTagIds,
       );
@@ -796,7 +803,8 @@ function PersonalPlaylistEditorContent() {
     setShareVisibility(record.visibility || "private");
     setShareUrl(getShareUrl(record.shareToken, "playlist"));
     setShareExpiresAt(record.expiresAt ?? null);
-    toast.success(`Playlist sharing updated to ${next === "unlisted" ? "Anyone with link" : next === "public" ? "Public" : "Private"}.`);
+    setShareRevision((n) => n + 1);
+    toast.success(next === "private" ? "Link turned off." : "Anyone with the link can now open it.");
   };
 
   const handleShareExpiryChange = async (next: ShareExpiryOption) => {
@@ -811,6 +819,7 @@ function PersonalPlaylistEditorContent() {
       platform: v.platform,
     })), shareVisibility, false, next);
     setShareExpiresAt(record.expiresAt ?? null);
+    setShareRevision((n) => n + 1);
     toast.success(next === "never" ? "Link will no longer expire." : `Link now expires ${next === "1h" ? "in 1 hour" : next === "24h" ? "in 24 hours" : next === "7d" ? "in 7 days" : "in 30 days"}.`);
   };
 
@@ -832,6 +841,7 @@ function PersonalPlaylistEditorContent() {
     const match = await response.json() as { found?: boolean; uid?: string; error?: string };
     if (!response.ok) throw new Error(match.error || "Unable to check the recipient email.");
     await createDirectedShare(user.uid, base, email, match.found ? match.uid || null : null, user.displayName || user.email);
+    setShareRevision((n) => n + 1);
     toast.success(match.found ? "Shared successfully. The user has an approval request." : "Share created successfully. The email is not a registered user yet.");
   };
 
@@ -850,7 +860,8 @@ function PersonalPlaylistEditorContent() {
     setShareUrl(record.shareToken ? getShareUrl(record.shareToken, "playlist") : "");
     setShareExpiresAt(record.expiresAt ?? null);
     setShareOpen(false);
-    toast.success("Playlist sharing revoked");
+    setShareRevision((n) => n + 1);
+    toast.success("Link turned off. People you added one by one are managed on the Shared page.");
   };
 
   const backHref = isViewingOther ? `/playlists?owner=${ownerId}` : "/playlists";
@@ -962,7 +973,7 @@ function PersonalPlaylistEditorContent() {
               <div className="space-y-4 p-4 md:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-2">
-                    <Badge variant="secondary">{playlist ? PERSONAL_PLAYLIST_VISIBILITY_LABELS[playlist.visibility] : "Private"}</Badge>
+                    {shareAccess && <Badge variant="secondary">{SHARE_ACCESS_LABELS[shareAccess]}</Badge>}
                     <h2 className="font-display text-lg font-semibold leading-tight">{playlist?.title}</h2>
                     <TourChip tourId="playlist-detail" />
                   </div>
@@ -1088,6 +1099,9 @@ function PersonalPlaylistEditorContent() {
             {selectedIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2">
                 <span className="text-sm font-medium">{selectedIds.length} selected</span>
+                {!allVisibleSelected && (
+                  <Button variant="outline" size="sm" onClick={() => setSelectedIds((current) => [...new Set([...current, ...filteredVideos.map((v) => v.id)])])}>Select all</Button>
+                )}
                 <Button variant="outline" size="sm" onClick={() => setSelectedIds([])}>Clear</Button>
                 <Button variant="outline" size="sm" onClick={handleBulkMarkWatched} disabled={!!bulkActionKey} loading={bulkActionKey === "watched"} loadingText="Updating…"><CheckCircle2 className="h-4 w-4" /> {allSelectedWatched ? "Mark unwatched" : "Mark watched"}</Button>
                 <Button variant="outline" size="sm" onClick={() => handleBulkToggleFavorite(true)} disabled={!!bulkActionKey} loading={bulkActionKey === "favorite"} loadingText="Updating…">Favorite</Button>
@@ -1123,6 +1137,7 @@ function PersonalPlaylistEditorContent() {
                 video={v}
                 watchHref={`/playlists/${playlistId}/${v.id}${isViewingOther ? `?owner=${ownerId}` : ""}`}
                 selected={selectedIds.includes(v.id)}
+                selectionMode={selectedIds.length > 0}
                 onToggleSelect={() => toggleSelect(v.id)}
                 dragHandleProps={dragHandleProps}
                 canDrag={sortMode === "custom"}
@@ -1182,7 +1197,7 @@ function PersonalPlaylistEditorContent() {
               {urlStatus === "manual" && <p className="text-xs text-amber-600">Metadata unavailable; you can still save manually.</p>}
               {urlError && <p className="text-xs text-destructive">{urlError}</p>}
             </div>
-            <TagCategoryPicker userId={ownerId} categoryId={newCategoryId} tagIds={newTagIds} onCategoryChange={setNewCategoryId} onTagsChange={setNewTagIds} />
+            <TagCategoryPicker suggestFrom={{ title: metadataPreview?.title ?? "" }} userId={ownerId} categoryId={newCategoryId} tagIds={newTagIds} onCategoryChange={setNewCategoryId} onTagsChange={setNewTagIds} />
 
             {metadataPreview && (
               <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
@@ -1248,20 +1263,7 @@ function PersonalPlaylistEditorContent() {
                 placeholder="Optional playlist description"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>Visibility</Label>
-              <Select value={detailVisibility} onValueChange={(value) => setDetailVisibility(value as PersonalPlaylistVisibility)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Visibility" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(PERSONAL_PLAYLIST_VISIBILITY_LABELS) as PersonalPlaylistVisibility[]).map((value) => (
-                    <SelectItem key={value} value={value}>{PERSONAL_PLAYLIST_VISIBILITY_LABELS[value]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <TagCategoryPicker userId={ownerId} categoryId={detailCategoryId} tagIds={detailTagIds} onCategoryChange={setDetailCategoryId} onTagsChange={setDetailTagIds} />
+            <TagCategoryPicker suggestFrom={{ title: detailTitle, description: detailDescription }} userId={ownerId} categoryId={detailCategoryId} tagIds={detailTagIds} onCategoryChange={setDetailCategoryId} onTagsChange={setDetailTagIds} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDetailsOpen(false)}>Cancel</Button>
@@ -1287,7 +1289,7 @@ function PersonalPlaylistEditorContent() {
                 <Label>Thumbnail URL</Label>
                 <Input value={editing.thumbnailUrl} onChange={(e) => setEditing({ ...editing, thumbnailUrl: e.target.value })} />
               </div>
-              <TagCategoryPicker userId={ownerId} categoryId={editing.categoryId} tagIds={editing.tagIds || []} onCategoryChange={(value) => setEditing({ ...editing, categoryId: value })} onTagsChange={(value) => setEditing({ ...editing, tagIds: value })} />
+              <TagCategoryPicker suggestFrom={{ title: editing.title }} userId={ownerId} categoryId={editing.categoryId} tagIds={editing.tagIds || []} onCategoryChange={(value) => setEditing({ ...editing, categoryId: value })} onTagsChange={(value) => setEditing({ ...editing, tagIds: value })} />
             </div>
           )}
           <DialogFooter>

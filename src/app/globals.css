@@ -228,6 +228,11 @@
   }
 }
 
+/* Phone "add" buttons sit a little above the bottom edge, clear of browser bars and thumbs. */
+.fab-mobile {
+  bottom: calc(env(safe-area-inset-bottom) + 2.5rem);
+}
+
 /* No grey flash on tap: buttons already have their own pressed state. */
 a, button, [role="button"], summary {
   -webkit-tap-highlight-color: transparent;

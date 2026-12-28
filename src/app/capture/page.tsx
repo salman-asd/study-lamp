@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { addLink } from "@/lib/firestore/links";
-import { listCategories } from "@/lib/firestore/categoriesTags";
+import { listBookmarkFolders } from "@/lib/firestore/categoriesTags";
 import { buildCaptureSaveMessage, extractSharedLinkPayload, parseTagList } from "@/lib/links";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { CategoryPicker } from "@/components/saved/CategoryPicker";
@@ -54,7 +54,7 @@ function CaptureContent() {
   const refreshCategories = React.useCallback(async () => {
     if (!uid) return;
     try {
-      const items = await listCategories(uid);
+      const items = await listBookmarkFolders(uid);
       setCategoryData({ uid, items });
     } catch {
       // Categories are optional on capture; saving the link still works.
@@ -64,7 +64,7 @@ function CaptureContent() {
   React.useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    listCategories(uid)
+    listBookmarkFolders(uid)
       .then((items) => {
         if (!cancelled) setCategoryData({ uid, items });
       })
@@ -129,15 +129,15 @@ function CaptureContent() {
           <Textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Note (optional)" aria-label="Link note" />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0 space-y-1">
-              <span className="text-sm font-medium">Category</span>
+              <span className="text-sm font-medium">Folder</span>
               <CategoryPicker
                 userId={uid}
                 categories={categories}
                 categoryId={categoryId}
                 onChange={setCategoryId}
                 onCategoriesRefresh={refreshCategories}
-                label="Category"
-                placeholder="Choose a category"
+                label="Folder"
+                placeholder="Choose a folder"
               />
             </div>
             <label className="block min-w-0 space-y-1 text-sm">

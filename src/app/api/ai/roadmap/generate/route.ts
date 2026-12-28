@@ -63,7 +63,7 @@ export const POST = withAuthedRoute(async ({ uid, req }) => {
 
   try {
     const categorySnap = await adminDb.collection("users").doc(uid).collection("categories").get();
-    const categories = categorySnap.docs.map((c) => ({ id: c.id, name: String(c.data().name || "") }));
+    const categories = categorySnap.docs.filter((c) => c.data().scope !== "bookmark").map((c) => ({ id: c.id, name: String(c.data().name || "") }));
     const resolvedCategory = categories.find((c) => c.id === categoryId) || categories.find((c) => c.name.trim().toLowerCase() === categoryName.toLowerCase());
     const resolvedName = resolvedCategory?.name || categoryName || "Learning topic";
     const targetCategoryId = categoryId || resolvedCategory?.id || resolvedName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "learning-topic";

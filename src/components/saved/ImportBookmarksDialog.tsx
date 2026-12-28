@@ -17,7 +17,7 @@ import {
   parsePastedLinks, planBookmarkImport, type ImportFolderPreview, type ImportPlanItem,
 } from "@/lib/bookmarkImport";
 import { addLinksInBatches } from "@/lib/firestore/links";
-import { createCategoryIfMissing } from "@/lib/firestore/categoriesTags";
+import { createBookmarkFolder } from "@/lib/firestore/categoriesTags";
 import { findCategoryByName, MAX_LINKS, normalizeUrl } from "@/lib/links";
 import type { Category, LinkBookmark } from "@/types";
 
@@ -496,7 +496,7 @@ export function ImportBookmarksDialog({
       if (folderMap[folder] !== CREATE_NEW) continue;
       const clean = (newCategoryNames[folder] ?? "").trim();
       if (!clean) {
-        setError(`Enter a name for the new category for "${folder || "Top level"}".`);
+        setError(`Enter a name for the new folder for "${folder || "Top level"}".`);
         return;
       }
       const key = clean.toLowerCase();
@@ -507,7 +507,7 @@ export function ImportBookmarksDialog({
     try {
       const createdByKey = new Map<string, string>();
       for (const [key, name] of createRequests) {
-        const id = await createCategoryIfMissing(name, uid);
+        const id = await createBookmarkFolder(name, uid);
         createdByKey.set(key, id);
       }
       if (createdByKey.size > 0) await onCategoriesRefresh();
@@ -578,7 +578,7 @@ export function ImportBookmarksDialog({
           </div>
           {node.folder !== null && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
-              <span className="text-xs text-muted-foreground">Category</span>
+              <span className="text-xs text-muted-foreground">Folder</span>
               <Select
                 value={picked}
                 onValueChange={(value) => setFolderMap((current) => ({ ...current, [node.folder as string]: value }))}
@@ -586,16 +586,16 @@ export function ImportBookmarksDialog({
               >
                 <SelectTrigger
                   className="w-44 max-w-full"
-                  aria-label={`Category for folder ${rowLabel}`}
+                  aria-label={`Destination for folder ${rowLabel}`}
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>No category</SelectItem>
+                  <SelectItem value={NONE}>No folder</SelectItem>
                   {sortedCategories.map((category) => (
                     <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
                   ))}
-                  <SelectItem value={CREATE_NEW}>Create new category…</SelectItem>
+                  <SelectItem value={CREATE_NEW}>Create new folder…</SelectItem>
                 </SelectContent>
               </Select>
               {picked === CREATE_NEW && (
@@ -606,8 +606,8 @@ export function ImportBookmarksDialog({
                     ...current,
                     [node.folder as string]: event.target.value,
                   }))}
-                  placeholder="New category name"
-                  aria-label={`New category name for folder ${rowLabel}`}
+                  placeholder="New folder name"
+                  aria-label={`New folder name for ${rowLabel}`}
                   maxLength={60}
                   disabled={importing}
                 />

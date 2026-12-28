@@ -18,13 +18,13 @@ const studentNav = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard, tour: "nav-home" },
   { href: "/playlists", label: "Playlists", icon: ListVideo, tour: "nav-playlists" },
   { href: "/library", label: "Library", icon: Library, tour: "nav-library" },
+  { href: "/bookmarks", label: "Bookmarks", icon: Bookmark, tour: "nav-saved" },
   { href: "/study-materials", label: "Study Materials", icon: FileText },
   { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
   { href: "/shared", label: "Shared", icon: Share2 },
   { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
-  { href: "/bookmarks", label: "Bookmarks", icon: Bookmark, tour: "nav-saved" },
 ];
 
 const adminNav = [

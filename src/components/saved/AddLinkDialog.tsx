@@ -16,6 +16,8 @@ import {
 } from "@/lib/links";
 import type { Category, LinkBookmark } from "@/types";
 import { CategoryPicker } from "./CategoryPicker";
+import { SuggestTaxonomy } from "@/components/ai/SuggestTaxonomy";
+import { createBookmarkFolder } from "@/lib/firestore/categoriesTags";
 
 export interface AddLinkPrefill {
   url?: string;
@@ -54,7 +56,7 @@ export function AddLinkDialog({
   onOpenChange: (open: boolean) => void;
   uid: string | undefined;
   /** The loaded list, for the duplicate check and the 500 cap. */
-  existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title">>;
+  existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title"> & Partial<Pick<LinkBookmark, "tags">>>;
   /** When set, the dialog edits this link instead of adding one. */
   editLink?: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "categoryId"> | null;
   prefill?: AddLinkPrefill;
@@ -99,7 +101,7 @@ function AddLinkForm({
 }: {
   onOpenChange: (open: boolean) => void;
   uid: string | undefined;
-  existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title">>;
+  existing: Array<Pick<LinkBookmark, "id" | "url" | "urlKey" | "title"> & Partial<Pick<LinkBookmark, "tags">>>;
   editLink: Pick<LinkBookmark, "id" | "url" | "title" | "note" | "tags" | "categoryId"> | null;
   prefill?: AddLinkPrefill;
   lockStep: { roadmapId: string; stepId: string } | null;
@@ -256,17 +258,40 @@ function AddLinkForm({
             className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
         </label>
+        <SuggestTaxonomy
+          title={title}
+          description={note}
+          categoryLabel="Folder"
+          categoryNames={categories.map((category) => category.name)}
+          tagNames={[...new Set(existing.flatMap((link) => link.tags ?? []))]}
+          selectedCategory={categories.find((category) => category.id === categoryId)?.name}
+          selectedTags={parseTagList(tagsText)}
+          onPickCategory={async (name) => {
+            if (!uid) return;
+            const id = await createBookmarkFolder(name, uid);
+            await onCategoriesRefresh();
+            setCategoryId(id);
+          }}
+          onPickTag={(name) => {
+            const current = parseTagList(tagsText);
+            if (current.length >= MAX_TAGS) {
+              toast.error(`A link can have up to ${MAX_TAGS} tags.`);
+              return;
+            }
+            setTagsText([...current, name].join(", "));
+          }}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="block min-w-0 space-y-1 text-sm">
-            <span className="font-medium">Category</span>
+            <span className="font-medium">Folder</span>
             <CategoryPicker
               userId={uid}
               categories={categories}
               categoryId={categoryId}
               onChange={setCategoryId}
               onCategoriesRefresh={onCategoriesRefresh}
-              label="Category"
-              placeholder="Choose a category"
+              label="Folder"
+              placeholder="Choose a folder"
             />
           </div>
           <label className="block space-y-1 text-sm">

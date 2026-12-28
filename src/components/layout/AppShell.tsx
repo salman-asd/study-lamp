@@ -6,6 +6,7 @@ import { Sidebar } from "./Sidebar";
 // import { Header } from "./Header";
 import { QuickActions } from "./QuickActions";
 import { MobileMenuButton } from "./MobileMenuButton";
+import { MobileLogo } from "./MobileLogo";
 import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
@@ -122,7 +123,8 @@ function AppShellInner({
         {flush && !chromeHidden && (
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 md:hidden print:hidden">
             <MobileMenuButton />
-            <span className="font-display text-sm font-semibold">Note</span>
+            <span className="font-display text-xl font-semibold leading-8">Note</span>
+            <MobileLogo className="ml-auto" />
           </div>
         )}
         <main

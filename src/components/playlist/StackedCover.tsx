@@ -44,7 +44,7 @@ export function StackedCover({
   sizes?: string;
   priority?: boolean;
   className?: string;
-  /** Overlay controls (visibility icon, kebab). Must position themselves absolutely. */
+  /** Overlay controls (kebab). Must position themselves absolutely. */
   children?: React.ReactNode;
 }) {
   return (

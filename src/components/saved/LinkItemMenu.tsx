@@ -84,7 +84,7 @@ export function LinkItemMenu({
               {!link.categoryId && <span className="text-xs text-muted-foreground">current</span>}
             </DropdownMenuItem>
             {categories.length > 0 && <DropdownMenuSeparator />}
-            {categories.length === 0 && <DropdownMenuItem disabled>No categories yet</DropdownMenuItem>}
+            {categories.length === 0 && <DropdownMenuItem disabled>No folders yet</DropdownMenuItem>}
             {categories.map((category) => (
               <DropdownMenuItem key={category.id} onSelect={() => onMoveToCategory(category.id)}>
                 <span className="min-w-0 flex-1 truncate">{category.name}</span>

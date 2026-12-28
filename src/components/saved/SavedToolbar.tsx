@@ -114,7 +114,7 @@ export function SavedToolbar({
   const categoryName = (id: string) => (
     id === "__none"
       ? "Uncategorized"
-      : sortedCategories.find((category) => category.id === id)?.name || "Category"
+      : sortedCategories.find((category) => category.id === id)?.name || "Folder"
   );
   const nearLimit = totalLinks >= 450;
   const atLimit = totalLinks >= MAX_LINKS;
@@ -144,7 +144,7 @@ export function SavedToolbar({
           <Input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search title, note, tag, category or domain"
+            placeholder="Search title, note, tag, folder or domain"
             className="w-full pl-9"
             aria-label="Search saved links"
             type="search"
@@ -165,22 +165,22 @@ export function SavedToolbar({
             </PopoverTrigger>
             <PopoverContent className="w-80 space-y-4">
               <div className="space-y-1.5">
-                <Label>Category</Label>
+                <Label>Folder</Label>
                 <Combobox
                   value={categoryFilter}
                   onChange={onCategoryFilterChange}
                   options={[
-                    { value: "all", label: "All categories" },
+                    { value: "all", label: "All folders" },
                     { value: "__none", label: "Uncategorized" },
                     ...sortedCategories.map((category) => ({
                       value: category.id,
                       label: category.name,
                     })),
                   ]}
-                  placeholder="All categories"
-                  searchPlaceholder="Search categories"
-                  emptyMessage="No matching categories."
-                  ariaLabel="Filter by category"
+                  placeholder="All folders"
+                  searchPlaceholder="Search folders"
+                  emptyMessage="No matching folders."
+                  ariaLabel="Filter by folder"
                   className="w-full"
                 />
               </div>

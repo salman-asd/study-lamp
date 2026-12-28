@@ -293,7 +293,7 @@ function StudyMaterialsContent() {
 
   return (
     <AppShell>
-      <Page width="content" className="max-sm:pb-16">
+      <Page width="content" className="max-sm:pb-24">
         <PageHeader
           title="Study Materials"
           info={<p>Your PDFs, Word documents, and spreadsheets.</p>}
@@ -472,7 +472,7 @@ function StudyMaterialsContent() {
         </Tabs>
       </Page>
 
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
         <OfflineGuard reason="Importing files requires Google Drive">
           <Button
             type="button"
@@ -507,6 +507,7 @@ function StudyMaterialsContent() {
             <div className="space-y-4">
               <p className="truncate text-sm text-muted-foreground">{classificationTarget.title}</p>
               <TagCategoryPicker
+                suggestFrom={{ title: classificationTarget.title }}
                 userId={user.uid}
                 categoryId={editCategoryId}
                 tagIds={editTagIds}

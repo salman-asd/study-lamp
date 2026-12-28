@@ -26,7 +26,7 @@ import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylistsLo
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { OfflineGuard } from "@/components/pwa/OfflineGuard";
 import { useConnectivity } from "@/hooks/useConnectivity";
-import type { PersonalPlaylist, PersonalPlaylistVisibility } from "@/types";
+import type { PersonalPlaylist } from "@/types";
 import { LayoutGrid, List as ListIcon, ListVideo, Plus, Search, SlidersHorizontal, Youtube } from "lucide-react";
 import { FilterChip } from "@/components/shared/FilterChip";
 import { formatWatchTime } from "@/lib/utils";
@@ -34,15 +34,10 @@ import { toast } from "sonner";
 import { QuickAddVideoDialog } from "@/components/video/QuickAddVideoDialog";
 import { TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
 import { listCategories, listTags } from "@/lib/firestore/categoriesTags";
-import { filterAndSortPersonalPlaylists, PERSONAL_PLAYLIST_SORT_LABELS, type PersonalPlaylistSort, type PersonalPlaylistVisibilityFilter } from "@/lib/playlistFilters";
+import { filterAndSortPersonalPlaylists, PERSONAL_PLAYLIST_SORT_LABELS, type PersonalPlaylistSort } from "@/lib/playlistFilters";
 import type { Category, Tag } from "@/types";
 import { SearchableTagMultiSelect } from "@/components/shared/TagCategoryPicker";
 
-const PERSONAL_PLAYLIST_VISIBILITY_LABELS: Record<PersonalPlaylistVisibility, string> = {
-  private: "Private",
-  link: "Anyone with link",
-  public: "Public",
-};
 
 export default function MyPlaylistsPage() {
   return (
@@ -72,7 +67,6 @@ function MyPlaylistsContent() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [visibility, setVisibility] = React.useState<PersonalPlaylistVisibility>("private");
   const [categoryId, setCategoryId] = React.useState<string | null>(null);
   const [tagIds, setTagIds] = React.useState<string[]>([]);
   const [saveVideoOpen, setSaveVideoOpen] = React.useState(false);
@@ -80,7 +74,6 @@ function MyPlaylistsContent() {
   const [selectedCategory, setSelectedCategory] = React.useState(() => searchParams.get("category") || "all");
   const [selectedTags, setSelectedTags] = React.useState<string[]>(() => searchParams.getAll("tag"));
   const [sort, setSort] = React.useState<PersonalPlaylistSort>(() => (searchParams.get("sort") as PersonalPlaylistSort) || "recently-added");
-  const [visibilityFilter, setVisibilityFilter] = React.useState<PersonalPlaylistVisibilityFilter>(() => (searchParams.get("visibility") as PersonalPlaylistVisibilityFilter) || "all");
 
   const [view, setView] = React.useState<"grid" | "list">(() => {
     const fromUrl = searchParams.get("view");
@@ -134,8 +127,8 @@ function MyPlaylistsContent() {
 
   async function handleCreate() {
     if (!ownerId || !title.trim()) return;
-    await createPersonalPlaylist(ownerId, title.trim(), description.trim(), visibility, categoryId, tagIds);
-    setTitle(""); setDescription(""); setVisibility("private"); setCategoryId(null); setTagIds([]); setDialogOpen(false);
+    await createPersonalPlaylist(ownerId, title.trim(), description.trim(), "private", categoryId, tagIds);
+    setTitle(""); setDescription(""); setCategoryId(null); setTagIds([]); setDialogOpen(false);
     toast.success("Playlist created");
     load();
   }
@@ -148,20 +141,19 @@ function MyPlaylistsContent() {
     nextParams.delete("tag");
     selectedTags.forEach((tagId) => nextParams.append("tag", tagId));
     setOrDelete("sort", sort === "recently-added" ? "" : sort);
-    setOrDelete("visibility", visibilityFilter);
     setOrDelete("view", view === "list" ? "list" : "");
     const nextUrl = nextParams.toString();
     if (nextUrl !== searchParams.toString()) router.replace(`${pathname}?${nextUrl}`, { scroll: false });
-  }, [query, selectedCategory, selectedTags, sort, visibilityFilter, view, pathname, router, searchParams]);
+  }, [query, selectedCategory, selectedTags, sort, view, pathname, router, searchParams]);
 
   const isViewingOther = ownerId !== user?.uid;
   const ownerQuery = isViewingOther ? `?owner=${ownerId}` : "";
-  const sortedPlaylists = filterAndSortPersonalPlaylists(playlists, { query, categoryId: selectedCategory, tagIds: selectedTags, visibility: visibilityFilter, sort });
+  const sortedPlaylists = filterAndSortPersonalPlaylists(playlists, { query, categoryId: selectedCategory, tagIds: selectedTags, sort });
   // "Unsorted" is the inbox for videos saved without a playlist — keep it first, whatever the sort.
   const filteredPlaylists = [...sortedPlaylists.filter((p) => p.isUnsorted), ...sortedPlaylists.filter((p) => !p.isUnsorted)];
   const totalVideos = playlists.reduce((sum, p) => sum + (p.videoCount || 0), 0);
   const totalSeconds = playlists.reduce((sum, p) => sum + (p.totalDurationSeconds || 0), 0);
-  const activeFilterCount = (selectedCategory !== "all" ? 1 : 0) + (visibilityFilter !== "all" ? 1 : 0) + selectedTags.length;
+  const activeFilterCount = (selectedCategory !== "all" ? 1 : 0) + selectedTags.length;
 
   function changeView(next: "grid" | "list") {
     setView(next);
@@ -190,16 +182,16 @@ function MyPlaylistsContent() {
   }
   const categoryCounts = categories.map((category) => ({ ...category, count: playlists.filter((playlist) => playlist.categoryId === category.id).length }));
   const tagCounts = tags.map((tag) => ({ ...tag, count: playlists.filter((playlist) => (playlist.tagIds || []).includes(tag.id)).length }));
-  const clearFilters = () => { setQuery(""); setSelectedCategory("all"); setSelectedTags([]); setVisibilityFilter("all"); setSort("recently-added"); };
+  const clearFilters = () => { setQuery(""); setSelectedCategory("all"); setSelectedTags([]); setSort("recently-added"); };
   const categoryName = (id?: string | null) => (id ? categories.find((c) => c.id === id)?.name || null : null);
   const tagNamesFor = (ids?: string[]) => (ids || []).map((id) => tags.find((t) => t.id === id)?.name).filter(Boolean) as string[];
 
   return (
     <AppShell>
-      <Page width="full" className="max-sm:pb-14">
+      <Page width="full" className="max-sm:pb-24">
         <PageHeader
           title="Playlists"
-          info={<p>{isViewingOther ? "Managing this student's personal playlists as admin." : "Private to you: no other student can see these."}</p>}
+          info={<p>{isViewingOther ? "Managing this student's personal playlists as admin." : "Only you and app admins can see these. To let someone else open one, use Share on it."}</p>}
           badge={<>
             {!loading && playlists.length > 0 && (
               <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -258,13 +250,6 @@ function MyPlaylistsContent() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Visibility</Label>
-                    <Select value={visibilityFilter} onValueChange={(value) => setVisibilityFilter(value as PersonalPlaylistVisibilityFilter)}>
-                      <SelectTrigger><SelectValue placeholder="All visibility" /></SelectTrigger>
-                      <SelectContent><SelectItem value="all">All visibility</SelectItem><SelectItem value="private">Private</SelectItem><SelectItem value="link">Anyone with link</SelectItem><SelectItem value="public">Public</SelectItem></SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
                     <Label>Tags</Label>
                     <SearchableTagMultiSelect tags={tagCounts} selectedTagIds={selectedTags} onChange={setSelectedTags} />
                   </div>
@@ -288,7 +273,6 @@ function MyPlaylistsContent() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">{filteredPlaylists.length} of {playlists.length} shown</span>
               {selectedCategory !== "all" && <FilterChip label={categoryName(selectedCategory) || "Category"} onRemove={() => setSelectedCategory("all")} />}
-              {visibilityFilter !== "all" && <FilterChip label={PERSONAL_PLAYLIST_VISIBILITY_LABELS[visibilityFilter as PersonalPlaylistVisibility]} onRemove={() => setVisibilityFilter("all")} />}
               {selectedTags.map((tagId) => <FilterChip key={tagId} label={tags.find((t) => t.id === tagId)?.name || "Tag"} onRemove={() => setSelectedTags((current) => current.filter((id) => id !== tagId))} />)}
               <Button variant="ghost" size="sm" onClick={clearFilters}>Clear all</Button>
             </div>
@@ -350,7 +334,7 @@ function MyPlaylistsContent() {
         )}
       </Page>
 
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" className="rounded-full px-3.5 shadow-lg" aria-label="Add">
@@ -389,23 +373,10 @@ function MyPlaylistsContent() {
               <Label>Title</Label>
               <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. My Interview Prep" />
             </div>
-            {ownerId && <TagCategoryPicker userId={ownerId} categoryId={categoryId} tagIds={tagIds} onCategoryChange={setCategoryId} onTagsChange={setTagIds} />}
+            {ownerId && <TagCategoryPicker suggestFrom={{ title, description }} userId={ownerId} categoryId={categoryId} tagIds={tagIds} onCategoryChange={setCategoryId} onTagsChange={setTagIds} />}
             <div className="space-y-1.5">
               <Label>Description (optional)</Label>
               <Textarea value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Visibility</Label>
-              <Select value={visibility} onValueChange={(value) => setVisibility(value as PersonalPlaylistVisibility)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Visibility" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(PERSONAL_PLAYLIST_VISIBILITY_LABELS) as PersonalPlaylistVisibility[]).map((value) => (
-                    <SelectItem key={value} value={value}>{PERSONAL_PLAYLIST_VISIBILITY_LABELS[value]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
           </div>
           <DialogFooter>

@@ -14,8 +14,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePlan } from "@/components/plan/PlanProvider";
-import { listLinksLocalFirst } from "@/lib/firestore/links";
-import { listCategories } from "@/lib/firestore/categoriesTags";
+import { listLinksLocalFirst, updateLinksInBatches } from "@/lib/firestore/links";
+import { createBookmarkFolder, listAllCategories } from "@/lib/firestore/categoriesTags";
+import { bookmarkFolderOptions, legacyLinkCategories } from "@/lib/bookmarkFolders";
 import { useLocalFirstList } from "@/hooks/useLocalFirstList";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { LinksTab } from "@/components/saved/LinksTab";
@@ -54,12 +55,12 @@ function BookmarksContent() {
   );
 
   const [categoryData, setCategoryData] = React.useState<{ uid: string; items: Category[] } | null>(null);
-  const categories = categoryData?.uid === uid ? categoryData?.items ?? EMPTY_CATEGORIES : EMPTY_CATEGORIES;
+  const allCategories = categoryData?.uid === uid ? categoryData?.items ?? EMPTY_CATEGORIES : EMPTY_CATEGORIES;
 
   const refreshCategories = React.useCallback(async () => {
     if (!uid) return;
     try {
-      const items = await listCategories(uid);
+      const items = await listAllCategories(uid);
       setCategoryData({ uid, items });
     } catch {
       // Keep whatever was already loaded; Bookmarks still works without category names.
@@ -69,7 +70,7 @@ function BookmarksContent() {
   React.useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    listCategories(uid)
+    listAllCategories(uid)
       .then((items) => {
         if (!cancelled) setCategoryData({ uid, items });
       })
@@ -83,6 +84,39 @@ function BookmarksContent() {
   }, [uid]);
 
   const linksLoaded = Boolean(uid) && !linksLoading;
+
+  const categories = React.useMemo(() => bookmarkFolderOptions(allCategories, links), [allCategories, links]);
+  const legacy = React.useMemo(() => legacyLinkCategories(allCategories, links), [allCategories, links]);
+  const [moving, setMoving] = React.useState(false);
+
+  // Bookmarks filed under a video category move to a folder of the same name. Safe to run again:
+  // folders are matched by name, and the video categories themselves are not touched.
+  async function moveToFolders() {
+    if (!uid) return;
+    if (!navigator.onLine) {
+      toast.error("Connect to the internet to move bookmarks into folders.");
+      return;
+    }
+    setMoving(true);
+    try {
+      const updates: Array<{ id: string; patch: { categoryId: string } }> = [];
+      for (const category of legacy) {
+        const folderId = await createBookmarkFolder(category.name, uid);
+        for (const link of links) {
+          if (link.categoryId === category.id) updates.push({ id: link.id, patch: { categoryId: folderId } });
+        }
+      }
+      await updateLinksInBatches(uid, updates);
+      await refreshCategories();
+      const moved = new Map(updates.map((update) => [update.id, update.patch.categoryId]));
+      setLinks((prev) => prev.map((link) => (moved.has(link.id) ? { ...link, categoryId: moved.get(link.id)! } : link)));
+      toast.success(`Moved ${updates.length} bookmark${updates.length === 1 ? "" : "s"} into folders.`);
+    } catch {
+      toast.error("Couldn't move the bookmarks. Please try again.");
+    } finally {
+      setMoving(false);
+    }
+  }
 
   const categoryNames = React.useMemo<Record<string, string>>(() => {
     const names: Record<string, string> = {};
@@ -119,6 +153,18 @@ function BookmarksContent() {
           info={<p>Web pages you bookmarked to revisit later.</p>}
           badge={<OfflineCopyBadge fromCache={linksFromCache} />}
         />
+
+        {linksLoaded && legacy.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-border px-3 py-2">
+            <p className="min-w-0 text-xs text-muted-foreground">
+              Some bookmarks are still filed under video categories ({legacy.map((category) => category.name).join(", ")}).
+              Bookmarks now have their own folders.
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={moveToFolders} loading={moving} loadingText="Moving…">
+              Move to bookmark folders
+            </Button>
+          </div>
+        )}
 
         <LinksTab
           uid={uid}
@@ -161,7 +207,7 @@ function BookmarksContent() {
         />
 
         {!selectionActive && (
-          <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
+          <div className="fab-mobile fixed right-4 z-30 sm:hidden">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" className="rounded-full px-3.5 shadow-lg" aria-label="Add or import links">

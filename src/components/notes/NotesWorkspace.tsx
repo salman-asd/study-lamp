@@ -29,7 +29,6 @@ import {
   ChevronRight,
   Clock,
   LayoutTemplate,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -205,6 +204,8 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         className={cn(
           "relative z-40 flex w-72 shrink-0 flex-col border-r border-border bg-card transition-transform duration-200 print:hidden",
           "fixed inset-y-0 left-0 md:static md:w-[var(--notes-sidebar-width)] md:translate-x-0",
+          // Floating drawer on phones: same rounded right edge as the app sidebar.
+          "max-md:overflow-hidden max-md:rounded-r-2xl max-md:shadow-2xl",
           sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
           sidebarCollapsed && "md:w-12"
         )}
@@ -527,10 +528,11 @@ export function NotesWorkspace({ uid }: { uid: string }) {
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm font-medium hover:bg-secondary"
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded px-2 text-base font-semibold hover:bg-secondary"
               aria-label="Open page list"
             >
-              <Menu className="h-4 w-4" />
+              {/* Not the hamburger: that one opens the app menu just above. */}
+              <PanelLeftOpen className="h-5 w-5" />
               Pages
             </button>
           </div>

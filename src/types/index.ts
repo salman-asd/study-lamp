@@ -179,6 +179,8 @@ export interface Category {
   name: string;
   color?: string;
   createdBy: string;
+  /** "bookmark" marks a bookmark folder; absent for video/playlist categories. */
+  scope?: "bookmark";
 }
 
 export type RoadmapLevel = "basic" | "intermediate" | "advanced";

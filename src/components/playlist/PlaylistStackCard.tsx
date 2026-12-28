@@ -3,22 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Globe, Link2, ListVideo, Lock, MoreVertical, Pencil, Play, Share2, Trash2 } from "lucide-react";
+import { ListVideo, MoreVertical, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { PlaylistCover } from "@/components/playlist/PlaylistCover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { completionPercent, millis } from "@/lib/playlistSummary";
 import { cn, formatWatchTime } from "@/lib/utils";
-import type { PersonalPlaylist, PersonalPlaylistVisibility } from "@/types";
-
-const VISIBILITY: Record<PersonalPlaylistVisibility, { label: string; Icon: typeof Lock }> = {
-  private: { label: "Private — only you", Icon: Lock },
-  link: { label: "Anyone with the link", Icon: Link2 },
-  public: { label: "Public", Icon: Globe },
-};
+import type { PersonalPlaylist } from "@/types";
 
 export type PlaylistCardAction = "share" | "edit" | "delete";
 
@@ -52,7 +45,6 @@ export function PlaylistStackCard({
   const summary = playlist.summary;
   const percent = completionPercent(summary, count);
   const done = summary?.completedCount ?? 0;
-  const vis = VISIBILITY[playlist.visibility] ?? VISIBILITY.private;
   const nextId = summary?.nextVideoId ?? null;
   const allWatched = count > 0 && !!summary && !nextId;
   const title = playlist.isUnsorted ? "Unsorted" : playlist.title;
@@ -62,16 +54,6 @@ export function PlaylistStackCard({
   const overlay = (
     <>
       <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-[1]" />
-      {!playlist.isUnsorted && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="absolute left-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white" aria-label={vis.label}>
-              <vis.Icon className="h-3.5 w-3.5" aria-hidden />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{vis.label}</TooltipContent>
-        </Tooltip>
-      )}
       {!readOnly && onAction && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
