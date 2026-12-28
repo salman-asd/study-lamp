@@ -13,11 +13,11 @@ const RSC_TIMEOUT_MS = 3000;
 
 const PRECACHE = [
   "/offline",
-  "/icons/icon-192.v2.png",
-  "/icons/icon-512.v2.png",
-  "/icons/icon-maskable-512.v2.png",
-  "/icons/icon-monochrome-512.v2.png",
-  "/icons/apple-touch-icon.v2.png",
+  "/icons/icon-192.v3.png",
+  "/icons/icon-512.v3.png",
+  "/icons/icon-maskable-512.v3.png",
+  "/icons/icon-monochrome-512.v3.png",
+  "/icons/apple-touch-icon.v3.png",
 ];
 
 function notifyChannel(message) {

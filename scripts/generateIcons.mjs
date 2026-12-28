@@ -15,15 +15,15 @@ async function renderSvg(sourceFile, outFile, size, options = {}) {
 }
 
 async function main() {
-  await renderSvg("source-any.svg", "icon-192.v2.png", 192);
-  await renderSvg("source-any.svg", "icon-512.v2.png", 512);
-  await renderSvg("source-maskable.svg", "icon-maskable-512.v2.png", 512, {
+  await renderSvg("source-any.svg", "icon-192.v3.png", 192);
+  await renderSvg("source-any.svg", "icon-512.v3.png", 512);
+  await renderSvg("source-maskable.svg", "icon-maskable-512.v3.png", 512, {
     opaqueBackground: "#203d30",
   });
-  await renderSvg("source-apple.svg", "apple-touch-icon.v2.png", 180, {
+  await renderSvg("source-apple.svg", "apple-touch-icon.v3.png", 180, {
     opaqueBackground: "#203d30",
   });
-  await renderSvg("source-monochrome.svg", "icon-monochrome-512.v2.png", 512);
+  await renderSvg("source-monochrome.svg", "icon-monochrome-512.v3.png", 512);
 }
 
 main().catch((err) => {
