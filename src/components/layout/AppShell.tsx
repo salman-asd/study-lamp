@@ -6,7 +6,6 @@ import { Sidebar } from "./Sidebar";
 // import { Header } from "./Header";
 import { QuickActions } from "./QuickActions";
 import { MobileMenuButton } from "./MobileMenuButton";
-import { MobileLogo } from "./MobileLogo";
 import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
@@ -63,7 +62,7 @@ function AppShellInner({
   flush: boolean;
 }) {
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-  const { focusMode: requestedFocus } = useAppChrome();
+  const { focusMode: requestedFocus, setHeaderSlot } = useAppChrome();
   const chromeHidden = focusMode || requestedFocus;
   const mainRef = useScrollRestoration<HTMLElement>();
 
@@ -123,9 +122,11 @@ function AppShellInner({
         {flush && !chromeHidden && (
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 md:hidden print:hidden">
             <MobileMenuButton />
-            <span className="font-display text-xl font-semibold leading-8">Note</span>
-            <MobileLogo className="ml-auto" />
+            <span className="font-display text-lg font-semibold leading-8">Note</span>
           </div>
+        )}
+        {!flush && !chromeHidden && (
+          <div ref={setHeaderSlot} className="relative z-30 shrink-0 md:hidden print:hidden" />
         )}
         <main
           ref={mainRef}

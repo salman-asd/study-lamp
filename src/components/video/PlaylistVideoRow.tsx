@@ -89,7 +89,8 @@ export function PlaylistVideoRow({
           checked={selected}
           onCheckedChange={onToggleSelect}
           aria-label={`Select ${video.title}`}
-          className="shrink-0"
+          // Slightly larger box, with a bigger invisible touch area around it.
+          className="relative h-[22px] w-[22px] shrink-0 rounded-md border-2 before:absolute before:-inset-2.5 [&_svg]:size-4"
         />
       )}
 
@@ -105,13 +106,13 @@ export function PlaylistVideoRow({
         <GripVertical className="h-4 w-4" />
       </span>
 
-      <Link href={watchHref} className="relative h-11 w-[72px] shrink-0 overflow-hidden rounded-md bg-secondary sm:h-12 sm:w-20">
+      <Link href={watchHref} className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md bg-secondary sm:h-12 sm:w-20">
         <VideoThumbnail
           src={video.thumbnailUrl}
           alt={video.title}
           title={video.title}
           videoUrl={video.videoUrl}
-          sizes="80px"
+          sizes="96px"
           completed={isWatched}
           progressPercent={video.watchedPercentage}
         >
@@ -124,7 +125,7 @@ export function PlaylistVideoRow({
       </Link>
 
       <Link href={watchHref} className="min-w-0 flex-1">
-        <p className={cn("truncate text-sm", isWatched ? "text-muted-foreground" : "font-medium")}>{video.title}</p>
+        <p className={cn("line-clamp-2 break-words text-sm leading-5 sm:line-clamp-1", isWatched ? "text-muted-foreground" : "font-medium")}>{video.title}</p>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
           {lessonLabel && <span className="font-medium text-foreground/70">{lessonLabel}</span>}
           {video.durationSeconds ? <span>{formatDuration(video.durationSeconds)}</span> : null}

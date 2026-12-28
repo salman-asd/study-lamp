@@ -27,6 +27,9 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ShareDialog } from "@/components/share/ShareDialog";
 import { SortableList } from "@/components/dnd/SortableList";
 import {
@@ -56,7 +59,7 @@ import { formatDuration, formatWatchTime } from "@/lib/utils";
 import { compareLessonPartPage } from "@/lib/lessonPartPageSort";
 import { compareByKeywords, parseKeywordInput } from "@/lib/keywordSort";
 import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
-import { CheckCircle2, Clock, Download, Lock, Pencil, Plus, Search, Share2, Trash2 } from "lucide-react";
+import { ArrowUpDown, CheckCircle2, Clock, Download, ListFilter, Lock, MoreHorizontal, Pencil, Plus, Search, Share2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 
@@ -964,57 +967,63 @@ function PersonalPlaylistEditorContent() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            <div className="grid gap-0 md:grid-cols-[280px_1fr]" data-tour="pd-hero">
-              <div className="p-4 md:p-5 md:pr-0">
-                <PlaylistCover playlist={heroPlaylist} showChip={false} priority sizes="(max-width: 768px) 100vw, 260px" />
+          <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+            <div className="grid sm:grid-cols-[200px_1fr] lg:grid-cols-[300px_1fr]" data-tour="pd-hero">
+              <div className="mx-auto w-full max-w-md p-3 pb-0 sm:p-4 sm:pr-0">
+                <PlaylistCover playlist={heroPlaylist} showChip={false} priority sizes="(max-width: 640px) 100vw, 300px" />
               </div>
 
-              <div className="space-y-4 p-4 md:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-2">
+              <div className="min-w-0 space-y-3 p-3 sm:p-4 lg:p-5">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h2 className="min-w-0 break-words font-display text-lg font-semibold leading-tight lg:text-xl">{playlist?.title}</h2>
                     {shareAccess && <Badge variant="secondary">{SHARE_ACCESS_LABELS[shareAccess]}</Badge>}
-                    <h2 className="font-display text-lg font-semibold leading-tight">{playlist?.title}</h2>
                     <TourChip tourId="playlist-detail" />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setAddOpen(true)} data-tour="pd-add-video"><Plus className="h-4 w-4" /> Add Video</Button>
-                    <OfflineGuard reason="Importing playlists needs an internet connection">
-                      <Button variant="outline" size="sm" asChild><Link href={`/playlists/import?target=${playlistId}`}><Download className="h-4 w-4" /> Import Playlist</Link></Button>
-                    </OfflineGuard>
-                    {missingDurationCount > 0 && (
-                      <OfflineGuard reason="Looking up video durations needs YouTube">
-                        <Button variant="outline" size="sm" onClick={handleFixMissingDurations} loading={fixingDurations} loadingText="Fixing durations…">
-                          <Clock className="h-4 w-4" /> {`Fix ${missingDurationCount} missing durations`}
-                        </Button>
-                      </OfflineGuard>
-                    )}
-                    <OfflineGuard reason="Sharing playlists needs an internet connection">
-                      <Button variant="outline" size="sm" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…"><Share2 className="h-4 w-4" /> Share</Button>
-                    </OfflineGuard>
-                    <Button variant="outline" size="sm" onClick={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit</Button>
-                    <Button variant="destructive" size="sm" onClick={handleDeletePlaylist} loading={deletingPlaylist} loadingText="Deleting…"><Trash2 className="h-4 w-4" /> Delete</Button>
-                  </div>
+                  {playlist?.description && <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{playlist.description}</p>}
                 </div>
 
-                {playlist?.description && <p className="text-sm leading-6 text-muted-foreground">{playlist.description}</p>}
-
-                <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
-                  <span>{videos.length} videos</span>
-                  <span>{watchedCount} watched</span>
-                  <span>{unwatchedCount} unwatched</span>
-                  {totalDurationSeconds > 0 && <span>{formatWatchTime(totalDurationSeconds)} total</span>}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Progress</span>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+                    <span>{watchedCount} of {videos.length} watched{totalDurationSeconds > 0 ? `, ${formatWatchTime(totalDurationSeconds)} total` : ""}</span>
                     <span>{completionPercent}%</span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                     <div className="h-full rounded-full bg-emerald-500" style={{ width: `${completionPercent}%` }} />
                   </div>
                 </div>
+
+                {/* Phones: one row, with "Add video" taking the free width. */}
+                <div className="flex items-center gap-2">
+                  <Button className="h-10 flex-1 sm:h-9 sm:flex-none" size="sm" onClick={() => setAddOpen(true)} data-tour="pd-add-video"><Plus className="h-4 w-4" /> Add video</Button>
+                  <OfflineGuard reason="Importing playlists needs an internet connection">
+                    <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" asChild>
+                      <Link href={`/playlists/import?target=${playlistId}`} aria-label="Import playlist"><Download className="h-4 w-4" /> <span className="hidden sm:inline">Import</span></Link>
+                    </Button>
+                  </OfflineGuard>
+                  <OfflineGuard reason="Sharing playlists needs an internet connection">
+                    <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…" aria-label="Share playlist"><Share2 className="h-4 w-4" /> <span className="hidden sm:inline">Share</span></Button>
+                  </OfflineGuard>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" loading={deletingPlaylist} loadingText="Deleting…" aria-label="More playlist actions"><MoreHorizontal className="h-4 w-4" /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {/* Deferred so the menu closes before a dialog takes focus. */}
+                      <DropdownMenuItem onSelect={() => { setTimeout(() => setDetailsOpen(true), 0); }}><Pencil className="h-3.5 w-3.5" /> Edit playlist</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => { setTimeout(() => { void handleDeletePlaylist(); }, 0); }} className="text-destructive focus:text-destructive"><Trash2 className="h-3.5 w-3.5" /> Delete playlist</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                {missingDurationCount > 0 && (
+                  <OfflineGuard reason="Looking up video durations needs YouTube">
+                    <Button variant="ghost" size="sm" onClick={handleFixMissingDurations} loading={fixingDurations} loadingText="Fixing durations…">
+                      <Clock className="h-4 w-4" /> {`Fix ${missingDurationCount} missing duration${missingDurationCount === 1 ? "" : "s"}`}
+                    </Button>
+                  </OfflineGuard>
+                )}
               </div>
             </div>
           </div>
@@ -1027,21 +1036,26 @@ function PersonalPlaylistEditorContent() {
           // second nested scrollbar. The hero card above (thumbnail,
           // description, stats) intentionally scrolls away normally —
           // those are one-glance details, not controls you need mid-scroll.
-          <div className="sticky top-0 z-10 -mx-4 space-y-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:-mx-6 md:px-6">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="relative min-w-0 w-full max-w-md">
+          <div className="sticky -top-3 z-10 -mx-3 space-y-2 border-b border-border bg-background px-3 py-2 md:-mx-4 md:px-4">
+            <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+              <div className="relative order-1 min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search within playlist" className="w-full pl-9" aria-label="Search within playlist" />
+                <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search videos" className="h-10 w-full pl-9" aria-label="Search within playlist" />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="text-xs text-muted-foreground">Filter</label>
+              <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3" data-tour="pd-autoplay">
+                <label htmlFor="autoplay-toggle" className="text-xs text-muted-foreground">Autoplay</label>
+                <Switch id="autoplay-toggle" checked={!!playlist?.autoPlay} onCheckedChange={handleToggleAutoPlay} aria-label="Auto-play next video" />
+              </div>
+
+              <div className="order-3 grid w-full grid-cols-2 gap-2 lg:order-2 lg:flex lg:w-auto">
                 <Select value={filterMode} onValueChange={(value) => setFilterMode(value as typeof filterMode)}>
-                  <SelectTrigger className="w-[170px]">
+                  <SelectTrigger className="h-10 min-w-0 justify-start gap-2 lg:w-[170px] [&>svg:last-child]:ml-auto" aria-label="Filter videos">
+                    <ListFilter className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                     <SelectValue placeholder="Filter" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="all">All videos</SelectItem>
                     <SelectItem value="watched">Watched</SelectItem>
                     <SelectItem value="unwatched">Unwatched</SelectItem>
                     <SelectItem value="favorites">Favorites</SelectItem>
@@ -1049,9 +1063,9 @@ function PersonalPlaylistEditorContent() {
                   </SelectContent>
                 </Select>
 
-                <label className="text-xs text-muted-foreground">Sort</label>
                 <Select value={sortMode} onValueChange={(value) => handleSortModeChange(value as PersonalPlaylistSortMode)}>
-                  <SelectTrigger className="w-[180px]" data-tour="pd-sort">
+                  <SelectTrigger className="h-10 min-w-0 justify-start gap-2 lg:w-[190px] [&>svg:last-child]:ml-auto" data-tour="pd-sort" aria-label="Sort videos">
+                    <ArrowUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                     <SelectValue placeholder="Sort" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1060,11 +1074,6 @@ function PersonalPlaylistEditorContent() {
                     ))}
                   </SelectContent>
                 </Select>
-
-                <div className="flex items-center gap-2 border-l border-border pl-2.5" data-tour="pd-autoplay">
-                  <label htmlFor="autoplay-toggle" className="text-xs text-muted-foreground">Autoplay</label>
-                  <Switch id="autoplay-toggle" checked={!!playlist?.autoPlay} onCheckedChange={handleToggleAutoPlay} aria-label="Auto-play next video" />
-                </div>
               </div>
             </div>
 
@@ -1074,7 +1083,7 @@ function PersonalPlaylistEditorContent() {
                   {sortMode === "advanced-keywords" && sortKeywords.length > 0 && (
                     <>Sorting by <strong>{sortKeywords.join(" → ")}</strong>. </>
                   )}
-                  Drag-to-reorder is only available in <strong>Custom</strong> sort. Looks right? Save it instead of dragging every video.
+                  <span className="hidden sm:inline">Drag-to-reorder is only available in <strong>Custom</strong> sort. Looks right? Save it instead of dragging every video.</span>
                 </p>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   {sortMode === "advanced-keywords" && (
@@ -1097,22 +1106,32 @@ function PersonalPlaylistEditorContent() {
             )}
 
             {selectedIds.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2">
-                <span className="text-sm font-medium">{selectedIds.length} selected</span>
+              <div className="flex items-center gap-1.5 rounded-md border border-primary/40 bg-card p-1.5">
+                <Button variant="ghost" size="icon" onClick={() => setSelectedIds([])} aria-label="Clear selection" title="Clear selection"><X className="h-4 w-4" /></Button>
+                <span className="whitespace-nowrap text-sm font-medium" aria-live="polite">{selectedIds.length} selected</span>
                 {!allVisibleSelected && (
-                  <Button variant="outline" size="sm" onClick={() => setSelectedIds((current) => [...new Set([...current, ...filteredVideos.map((v) => v.id)])])}>Select all</Button>
+                  <Button variant="ghost" size="sm" className="px-2" onClick={() => setSelectedIds((current) => [...new Set([...current, ...filteredVideos.map((v) => v.id)])])}>Select all</Button>
                 )}
-                <Button variant="outline" size="sm" onClick={() => setSelectedIds([])}>Clear</Button>
-                <Button variant="outline" size="sm" onClick={handleBulkMarkWatched} disabled={!!bulkActionKey} loading={bulkActionKey === "watched"} loadingText="Updating…"><CheckCircle2 className="h-4 w-4" /> {allSelectedWatched ? "Mark unwatched" : "Mark watched"}</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkToggleFavorite(true)} disabled={!!bulkActionKey} loading={bulkActionKey === "favorite"} loadingText="Updating…">Favorite</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkToggleFavorite(false)} disabled={!!bulkActionKey} loading={bulkActionKey === "unfavorite"} loadingText="Updating…">Unfavorite</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkWatchLater(true)} disabled={!!bulkActionKey} loading={bulkActionKey === "watch-later-add"} loadingText="Updating…">Add to Watch Later</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkWatchLater(false)} disabled={!!bulkActionKey} loading={bulkActionKey === "watch-later-remove"} loadingText="Updating…">Remove from Watch Later</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkSetPriority("high")} disabled={!!bulkActionKey} loading={bulkActionKey === "priority-high"} loadingText="Updating…">High</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkSetPriority("medium")} disabled={!!bulkActionKey} loading={bulkActionKey === "priority-medium"} loadingText="Updating…">Medium</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkSetPriority("low")} disabled={!!bulkActionKey} loading={bulkActionKey === "priority-low"} loadingText="Updating…">Low</Button>
-                <Button variant="outline" size="sm" onClick={() => handleBulkSetPriority(null)} disabled={!!bulkActionKey} loading={bulkActionKey === "priority-clear"} loadingText="Updating…">Clear priority</Button>
-                <Button variant="destructive" size="sm" onClick={handleBulkDeleteSelected} disabled={!!bulkActionKey} loading={bulkActionKey === "delete"} loadingText="Deleting…">Delete selected</Button>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <Button variant="outline" size="sm" className="min-w-9" onClick={handleBulkMarkWatched} disabled={!!bulkActionKey} loading={bulkActionKey === "watched"} loadingText="Updating…" aria-label={allSelectedWatched ? "Mark unwatched" : "Mark watched"}><CheckCircle2 className="h-4 w-4" /> <span className="hidden sm:inline">{allSelectedWatched ? "Mark unwatched" : "Mark watched"}</span></Button>
+                  <Button variant="destructive" size="sm" className="min-w-9" onClick={handleBulkDeleteSelected} disabled={!!bulkActionKey} loading={bulkActionKey === "delete"} loadingText="Deleting…" aria-label="Delete selected"><Trash2 className="h-4 w-4" /> <span className="hidden sm:inline">Delete</span></Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" className="min-w-9" disabled={!!bulkActionKey} loading={!!bulkActionKey && bulkActionKey !== "watched" && bulkActionKey !== "delete"} loadingText="Updating…" aria-label="More actions for selected videos"><MoreHorizontal className="h-4 w-4" /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => { void handleBulkToggleFavorite(true); }}>Favorite</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkToggleFavorite(false); }}>Unfavorite</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkWatchLater(true); }}>Add to Watch Later</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkWatchLater(false); }}>Remove from Watch Later</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => { void handleBulkSetPriority("high"); }}>High priority</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkSetPriority("medium"); }}>Medium priority</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkSetPriority("low"); }}>Low priority</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { void handleBulkSetPriority(null); }}>Clear priority</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             )}
           </div>

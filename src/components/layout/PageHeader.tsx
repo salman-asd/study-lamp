@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageInfo } from "@/components/shared/PageInfo";
 import { cn } from "@/lib/utils";
 import { MobileMenuButton } from "./MobileMenuButton";
-import { MobileLogo } from "./MobileLogo";
+import { useAppChrome } from "./AppChromeContext";
 
 const WIDTHS = { narrow: "max-w-xl", form: "max-w-3xl", content: "max-w-6xl", full: "max-w-[87.5rem]" } as const;
 
@@ -35,70 +36,78 @@ interface PageHeaderProps {
   actions?: React.ReactNode;
   className?: string;
   /**
-   * On phones (sidebar hidden) the title becomes a fixed app bar. Turn off on pages that manage
+   * On phones (sidebar hidden) the title becomes an app bar above the scroll area. Turn off on pages that manage
    * their own scrolling. From md up the title is an ordinary row and scrolls with the page.
    */
   appBar?: boolean;
 }
 
+const PHONE_QUERY = "screen and (max-width: 767.98px)";
+
+function subscribePhone(onChange: () => void): () => void {
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
 /** The one title row used by every page. */
 export function PageHeader({ title, info, guideId, badge, leading, back, actions, className, appBar = true }: PageHeaderProps) {
-  const barRef = React.useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = React.useState(false);
 
-  // Raise the bar once content is under it, and tell other sticky bars how tall it is.
+  const { headerSlot } = useAppChrome();
+  const isPhone = React.useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE_QUERY).matches, () => false);
+  // Outside <main> on phones, so the scrollbar starts below the title bar.
+  const target = appBar && isPhone ? headerSlot : null;
+
+  // Raise the bar once content is under it.
   React.useEffect(() => {
-    const bar = barRef.current;
-    const main = bar?.closest("main");
-    if (!appBar || !bar || !main) return;
+    const main = target?.parentElement?.querySelector("main");
+    if (!main) return;
     const onScroll = () => setScrolled(main.scrollTop > 4);
-    const publish = () => {
-      if (getComputedStyle(bar).position === "sticky") main.style.setProperty("--page-header-h", `${bar.offsetHeight}px`);
-      else main.style.removeProperty("--page-header-h");
-    };
     onScroll();
-    publish();
-    const observer = new ResizeObserver(publish);
-    observer.observe(bar);
     main.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      observer.disconnect();
-      main.removeEventListener("scroll", onScroll);
-      main.style.removeProperty("--page-header-h");
-    };
-  }, [appBar]);
+    return () => main.removeEventListener("scroll", onScroll);
+  }, [target]);
+
+  const titleRow = (
+    <div
+      data-scrolled={scrolled || undefined}
+      className={cn(
+        "flex min-w-0 items-center gap-1.5",
+        target
+          ? [
+              "h-12 border-b border-transparent bg-background px-3",
+              "transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none",
+              "data-scrolled:border-border data-scrolled:bg-card data-scrolled:shadow-md",
+            ]
+          : [
+              "flex-1 basis-40",
+              // Before the bar moves out of <main> (first paint), keep it pinned in place.
+              appBar && "max-md:sticky max-md:-top-3 max-md:z-30 max-md:-mx-3 max-md:-mt-3 max-md:mb-3 max-md:h-12 max-md:bg-background max-md:px-3 print:static",
+            ],
+      )}
+    >
+      <MobileMenuButton className="-ml-2" />
+      {leading}
+      {back && (
+        <Button asChild variant="ghost" size="icon">
+          <Link href={back.href} aria-label={back.label} title={back.label}><ArrowLeft /></Link>
+        </Button>
+      )}
+      <h1 className="min-w-0 truncate font-display text-lg font-semibold leading-8" title={title}>{title}</h1>
+      {info ? <PageInfo title={title} guideId={guideId}>{info}</PageInfo> : null}
+      {badge}
+    </div>
+  );
+
+  const bar = target ? createPortal(titleRow, target) : titleRow;
+  // Nothing left to lay out in the page: don't leave an empty header behind.
+  if (target && !actions) return bar;
 
   return (
     // max-md:contents lets the title bar stick for the whole page while the actions scroll away.
     <header className={cn("flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2", appBar && "max-md:contents", className)}>
-      <div
-        ref={barRef}
-        data-scrolled={scrolled || undefined}
-        className={cn(
-          "flex min-w-0 flex-1 basis-40 items-center gap-1.5",
-          appBar && [
-            // The negative offsets cancel <main>'s padding, so the bar is flush with the screen edges.
-            "max-md:sticky max-md:-top-3 max-md:z-30 max-md:-mx-3 max-md:-mt-3 max-md:mb-3 max-md:h-12 max-md:px-3",
-            "max-md:bg-background",
-            "max-md:transition-[background-color,box-shadow] max-md:duration-200 motion-reduce:transition-none",
-            "max-md:data-scrolled:bg-card",
-            "max-md:data-scrolled:shadow-[0_1px_0_hsl(var(--border)),0_4px_12px_-2px_rgb(0_0_0/0.16)] dark:max-md:data-scrolled:shadow-[0_1px_0_hsl(var(--border)),0_6px_16px_-2px_rgb(0_0_0/0.65)]",
-            "print:static",
-          ],
-        )}
-      >
-        <MobileMenuButton className="-ml-2" />
-        {leading}
-        {back && (
-          <Button asChild variant="ghost" size="icon">
-            <Link href={back.href} aria-label={back.label} title={back.label}><ArrowLeft /></Link>
-          </Button>
-        )}
-        <h1 className="min-w-0 truncate font-display text-lg font-semibold leading-8 max-md:text-xl" title={title}>{title}</h1>
-        {info ? <PageInfo title={title} guideId={guideId}>{info}</PageInfo> : null}
-        {badge}
-        <MobileLogo className="-mr-2 ml-auto" />
-      </div>
+      {bar}
       {actions ? <div className={cn("flex max-w-full flex-wrap items-center gap-1.5", appBar && "max-md:mb-3 max-md:justify-end")}>{actions}</div> : null}
     </header>
   );
