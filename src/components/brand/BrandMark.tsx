@@ -1,4 +1,3 @@
-import { LampDesk } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -6,5 +5,13 @@ import { cn } from "@/lib/utils";
  * App icons use the same glyph: src/app/icon.svg and public/icons/source-*.svg.
  */
 export function BrandMark({ className }: { className?: string }) {
-  return <LampDesk className={cn("size-6 shrink-0 text-accent", className)} aria-hidden="true" />;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={cn("size-6 shrink-0", className)}
+      aria-hidden="true"
+    >
+      <use href="/icon.svg#study-lamp-mark" />
+    </svg>
+  );
 }

@@ -555,7 +555,7 @@ function GoalsContent() {
       </Page>
 
       <div className="fab-mobile fixed right-4 z-30 sm:hidden">
-        <Button type="button" onClick={openAddDialog} className="rounded-full px-3.5 shadow-lg" aria-label="Add goal">
+        <Button type="button" onClick={openAddDialog} className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4" aria-label="Add goal">
           <Plus /> Add goal
         </Button>
       </div>

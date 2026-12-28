@@ -477,7 +477,7 @@ function StudyMaterialsContent() {
           <Button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="rounded-full px-3.5 shadow-lg"
+            className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4"
             aria-label="Add material"
           >
             <Plus /> Add

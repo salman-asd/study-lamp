@@ -337,7 +337,7 @@ function MyPlaylistsContent() {
       <div className="fab-mobile fixed right-4 z-30 sm:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" className="rounded-full px-3.5 shadow-lg" aria-label="Add">
+            <Button type="button" className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4" aria-label="Add">
               <Plus /> Add
             </Button>
           </DropdownMenuTrigger>
