@@ -135,21 +135,37 @@ export function VideoCard({
         <div className="space-y-1">
           <h3 className="line-clamp-2 text-sm font-medium leading-snug">{video.title}</h3>
           <p className="truncate text-xs text-muted-foreground">{creator}</p>
-          <p className="truncate text-xs text-muted-foreground">{video.playlistTitle || "User library"} · Added {addedAt}</p>
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <p className="min-w-0 truncate text-xs text-muted-foreground">
+              {video.playlistTitle || "User library"} · Added {addedAt}
+            </p>
+            {!showActions && openShare && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="-my-1 -mr-1.5 shrink-0 text-muted-foreground hover:text-foreground"
+                    aria-label={`Share ${video.title}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openShare();
+                    }}
+                  >
+                    <Share2 aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">Share video</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         </div>
 
         {(completed || (isOwnPersonal && share)) && (
           <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
             {isOwnPersonal && share && <SharedBadge share={share} onClick={() => setShareOpen(true)} />}
             {completed && <Badge variant="success">Completed</Badge>}
-          </div>
-        )}
-
-        {!showActions && openShare && (
-          <div className="mt-1 flex">
-            <Button variant="outline" size="sm" className="w-full px-2.5 sm:w-auto" onClick={(e) => { e.preventDefault(); openShare(); }}>
-              <Share2 className="h-3.5 w-3.5" /> Share
-            </Button>
           </div>
         )}
 
