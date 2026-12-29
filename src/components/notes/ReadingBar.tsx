@@ -20,7 +20,7 @@ export function ReadingBar({
   onExit: () => void;
 }) {
   return (
-    <div className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
+    <div className="sticky top-[var(--app-header-offset)] z-30 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-2">
         <AppTooltip label={title}>
           <p className="min-w-0 flex-1 truncate text-sm font-medium">

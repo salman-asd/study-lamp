@@ -30,7 +30,7 @@ export function EditorSkeleton() {
           <Skeleton className="h-7 w-2/3" />
         </div>
       </div>
-      <div className="sticky top-0 flex gap-2 border-b border-border p-2">
+      <div className="sticky top-[var(--app-header-offset)] flex gap-2 border-b border-border p-2">
         <Skeleton className="h-8 w-8" />
         <Skeleton className="h-8 w-8" />
         <Skeleton className="h-8 w-8" />

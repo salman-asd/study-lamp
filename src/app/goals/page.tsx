@@ -106,12 +106,20 @@ function GoalsContent() {
   const [filterTab, setFilterTab] = React.useState<FilterTab>("all");
   const [sortMode, setSortMode] = React.useState<SortMode>("dueDate");
 
-  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [dialogOpen, setDialogOpen] = React.useState(() => searchParams.get("add") === "1");
   const [editingGoal, setEditingGoal] = React.useState<Goal | null>(null);
   const [form, setForm] = React.useState(emptyForm);
   const [videoSearch, setVideoSearch] = React.useState("");
   const [checklistText, setChecklistText] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    if (searchParams.get("add") !== "1") return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("add");
+    const nextUrl = nextParams.toString();
+    window.history.replaceState(window.history.state, "", nextUrl ? `${window.location.pathname}?${nextUrl}` : window.location.pathname);
+  }, [searchParams]);
 
   // Goals come from PlanProvider; this page loads playlists for the dialog.
   // Video data uses AllVideosProvider, so visits do not re-read the library.
@@ -554,11 +562,6 @@ function GoalsContent() {
         </div>
       </Page>
 
-      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
-        <Button type="button" onClick={openAddDialog} className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4" aria-label="Add goal">
-          <Plus /> Add goal
-        </Button>
-      </div>
 
       {/*
         Modal structure fix:

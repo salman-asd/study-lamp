@@ -197,7 +197,7 @@ export function XlsxReader({
         </div>
       ) : activeSheet ? (
         <div data-reader-body ref={scrollRef} onScroll={handleScroll} className="h-[68vh] min-h-[26rem] overflow-auto" role="grid" aria-label={`${activeSheet.name} sheet`}>
-          <div className="sticky top-0 z-10 grid border-b border-border bg-muted text-xs font-semibold" role="row" style={{ gridTemplateColumns, minWidth: tableWidth }}>
+          <div className="sticky top-[var(--app-header-offset)] z-10 grid border-b border-border bg-muted text-xs font-semibold" role="row" style={{ gridTemplateColumns, minWidth: tableWidth }}>
             {activeSheet.columns.map((column, index) => <div key={`${column}-${index}`} className="truncate border-r border-border px-3 py-2.5" role="columnheader" title={column}>{column === `Column ${index + 1}` ? "" : column}</div>)}
           </div>
           <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), minWidth: tableWidth, position: "relative" }}>

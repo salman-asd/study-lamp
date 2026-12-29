@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useOfflineRouteParams, resolveRouteParam } from "@/hooks/useOfflineRouteParams";
 import { AppShell } from "@/components/layout/AppShell";
+import { HideBottomNav } from "@/components/layout/AppChromeContext";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -355,6 +356,7 @@ function StudyMaterialDetailContent() {
 
   return (
     <AppShell focusMode={focus}>
+      <HideBottomNav />
       <Page width="full" className="flex h-full min-h-0 flex-col">
         <PageHeader
           appBar={false}

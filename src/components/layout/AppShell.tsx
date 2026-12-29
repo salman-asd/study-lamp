@@ -9,26 +9,38 @@ import { MobileMenuButton } from "./MobileMenuButton";
 import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
+import { BottomNav } from "./BottomNav";
+import { useAutoHideChrome, useKeyboardOpen } from "./useAutoHideChrome";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
+import { CreateSheetProvider } from "./CreateSheet";
 
 const SIDEBAR_COLLAPSED_KEY = "sl:sidebar-collapsed";
 const SIDEBAR_COLLAPSED_EVENT = "sl:sidebar-collapsed-change";
+const TABLET_SIDEBAR_QUERY = "(min-width: 768px) and (max-width: 1023.98px)";
 
-// The saved choice lives in localStorage; the server snapshot is "expanded", so hydration matches.
+// A saved choice wins. With none, tablet portrait starts as the icon rail; desktop is expanded.
+// The server snapshot is "expanded", so hydration matches before the viewport rule applies.
 function readCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    const saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    if (saved === "1") return true;
+    if (saved === "0") return false;
   } catch {
-    return false;
+    // storage can be blocked: fall back to the viewport default
   }
+  return window.matchMedia(TABLET_SIDEBAR_QUERY).matches;
 }
 
 function subscribeCollapsed(onChange: () => void): () => void {
+  const tablet = window.matchMedia(TABLET_SIDEBAR_QUERY);
   window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
   window.addEventListener("storage", onChange); // other tabs
+  tablet.addEventListener("change", onChange);
   return () => {
     window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
     window.removeEventListener("storage", onChange);
+    tablet.removeEventListener("change", onChange);
   };
 }
 
@@ -45,9 +57,13 @@ export function AppShell({
   const openMenu = React.useCallback(() => setMobileOpen(true), []);
   return (
     <AppChromeProvider initialFocus={focusMode} onOpenMenu={openMenu}>
-      <AppShellInner mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} focusMode={focusMode} flush={flush}>
-        {children}
-      </AppShellInner>
+      <QuickActions>
+        <CreateSheetProvider>
+          <AppShellInner mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} focusMode={focusMode} flush={flush}>
+            {children}
+          </AppShellInner>
+        </CreateSheetProvider>
+      </QuickActions>
     </AppChromeProvider>
   );
 }
@@ -62,9 +78,44 @@ function AppShellInner({
   flush: boolean;
 }) {
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-  const { focusMode: requestedFocus, setHeaderSlot } = useAppChrome();
+  const { focusMode: requestedFocus, headerSlot, setHeaderSlot, bottomNavHidden } = useAppChrome();
   const chromeHidden = focusMode || requestedFocus;
+  const bottomNavVisible = !chromeHidden && !bottomNavHidden;
   const mainRef = useScrollRestoration<HTMLElement>();
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const keyboardOpen = useKeyboardOpen();
+  const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden);
+  const titleBarShifted = phone && !chromeHidden && autoHidden;
+  const bottomBarShifted = titleBarShifted || (phone && keyboardOpen);
+  const [hasTitleBar, setHasTitleBar] = React.useState(false);
+  const titleBarPresent = !flush && !chromeHidden && hasTitleBar;
+
+  // The title bar is portaled into the slot by PageHeader; reserve space only while it is actually there.
+  React.useEffect(() => {
+    if (!headerSlot) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- no slot means no title bar
+      setHasTitleBar(false);
+      return;
+    }
+    const sync = () => setHasTitleBar(headerSlot.childElementCount > 0);
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(headerSlot, { childList: true });
+    return () => observer.disconnect();
+  }, [headerSlot]);
+
+  // CSS reads these tokens from :root, so fixed overlays outside the shell (PwaInstallHint) follow them too.
+  React.useEffect(() => {
+    const root = document.documentElement;
+    if (bottomNavVisible) root.setAttribute("data-bottom-nav", "shown");
+    else root.removeAttribute("data-bottom-nav");
+    if (titleBarPresent) root.setAttribute("data-header-bar", titleBarShifted ? "hidden" : "shown");
+    else root.removeAttribute("data-header-bar");
+    return () => {
+      root.removeAttribute("data-bottom-nav");
+      root.removeAttribute("data-header-bar");
+    };
+  }, [bottomNavVisible, titleBarPresent, titleBarShifted]);
 
   const toggleCollapsed = React.useCallback(() => {
     try {
@@ -113,10 +164,9 @@ function AppShellInner({
           </React.Suspense>
         )}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col print:block print:overflow-visible">
+      <div className="relative flex min-w-0 flex-1 flex-col print:block print:overflow-visible">
         <div className="contents print:hidden">
           {/* {!chromeHidden && <Header onMenuClick={openMenu} onSearch={onSearch} />} */}
-          {!chromeHidden && <QuickActions />}
           {!chromeHidden && <VerifyEmailBanner />}
         </div>
         {flush && !chromeHidden && (
@@ -125,21 +175,31 @@ function AppShellInner({
             <span className="font-display text-lg font-semibold leading-8">Note</span>
           </div>
         )}
-        {!flush && !chromeHidden && (
-          <div ref={setHeaderSlot} className="relative z-30 shrink-0 md:hidden print:hidden" />
-        )}
-        <main
-          ref={mainRef}
-          className={
-            flush && !chromeHidden
-              ? "min-h-0 flex-1 overflow-hidden print:h-auto print:overflow-visible"
-              : chromeHidden
-                ? "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 print:h-auto print:overflow-visible print:p-0"
-                : "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 py-3 [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
-          }
-        >
-          {children}
-        </main>
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {!flush && !chromeHidden && (
+            <div
+              ref={setHeaderSlot}
+              data-chrome-bar
+              className={
+                "absolute inset-x-0 top-0 z-30 transition-transform duration-200 ease-out motion-reduce:transition-none md:hidden print:hidden " +
+                (titleBarShifted ? "-translate-y-full" : "translate-y-0")
+              }
+            />
+          )}
+          <main
+            ref={mainRef}
+            className={
+              flush && !chromeHidden
+                ? "min-h-0 flex-1 overflow-hidden pb-[var(--bottom-nav-space)] print:h-auto print:overflow-visible print:pb-0"
+                : chromeHidden
+                  ? "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 print:h-auto print:overflow-visible print:p-0"
+                  : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-[calc(0.75rem+var(--app-header-space))] pb-[calc(0.75rem+var(--bottom-nav-space))] [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
+            }
+          >
+            {children}
+          </main>
+        </div>
+        {bottomNavVisible && <BottomNav hidden={bottomBarShifted} />}
       </div>
     </div>
   );

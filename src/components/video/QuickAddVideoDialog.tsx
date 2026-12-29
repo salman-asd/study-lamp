@@ -22,10 +22,11 @@ import { DriveImportPanel } from "@/components/drive/DriveImportPanel";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 
 export function QuickAddVideoDialog({
-  ownerId, playlists, open, onOpenChange, onSaved,
+  ownerId, playlists, initialPlaylistId, open, onOpenChange, onSaved,
 }: {
   ownerId: string;
   playlists: PersonalPlaylist[];
+  initialPlaylistId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
@@ -33,7 +34,7 @@ export function QuickAddVideoDialog({
   const { user } = useAuth();
   const { isOnline } = useConnectivity();
   const playlistPickerRef = React.useRef<HTMLDivElement>(null);
-  const [playlistId, setPlaylistId] = React.useState("");
+  const [playlistId, setPlaylistId] = React.useState(initialPlaylistId || "");
   const [newUrl, setNewUrl] = React.useState("");
   const [newTitle, setNewTitle] = React.useState("");
   const [newThumb, setNewThumb] = React.useState("");

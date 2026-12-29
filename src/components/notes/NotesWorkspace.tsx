@@ -20,7 +20,7 @@ import {
   NOTES_SIDEBAR_MIN_PX,
 } from "@/lib/notes/treeDrop";
 import { AppTooltip } from "@/components/ui/tooltip";
-import { useAppChrome } from "@/components/layout/AppChromeContext";
+import { useAppChrome, useHideBottomNav } from "@/components/layout/AppChromeContext";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { cn } from "@/lib/utils";
 import {
@@ -111,6 +111,8 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const effectiveSidebarWidth = liveSidebarWidth ?? storedSidebarWidth;
   const isCompactActions = !sidebarCollapsed && effectiveSidebarWidth < 224;
   const { focusMode } = useAppChrome();
+  // The note list keeps the phone bar; the editor and empty-page notice do not.
+  useHideBottomNav(Boolean(selectedPageId));
   const { prefs } = useGeneralPrefs();
 
   const handleCreateNewPage = async () => {

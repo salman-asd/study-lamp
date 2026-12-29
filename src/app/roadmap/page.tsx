@@ -718,7 +718,7 @@ function RoadmapContent() {
 
             <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
               <aside className="hidden lg:block">
-                <div className="sticky top-4 space-y-3">
+                <div className="sticky top-[calc(var(--app-header-offset)+1rem)] space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">My interests</h2>
                     <Link href="/settings/interests" className="text-xs font-medium text-accent hover:underline">

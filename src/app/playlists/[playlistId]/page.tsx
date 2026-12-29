@@ -1015,7 +1015,7 @@ function PersonalPlaylistEditorContent() {
           // second nested scrollbar. The hero card above (thumbnail,
           // description, stats) intentionally scrolls away normally —
           // those are one-glance details, not controls you need mid-scroll.
-          <div className="sticky -top-3 z-10 -mx-3 space-y-2 border-b border-border bg-background px-3 py-2 md:-mx-4 md:px-4">
+          <div className="sticky top-[var(--app-header-offset)] z-10 -mx-3 space-y-2 border-b border-border bg-background px-3 py-2 md:-mx-4 md:px-4">
             <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
               <div className="relative order-1 min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />

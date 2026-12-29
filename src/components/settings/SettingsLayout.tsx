@@ -196,7 +196,7 @@ export function SettingsLayout({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
       {/* Big screens (lg+): always visible left sidebar */}
       <aside aria-label={navLabel} className="hidden lg:block">
-        <div className="sticky top-[calc(var(--page-header-h,0.75rem)-0.25rem)]">{renderNavItems()}</div>
+        <div className="sticky top-[calc(var(--app-header-offset)+0.5rem)]">{renderNavItems()}</div>
       </aside>
 
       {/* Small screens (< lg): floating left sidebar triggered by the icon beside the Settings title */}

@@ -199,7 +199,7 @@ function DocumentStudyTools({
   return (
     <Card className="min-w-0">
       <Tabs value={activeTab} onValueChange={onTabChange}>
-        <TabsList className="sticky top-0 z-10 flex w-full justify-start rounded-none rounded-t-md border-b border-border bg-card">
+        <TabsList className="sticky top-[var(--app-header-offset)] z-10 flex w-full justify-start rounded-none rounded-t-md border-b border-border bg-card">
           <TabsTrigger value="summary" className="gap-1.5"><BookOpenText className="h-4 w-4" />Summary</TabsTrigger>
           <TabsTrigger value="quiz" className="gap-1.5"><ListChecks className="h-4 w-4" />Quiz</TabsTrigger>
           <TabsTrigger value="notes" className="gap-1.5"><NotebookPen className="h-4 w-4" />Notes</TabsTrigger>
