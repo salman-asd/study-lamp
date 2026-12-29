@@ -1,19 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import * as React from "react";
 import {
-  GripVertical, CheckCircle2, Circle, Star, Clock, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown, SquareCheck,
+  GripVertical, CheckCircle2, Circle, Star, Clock, MoreVertical, Pencil, Trash2, ChevronUp, ChevronDown, SquareCheck, Share2,
 } from "lucide-react";
 import { useLongPress } from "@/hooks/useLongPress";
 import { PriorityMenuItems } from "@/components/video/PriorityMenu";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SharedBadge } from "@/components/share/SharedBadge";
+import { ShareDialog } from "@/components/share/ShareDialog";
+import { useMyShares } from "@/components/share/MySharesProvider";
 import { formatDuration, cn } from "@/lib/utils";
 import { parseLessonPartPage } from "@/lib/lessonPartPageSort";
 import type { PersonalVideo, PriorityLevel } from "@/types";
@@ -28,12 +31,15 @@ export function PlaylistVideoRow({
   video, watchHref, selected, selectionMode, dragHandleProps, canDrag, isSorting,
   canMoveUp, canMoveDown, onToggleSelect, onMoveUp, onMoveDown,
   onEdit, onRemove, onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
-  onAddToPlaylist, tourAnchor,
+  onAddToPlaylist, tourAnchor, inSharedPlaylist, onOpenPlaylistShare,
 }: {
   /** `data-tour` anchor name for the guided tour (first row only). */
   tourAnchor?: string;
   video: PersonalVideo;
   watchHref: string;
+  /** True when the playlist containing this video is currently shared. */
+  inSharedPlaylist?: boolean;
+  onOpenPlaylistShare?: () => void;
   selected: boolean;
   /** True once any row is selected: checkboxes show and tapping a row toggles it. */
   selectionMode: boolean;
@@ -61,6 +67,9 @@ export function PlaylistVideoRow({
   ].filter(Boolean).join(" · ");
   const isWatched = video.status === "completed";
   const longPress = useLongPress(() => { if (!selected) onToggleSelect(); });
+  const { getShare } = useMyShares();
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const share = getShare("video", video.id);
 
   // In selection mode a tap anywhere on the row (except its buttons) toggles it instead of opening the video.
   const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -124,14 +133,28 @@ export function PlaylistVideoRow({
         </VideoThumbnail>
       </Link>
 
-      <Link href={watchHref} className="min-w-0 flex-1">
-        <p className={cn("line-clamp-2 break-words text-sm leading-5 sm:line-clamp-1", isWatched ? "text-muted-foreground" : "font-medium")}>{video.title}</p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-          {lessonLabel && <span className="font-medium text-foreground/70">{lessonLabel}</span>}
-          {video.durationSeconds ? <span>{formatDuration(video.durationSeconds)}</span> : null}
-          {!isWatched && video.watchedPercentage > 0 && <span className="font-medium text-primary">{video.watchedPercentage}% watched</span>}
-        </div>
-      </Link>
+      <div className="min-w-0 flex-1">
+        <Link href={watchHref} className="block">
+          <p className={cn("line-clamp-2 break-words text-sm leading-5 sm:line-clamp-1", isWatched ? "text-muted-foreground" : "font-medium")}>{video.title}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+            {lessonLabel && <span className="font-medium text-foreground/70">{lessonLabel}</span>}
+            {video.durationSeconds ? <span>{formatDuration(video.durationSeconds)}</span> : null}
+            {!isWatched && video.watchedPercentage > 0 && <span className="font-medium text-primary">{video.watchedPercentage}% watched</span>}
+          </div>
+        </Link>
+        {(inSharedPlaylist || share) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <SharedBadge share={share} onClick={() => setShareOpen(true)} />
+            {inSharedPlaylist && (
+              <SharedBadge
+                label="In shared playlist"
+                title="In shared playlist"
+                onClick={onOpenPlaylistShare}
+              />
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Status indicators — compact icon row, hidden on the smallest
           screens where space is tightest; the overflow menu still exposes
@@ -212,9 +235,30 @@ export function PlaylistVideoRow({
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onEdit}><Pencil className="h-3.5 w-3.5" /> Edit</DropdownMenuItem>
           {onAddToPlaylist && <DropdownMenuItem onClick={onAddToPlaylist}>Add to Playlist</DropdownMenuItem>}
+          <DropdownMenuItem onClick={() => setShareOpen(true)}><Share2 className="h-3.5 w-3.5" /> Share</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onRemove} className="text-destructive focus:text-destructive"><Trash2 className="h-3.5 w-3.5" /> Remove</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <ShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        item={{
+          type: "video",
+          video: {
+            id: video.id,
+            playlistId: video.playlistId,
+            title: video.title,
+            videoUrl: video.videoUrl,
+            thumbnailUrl: video.thumbnailUrl,
+            description: video.description,
+            categoryId: video.categoryId,
+            platform: video.platform,
+            durationSeconds: video.durationSeconds,
+            ownerId: video.ownerId,
+          },
+        }}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Fraunces, Inter, IBM_Plex_Mono, Noto_Sans_Bengali } from "next/font/goo
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { AuthProvider } from "@/components/auth/AuthProvider";
+import { MySharesProvider } from "@/components/share/MySharesProvider";
 import { AiLanguageProvider } from "@/components/ai/AiLanguageProvider";
 import { GeneralPrefsProvider } from "@/components/settings/GeneralPrefsProvider";
 import { AllVideosProvider } from "@/components/video/AllVideosProvider";
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <TooltipProvider delayDuration={250} skipDelayDuration={120}>
             <ConfirmProvider>
               <AuthProvider>
+                <MySharesProvider>
                 <DraftSyncManager />
                 <OfflineNotesManager />
                 <AiLanguageProvider>
@@ -77,6 +79,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </PlanProvider>
                   </GeneralPrefsProvider>
                 </AiLanguageProvider>
+                </MySharesProvider>
               </AuthProvider>
             </ConfirmProvider>
           </TooltipProvider>

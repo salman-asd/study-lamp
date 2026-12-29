@@ -34,7 +34,7 @@ export function QuickAddPlaylistDialog({ ownerId, open, onOpenChange, onCreated 
     if (!title.trim()) return;
     setSaving(true);
     try {
-      await createPersonalPlaylist(ownerId, title.trim(), description.trim(), "private", categoryId, tagIds);
+      await createPersonalPlaylist(ownerId, title.trim(), description.trim(), categoryId, tagIds);
       toast.success("Playlist created");
       reset();
       onOpenChange(false);

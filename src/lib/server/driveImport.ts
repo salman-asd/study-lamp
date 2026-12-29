@@ -1,6 +1,6 @@
 import admin from "firebase-admin";
 import { adminDb } from "@/lib/server/firebase-admin";
-import type { PersonalPlaylistSortMode, PersonalPlaylistVisibility, WatchStatus } from "@/types";
+import type { PersonalPlaylistSortMode, WatchStatus } from "@/types";
 import { assignDriveVideoOrders, dedupeDriveItems } from "@/lib/server/driveImportUtils";
 import { batchInsert } from "@/lib/server/batchInsert";
 
@@ -30,7 +30,6 @@ export async function getOrCreateUnsortedPlaylistAdmin(ownerId: string): Promise
     title: "Unsorted",
     description: "Videos saved without a playlist.",
     isUnsorted: true,
-    visibility: "private" as PersonalPlaylistVisibility,
     sortMode: "custom" as PersonalPlaylistSortMode,
     sortOrder: [],
     videoCount: 0,
@@ -47,7 +46,6 @@ export async function createPlaylistAdmin(ownerId: string, title: string, catego
   await ref.set({
     title,
     description: "",
-    visibility: "private" as PersonalPlaylistVisibility,
     categoryId,
     tagIds: [],
     sortMode: "custom" as PersonalPlaylistSortMode,

@@ -9,7 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SharedBadge } from "@/components/share/SharedBadge";
+import { useMyShares } from "@/components/share/MySharesProvider";
 import { completionPercent, millis } from "@/lib/playlistSummary";
+import { summarizeShareBadge } from "@/lib/shareSummary";
 import { cn, formatWatchTime } from "@/lib/utils";
 import type { PersonalPlaylist } from "@/types";
 
@@ -19,14 +22,10 @@ export interface PlaylistStackCardProps {
   playlist: PersonalPlaylist;
   /** Where the card opens. */
   href: string;
-  /** Query suffix to keep admin `?owner=` browsing intact, e.g. "?owner=abc". */
-  ownerQuery?: string;
   categoryName?: string | null;
   tagNames?: string[];
   variant?: "grid" | "list";
   priority?: boolean;
-  /** Hide Share/Edit/Delete (e.g. admin browsing someone else's playlists). */
-  readOnly?: boolean;
   onAction?: (action: PlaylistCardAction, playlist: PersonalPlaylist) => void;
   /** Tour anchor name, applied to the card root. */
   tourAnchor?: string;
@@ -39,7 +38,7 @@ function lastWatchedLabel(playlist: PersonalPlaylist): string | null {
 }
 
 export function PlaylistStackCard({
-  playlist, href, ownerQuery = "", categoryName, tagNames = [], variant = "grid", priority, readOnly, onAction, tourAnchor,
+  playlist, href, categoryName, tagNames = [], variant = "grid", priority, onAction, tourAnchor,
 }: PlaylistStackCardProps) {
   const count = playlist.videoCount || 0;
   const summary = playlist.summary;
@@ -50,11 +49,13 @@ export function PlaylistStackCard({
   const title = playlist.isUnsorted ? "Unsorted" : playlist.title;
   const watched = lastWatchedLabel(playlist);
   const isList = variant === "list";
+  const share = useMyShares().getShare("playlist", playlist.id);
+  const isShared = summarizeShareBadge(share).shared;
 
   const overlay = (
     <>
       <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-[1]" />
-      {!readOnly && onAction && (
+      {onAction && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {/* Always visible (no hover-only control) so it works on touch. */}
@@ -91,6 +92,13 @@ export function PlaylistStackCard({
 
   const chips = (
     <div className="flex flex-wrap items-center gap-1.5">
+      {isShared && (
+        <SharedBadge
+          share={share}
+          className="relative z-10"
+          onClick={onAction ? () => onAction("share", playlist) : undefined}
+        />
+      )}
       {categoryName && <Badge variant="outline" className="max-w-[10rem] truncate">{categoryName}</Badge>}
       {tagNames.length > 0 && (
         <Popover>
@@ -105,7 +113,7 @@ export function PlaylistStackCard({
           </PopoverContent>
         </Popover>
       )}
-      {!categoryName && tagNames.length === 0 && <span className="text-xs text-muted-foreground">No category or tags</span>}
+      {!isShared && !categoryName && tagNames.length === 0 && <span className="text-xs text-muted-foreground">No category or tags</span>}
     </div>
   );
 
@@ -114,7 +122,7 @@ export function PlaylistStackCard({
       <Badge variant="success" className="w-fit">Completed</Badge>
     ) : nextId ? (
       <Button asChild size="sm" className="relative z-10 w-fit gap-1.5" data-tour={tourAnchor === "pl-first-card" ? "pl-continue" : undefined}>
-        <Link href={`/playlists/${playlist.id}/${nextId}${ownerQuery}`}>
+        <Link href={`/playlists/${playlist.id}/${nextId}`}>
           <Play className="h-3.5 w-3.5" aria-hidden /> {done > 0 ? "Continue" : "Start"}
         </Link>
       </Button>

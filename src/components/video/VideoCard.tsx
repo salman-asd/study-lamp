@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { Star, Clock, CheckCircle2, GripVertical, Play, Flag, Plus, Trash2, Share2, Users } from "lucide-react";
 import { VideoThumbnail } from "@/components/video/VideoThumbnail";
@@ -9,6 +10,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityMenuItems } from "@/components/video/PriorityMenu";
 import { PlatformBadge } from "@/components/video/PlatformBadge";
+import { SharedBadge } from "@/components/share/SharedBadge";
+import { ShareDialog } from "@/components/share/ShareDialog";
+import { useMyShares } from "@/components/share/MySharesProvider";
 import { useWatchLink } from "@/hooks/useWatchLink";
 import { detectVideoPlatform, extractExternalVideoId } from "@/lib/video-platforms";
 import { getVideoWatchHref } from "@/lib/videoRoutes";
@@ -53,6 +57,11 @@ export function VideoCard({
   const addedAt = video.createdAt && typeof video.createdAt.toDate === "function"
     ? new Date(video.createdAt.toDate()).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     : "Recently";
+  const { getShare } = useMyShares();
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const isOwnPersonal = video.source === "personal";
+  const share = isOwnPersonal ? getShare("video", video.id) : null;
+  const openShare = onShare ?? (isOwnPersonal ? () => setShareOpen(true) : undefined);
 
   return (
     <div className={cn("group flex flex-col overflow-hidden rounded-lg border border-border bg-card transition-shadow hover:shadow-md", selected && "border-primary/70 bg-primary/5", className)}>
@@ -129,9 +138,18 @@ export function VideoCard({
           <p className="truncate text-xs text-muted-foreground">{video.playlistTitle || "User library"} · Added {addedAt}</p>
         </div>
 
-        {completed && (
+        {(completed || (isOwnPersonal && share)) && (
           <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-            <Badge variant="success">Completed</Badge>
+            {isOwnPersonal && share && <SharedBadge share={share} onClick={() => setShareOpen(true)} />}
+            {completed && <Badge variant="success">Completed</Badge>}
+          </div>
+        )}
+
+        {!showActions && openShare && (
+          <div className="mt-1 flex">
+            <Button variant="outline" size="sm" className="w-full px-2.5 sm:w-auto" onClick={(e) => { e.preventDefault(); openShare(); }}>
+              <Share2 className="h-3.5 w-3.5" /> Share
+            </Button>
           </div>
         )}
 
@@ -196,10 +214,10 @@ export function VideoCard({
                 <TooltipContent side="top">Add to playlist</TooltipContent>
               </Tooltip>
             )}
-            {onShare && (
+            {openShare && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="outline" size="sm" className="w-full px-2.5 sm:w-auto" onClick={(e) => { e.preventDefault(); onShare(); }}>
+                  <Button variant="outline" size="sm" className="w-full px-2.5 sm:w-auto" onClick={(e) => { e.preventDefault(); openShare(); }}>
                     <Share2 className="h-3.5 w-3.5" /> Share
                   </Button>
                 </TooltipTrigger>
@@ -219,6 +237,26 @@ export function VideoCard({
           </div>
         )}
       </div>
+      {isOwnPersonal && (
+        <ShareDialog
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          item={{
+            type: "video",
+            video: {
+              id: video.id,
+              playlistId: video.playlistId,
+              title: video.title,
+              videoUrl: video.videoUrl,
+              thumbnailUrl: video.thumbnailUrl,
+              description: video.description || null,
+              categoryId: video.categoryId || null,
+              platform: video.platform,
+              durationSeconds: video.durationSeconds,
+            },
+          }}
+        />
+      )}
     </div>
   );
 }

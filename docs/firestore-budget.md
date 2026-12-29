@@ -103,3 +103,28 @@ The numbers below come from the code paths; no live browser session has been mea
 
 - `readLocalFirst` and `readDocLocalFirst` (`src/lib/firestore/readThrough.ts`) serve Firestore's IndexedDB cache immediately when present and refresh quietly in the background while online, or read cache-only when offline/unreachable.
 - **Same Firestore read count as before:** one server read per page load when online (no extra reads or polling listeners). Only the order of cache and server changed so screens paint immediately.
+
+## Private by default: explicit sharing
+
+Personal videos and playlists are owner-only; sharing adds one `shares/{token}` snapshot document per shared item plus at most 20 `recipients/{email}` docs under it. Each recipient doc is tiny (< 1 KB). A playlist share holds up to 500 video snapshots and is the documented exception to the 20 KB target (still under Firestore's 1 MiB document limit). The numbers below come from the code paths (`src/lib/firestore/shares.ts`, `src/components/share/MySharesProvider.tsx`, pages), not from a live `window.__fsUsage()` session yet.
+
+| Action | Firestore reads | Firestore writes | Notes |
+| --- | --- | --- | --- |
+| Session start (signed in) | 1 `listMyShares` query, up to 200 share docs | 0 | Runs once in `MySharesProvider`. Badges and share-dialog lookups read the in-memory list (no per-card queries); every share mutation updates the cached list through a subscription. Signing out clears the cache and performs no read. |
+| Open ShareDialog | 0 when the item has no share yet; otherwise 1 recipients query (up to 21 docs) | 0 | Opening writes nothing. Existing share data comes from the session list. Playlist videos/categories are loaded lazily only on the first mutating action if the caller did not pass them; categories are cached 10 minutes. |
+| Add a person | Existing share: 1 `getMyShare` query (limit 1) + 1 recipient `getDoc`; new share: 0 (token is 192-bit random, no existence check) | 2 in one batch | Creates the share + first recipient, or updates `peopleCount` + creates the recipient. Capped at 20 people; the email is validated/lowercased client- and rule-side. |
+| Turn the link on | Existing: 1 `getMyShare` (limit 1); new: 0 (token is generated directly) | 1 (update or set) | Never modifies recipients. |
+| Turn the link off with no people | 1 share `getDoc` + 1 recipients query | 1 delete | Share document is removed. |
+| Turn the link off with N people | 1 share `getDoc` + 1 recipients query (up to 21) | 2N + 2 in one batch | New share token (generated directly, no existence read) with recipient copies + deletion of old share/recipients. Old link stays dead. |
+| Change link expiry | 0 | 1 update | |
+| Copy link | 0 | 0 | Clipboard only. |
+| Remove a person | 1 recipient `getDoc` | 2 in one batch | Deletes the recipient and updates `peopleCount`, or deletes the share too when no live link and no people remain. If the owner also turns off a live link, the link-off cost follows. |
+| Stop sharing (all) | 1 recipients query (up to 21) | N + 1 in one batch | Deletes all recipients and the share document. |
+| Accept / decline a share | 0 | 1 recipient update | Rules allow only the `status` field to change. |
+| Open `/shared` (Shared by me) | Reuses the session `listMyShares` (0 extra reads) | 0 | One card per share document. No per-card queries. |
+| Open `/shared` (Shared with me / Needs approval) | If email is verified: 1 collection-group `recipients` query (up to 50) + up to 50 share `getDoc`s (up to 51 reads) | 0 | Server-first so a cancelled share cannot linger from the offline cache. Requires the `recipients.email` collection-group index. |
+| Open `/library` | Same `listSharedWithMe` (up to 51 reads) when the email is verified, fetched in parallel with the existing personal-library reads | 0 | Only `accepted` recipients contribute videos; declined/pending shares are ignored. |
+| Open `/share/{type}/{token}` | 1 share `getDoc`; a signed-in non-owner also checks 1 recipient `getDoc` (pending detection) | 0 | Server-first with a 6-second timeout; signed-out live-link view is 1 read. Cancelled/expired/unshared items do not stay visible from cache. |
+| Owner edits a shared playlist/video (add, edit, rename, reorder, sort, move, remove, bulk remove, thumbnail, durations) | Always 1 server shares query (`ownerUid` + `playlistId`, limit 500; at least 1 read, +1 per matching share doc). For a shared playlist: 1 playlist `getDoc` + 1 videos query (limit 500) + categories from the 10-minute cache (up to 500 docs only when cold) | 0 when unchanged; 1 update per changed share doc | `syncShare` queries the server instead of trusting the session cache and compares before writing. **Added cost:** every content mutation now pays the shares query even for an unshared playlist (1 read minimum, vs 0 cached reads before); the session cache is still updated for badges/provider state. Personal progress/favorite/watch-later/priority never trigger share writes. |
+| Delete a playlist / remove a video | Playlist: 1 shares-in-playlist query (≤ 500) + per share 1 recipients query. Video: 1 `getMyShare` (limit 1) | Deletes share + recipients per cancelled share | Moving a video copies the share + recipients to a new token (generated directly) and deletes the old pair (2N + 2 writes, no token-check read). |
+| Retry "Shared copy not updated" | Same as the sync row for each failing playlist | Same as the sync row | Only a failed sync after a committed content write causes the notice. |

@@ -6,14 +6,17 @@ import { readDocLocalFirst, readLocalFirst } from "@/lib/firestore/readThrough";
 import { db } from "@/lib/firebase";
 import { mapWithConcurrency } from "@/lib/allVideosUtils";
 import { computePlaylistSummary, summaryNeedsWrite } from "@/lib/playlistSummary";
-import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalPlaylistVisibility, PersonalVideo, PriorityLevel, VideoPlatform, WatchStatus } from "@/types";
+import {
+  cancelEntityShare, cancelSharesForEntities, cancelSharesInPlaylist, isShareSyncError, moveVideoShare,
+  ShareSyncError, syncShareChecked,
+} from "@/lib/firestore/shares";
+import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalVideo, PriorityLevel, VideoPlatform, WatchStatus } from "@/types";
 
 /**
  * Personal playlists live under users/{ownerId}/personalPlaylists/{id} —
- * separate from the shared /playlists collection. `ownerId` is always
- * required explicitly (rather than assumed to be "the current user") so the
- * same functions can be reused by the admin UI when an admin is managing a
- * specific student's personal library (see firestore.rules: owner OR admin).
+ * separate from the shared /playlists collection. `ownerId` is always the
+ * signed-in owner; firestore.rules allows only that user to read or write
+ * this subtree (admins included).
  */
 const playlistsCol = (ownerId: string) => collection(db, "users", ownerId, "personalPlaylists");
 const videosCol = (ownerId: string, playlistId: string) =>
@@ -72,7 +75,7 @@ export async function getPersonalPlaylist(ownerId: string, playlistId: string): 
 }
 
 export async function getOrCreateUnsortedPlaylist(ownerId: string): Promise<PersonalPlaylist> {
-  const existing = await getDocs(query(playlistsCol(ownerId), where("isUnsorted", "==", true)));
+  const existing = await getDocs(query(playlistsCol(ownerId), where("isUnsorted", "==", true), limit(1)));
   if (!existing.empty) {
     const playlist = existing.docs[0];
     return { id: playlist.id, ownerId, ...playlist.data() } as PersonalPlaylist;
@@ -82,7 +85,6 @@ export async function getOrCreateUnsortedPlaylist(ownerId: string): Promise<Pers
     title: "Unsorted",
     description: "Videos saved without a playlist.",
     isUnsorted: true,
-    visibility: "private" as PersonalPlaylistVisibility,
     sortMode: "custom" as PersonalPlaylistSortMode,
     sortOrder: [],
     videoCount: 0,
@@ -92,7 +94,7 @@ export async function getOrCreateUnsortedPlaylist(ownerId: string): Promise<Pers
   });
   return {
     id: ref.id, ownerId, title: "Unsorted", description: "Videos saved without a playlist.",
-    isUnsorted: true, visibility: "private", sortMode: "custom", sortOrder: [],
+    isUnsorted: true, sortMode: "custom", sortOrder: [],
     videoCount: 0, totalDurationSeconds: 0, createdAt: null, updatedAt: null,
   };
 }
@@ -101,14 +103,12 @@ export async function createPersonalPlaylist(
   ownerId: string,
   title: string,
   description = "",
-  visibility: PersonalPlaylistVisibility = "private",
   categoryId: string | null = null,
   tagIds: string[] = [],
 ): Promise<string> {
   const ref = await addDoc(playlistsCol(ownerId), {
     title,
     description,
-    visibility,
     categoryId,
     tagIds,
     sortMode: "custom" as PersonalPlaylistSortMode,
@@ -125,18 +125,17 @@ export async function renamePersonalPlaylist(
   playlistId: string,
   title: string,
   description?: string,
-  visibility?: PersonalPlaylistVisibility,
   categoryId?: string | null,
   tagIds?: string[],
 ) {
   await updateDoc(doc(db, "users", ownerId, "personalPlaylists", playlistId), {
     title,
     ...(description !== undefined ? { description } : {}),
-    ...(visibility ? { visibility } : {}),
     ...(categoryId !== undefined ? { categoryId } : {}),
     ...(tagIds !== undefined ? { tagIds } : {}),
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 export async function setPersonalPlaylistSortMode(
@@ -148,6 +147,7 @@ export async function setPersonalPlaylistSortMode(
     sortMode,
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 /** Sets "advanced-keywords" sort mode together with the keyword list it
@@ -163,6 +163,7 @@ export async function setPersonalPlaylistSortKeywords(
     sortKeywords,
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 /** Overwrites (not increments) the playlist's stored total duration to
@@ -191,11 +192,17 @@ export async function setPersonalPlaylistAutoPlay(ownerId: string, playlistId: s
 }
 
 export async function deletePersonalPlaylist(ownerId: string, playlistId: string) {
-  const vids = await getDocs(videosCol(ownerId, playlistId));
-  const batch = writeBatch(db);
-  vids.docs.forEach((d) => batch.delete(d.ref));
-  batch.delete(doc(db, "users", ownerId, "personalPlaylists", playlistId));
-  await batch.commit();
+  await cancelSharesInPlaylist(ownerId, playlistId);
+  // Videos are deleted in chunks so a large playlist stays under Firestore's
+  // 500-write batch limit.
+  for (;;) {
+    const vids = await getDocs(query(videosCol(ownerId, playlistId), limit(400)));
+    if (vids.empty) break;
+    const batch = writeBatch(db);
+    vids.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  await deleteDoc(doc(db, "users", ownerId, "personalPlaylists", playlistId));
 }
 
 export async function listPersonalVideos(
@@ -203,7 +210,7 @@ export async function listPersonalVideos(
   playlistId: string,
   onFresh?: (items: PersonalVideo[]) => void,
 ): Promise<PersonalVideo[]> {
-  const q = query(videosCol(ownerId, playlistId), orderBy("order", "asc"));
+  const q = query(videosCol(ownerId, playlistId), orderBy("order", "asc"), limit(1000));
   const mapSnap = (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) =>
     snap.docs.map((d) => ({ id: d.id, playlistId, ownerId, ...d.data() }) as PersonalVideo);
   const { data: snap } = await readLocalFirst(
@@ -302,7 +309,7 @@ export async function bulkAddVideosToPersonalPlaylist(
     totalDurationSeconds: increment(uniqueVideos.reduce((sum, v) => sum + (v.durationSeconds || 0), 0)),
     updatedAt: serverTimestamp(),
   });
-
+  await syncShareChecked(ownerId, playlistId);
   return uniqueVideos.length;
 }
 
@@ -350,6 +357,7 @@ export async function addPersonalVideo(
     totalDurationSeconds: increment(data.durationSeconds || 0),
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
   return ref.id;
 }
 
@@ -374,7 +382,7 @@ export async function movePersonalVideoToPlaylist(
   const video = sourceVideo.data();
   if (await findDuplicatePersonalVideoUrl(ownerId, targetPlaylistId, video.videoUrl)) return false;
 
-  const targetVideos = await getDocs(videosCol(ownerId, targetPlaylistId));
+  const targetVideos = await getDocs(query(videosCol(ownerId, targetPlaylistId), limit(1000)));
   const targetPlaylistRef = doc(db, "users", ownerId, "personalPlaylists", targetPlaylistId);
   const sourcePlaylistRef = doc(db, "users", ownerId, "personalPlaylists", sourcePlaylistId);
   const [targetPlaylist, sourcePlaylist] = await Promise.all([getDoc(targetPlaylistRef), getDoc(sourcePlaylistRef)]);
@@ -387,6 +395,14 @@ export async function movePersonalVideoToPlaylist(
   batch.update(targetPlaylistRef, { sortOrder: [...targetOrder, targetVideoRef.id], videoCount: increment(1), summaryStale: true, totalDurationSeconds: increment(video.durationSeconds || 0), updatedAt: serverTimestamp() });
   batch.update(sourcePlaylistRef, { sortOrder: sourceOrder, videoCount: increment(-1), summaryStale: true, totalDurationSeconds: increment(-(video.durationSeconds || 0)), updatedAt: serverTimestamp() });
   await batch.commit();
+  try {
+    await moveVideoShare(ownerId, videoId, targetVideoRef.id, targetPlaylistId);
+  } catch (error) {
+    if (isShareSyncError(error)) throw error;
+    throw new ShareSyncError(sourcePlaylistId);
+  }
+  await syncShareChecked(ownerId, sourcePlaylistId);
+  await syncShareChecked(ownerId, targetPlaylistId);
   return true;
 }
 
@@ -440,6 +456,7 @@ export async function updatePersonalVideoMeta(
   await updateDoc(videoRef, {
     ...data, updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 /** Replaces only the stored thumbnail URL (used to self-heal expired Facebook
@@ -452,6 +469,7 @@ export async function refreshPersonalVideoThumbnail(
     thumbnailUrl,
     thumbnailRefreshedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 /** Batched duration backfill for videos saved before duration lookups
@@ -485,6 +503,7 @@ export async function bulkSetPersonalVideoDurations(
     totalDurationSeconds: increment(totalSeconds),
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 export async function removePersonalVideo(ownerId: string, playlistId: string, videoId: string) {
@@ -492,6 +511,7 @@ export async function removePersonalVideo(ownerId: string, playlistId: string, v
   const videoSnap = await getDoc(videoRef);
   const removedSeconds = videoSnap.exists() ? (videoSnap.data().durationSeconds || 0) : 0;
 
+  await cancelEntityShare(ownerId, "video", videoId);
   await deleteDoc(videoRef);
 
   const playlistRef = doc(db, "users", ownerId, "personalPlaylists", playlistId);
@@ -505,6 +525,7 @@ export async function removePersonalVideo(ownerId: string, playlistId: string, v
     totalDurationSeconds: increment(-removedSeconds),
     updatedAt: serverTimestamp(),
   });
+  await syncShareChecked(ownerId, playlistId);
 }
 
 export async function bulkUpdatePersonalVideos(
@@ -526,6 +547,7 @@ export async function bulkUpdatePersonalVideos(
 
 export async function bulkRemovePersonalVideos(ownerId: string, playlistId: string, videoIds: string[]) {
   if (videoIds.length === 0) return;
+  await cancelSharesForEntities(ownerId, "video", videoIds, playlistId);
   const playlistRef = doc(db, "users", ownerId, "personalPlaylists", playlistId);
   const playlistSnap = await getDoc(playlistRef);
   const existingSortOrder = (playlistSnap.exists() ? (playlistSnap.data().sortOrder as string[] | undefined) : []) || [];
@@ -550,6 +572,7 @@ export async function bulkRemovePersonalVideos(ownerId: string, playlistId: stri
   });
 
   await batch.commit();
+  await syncShareChecked(ownerId, playlistId);
 }
 
 export async function reorderPersonalVideos(ownerId: string, playlistId: string, orderedVideoIds: string[]) {
@@ -565,6 +588,7 @@ export async function reorderPersonalVideos(ownerId: string, playlistId: string,
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  await syncShareChecked(ownerId, playlistId);
 }
 
 export async function movePersonalVideo(ownerId: string, playlistId: string, videoId: string, direction: "up" | "down") {

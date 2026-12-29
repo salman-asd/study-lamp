@@ -16,8 +16,16 @@ import { toast } from "sonner";
 
 type Mode = "login" | "register" | "reset" | "verify";
 
+function readReturnTo(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("returnTo");
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return null;
+  return raw;
+}
+
 export default function LoginPage() {
   const { user, loading, login, loginWithGoogle, register, resetPassword, resendVerification } = useAuth();
+  const [returnTo] = React.useState<string | null>(readReturnTo);
   const router = useRouter();
   const [mode, setMode] = React.useState<Mode>("login");
   const [email, setEmail] = React.useState("");
@@ -43,17 +51,20 @@ export default function LoginPage() {
   React.useEffect(() => {
     if (new URLSearchParams(window.location.search).get("verified") === "1") {
       toast.success("Email verified — you can sign in now.");
-      window.history.replaceState(null, "", window.location.pathname);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("verified");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }, []);
 
   // Phase 1 (roadmap v3): onboarding is no longer a forced gate — every
-  // signed-in user, new or returning, lands on the dashboard.
+  // signed-in user, new or returning, lands on the dashboard or the internal
+  // page they were trying to open (e.g. a people-only share).
   React.useEffect(() => {
     if (!loading && user) {
-      router.replace("/dashboard");
+      router.replace(returnTo || "/dashboard");
     }
-  }, [loading, user, router]);
+  }, [loading, user, router, returnTo]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();

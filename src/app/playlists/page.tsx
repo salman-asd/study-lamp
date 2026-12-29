@@ -32,6 +32,7 @@ import { FilterChip } from "@/components/shared/FilterChip";
 import { formatWatchTime } from "@/lib/utils";
 import { toast } from "sonner";
 import { QuickAddVideoDialog } from "@/components/video/QuickAddVideoDialog";
+import { ShareDialog } from "@/components/share/ShareDialog";
 import { TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
 import { listCategories, listTags } from "@/lib/firestore/categoriesTags";
 import { filterAndSortPersonalPlaylists, PERSONAL_PLAYLIST_SORT_LABELS, type PersonalPlaylistSort } from "@/lib/playlistFilters";
@@ -54,10 +55,7 @@ function MyPlaylistsContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  // Admins can pass ?owner=<uid> to browse/manage a specific student's
-  // personal playlists from the Admin > User detail page. Otherwise this is
-  // always "my own" playlists.
-  const ownerId = searchParams.get("owner") || user?.uid || "";
+  const ownerId = user?.uid || "";
 
   const [playlists, setPlaylists] = React.useState<PersonalPlaylist[]>([]);
   const [fromCache, setFromCache] = React.useState(false);
@@ -70,6 +68,7 @@ function MyPlaylistsContent() {
   const [categoryId, setCategoryId] = React.useState<string | null>(null);
   const [tagIds, setTagIds] = React.useState<string[]>([]);
   const [saveVideoOpen, setSaveVideoOpen] = React.useState(false);
+  const [sharePlaylist, setSharePlaylist] = React.useState<PersonalPlaylist | null>(null);
   const [query, setQuery] = React.useState(() => searchParams.get("q") || "");
   const [selectedCategory, setSelectedCategory] = React.useState(() => searchParams.get("category") || "all");
   const [selectedTags, setSelectedTags] = React.useState<string[]>(() => searchParams.getAll("tag"));
@@ -99,7 +98,7 @@ function MyPlaylistsContent() {
   // can't burn the Firestore read quota in one page load. Opening a playlist repairs it too.
   const backfilled = React.useRef<Set<string>>(new Set());
   React.useEffect(() => {
-    if (loading || !user || ownerId !== user.uid) return;
+    if (loading || !user) return;
     const targets = playlists
       .filter((p) => (p.videoCount || 0) > 0 && (!p.summary || p.summaryStale) && !backfilled.current.has(p.id))
       .slice(0, 5);
@@ -127,7 +126,7 @@ function MyPlaylistsContent() {
 
   async function handleCreate() {
     if (!ownerId || !title.trim()) return;
-    await createPersonalPlaylist(ownerId, title.trim(), description.trim(), "private", categoryId, tagIds);
+    await createPersonalPlaylist(ownerId, title.trim(), description.trim(), categoryId, tagIds);
     setTitle(""); setDescription(""); setCategoryId(null); setTagIds([]); setDialogOpen(false);
     toast.success("Playlist created");
     load();
@@ -146,8 +145,6 @@ function MyPlaylistsContent() {
     if (nextUrl !== searchParams.toString()) router.replace(`${pathname}?${nextUrl}`, { scroll: false });
   }, [query, selectedCategory, selectedTags, sort, view, pathname, router, searchParams]);
 
-  const isViewingOther = ownerId !== user?.uid;
-  const ownerQuery = isViewingOther ? `?owner=${ownerId}` : "";
   const sortedPlaylists = filterAndSortPersonalPlaylists(playlists, { query, categoryId: selectedCategory, tagIds: selectedTags, sort });
   // "Unsorted" is the inbox for videos saved without a playlist — keep it first, whatever the sort.
   const filteredPlaylists = [...sortedPlaylists.filter((p) => p.isUnsorted), ...sortedPlaylists.filter((p) => !p.isUnsorted)];
@@ -161,9 +158,12 @@ function MyPlaylistsContent() {
   }
 
   async function handleCardAction(action: PlaylistCardAction, playlist: PersonalPlaylist) {
-    if (action === "share" || action === "edit") {
-      // Both flows already live on the detail page; open it with the matching dialog.
-      router.push(`/playlists/${playlist.id}?${action === "share" ? "share=1" : "edit=1"}${ownerQuery ? `&owner=${ownerId}` : ""}`);
+    if (action === "edit") {
+      router.push(`/playlists/${playlist.id}?edit=1`);
+      return;
+    }
+    if (action === "share") {
+      setSharePlaylist(playlist);
       return;
     }
     if (!(await confirm({
@@ -191,7 +191,7 @@ function MyPlaylistsContent() {
       <Page width="full" className="max-sm:pb-24">
         <PageHeader
           title="Playlists"
-          info={<p>{isViewingOther ? "Managing this student's personal playlists as admin." : "Only you and app admins can see these. To let someone else open one, use Share on it."}</p>}
+          info={<p>Only you can see these. To let someone else open one, use Share on it.</p>}
           badge={<>
             {!loading && playlists.length > 0 && (
               <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -206,7 +206,7 @@ function MyPlaylistsContent() {
 
         {/* Desktop/tablet action bar (mobile uses the bottom-right FAB). */}
         <div className="hidden flex-wrap items-center justify-end gap-1.5 sm:flex">
-          {!isViewingOther && <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus /> Add Video</Button>}
+          <Button variant="outline" onClick={() => setSaveVideoOpen(true)}><Plus /> Add Video</Button>
           <OfflineGuard reason="Importing playlists needs an internet connection">
             <Button asChild variant="outline" data-tour="pl-import"><Link href="/playlists/import"><Youtube /> Import Playlist</Link></Button>
           </OfflineGuard>
@@ -298,15 +298,13 @@ function MyPlaylistsContent() {
             <ListVideo className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden />
             <h2 className="mt-3 font-display text-lg font-semibold">Start your first playlist</h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Group videos into a course, save a single link, or import a whole YouTube playlist. Progress is tracked for you.</p>
-            {!isViewingOther && (
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <Button onClick={() => setDialogOpen(true)}><Plus className="h-4 w-4" /> New playlist</Button>
-                <Button variant="outline" onClick={() => setSaveVideoOpen(true)}>Save a video</Button>
-                <OfflineGuard reason="Importing playlists needs an internet connection">
-                  <Button asChild variant="outline"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import a playlist</Link></Button>
-                </OfflineGuard>
-              </div>
-            )}
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setDialogOpen(true)}><Plus className="h-4 w-4" /> New playlist</Button>
+              <Button variant="outline" onClick={() => setSaveVideoOpen(true)}>Save a video</Button>
+              <OfflineGuard reason="Importing playlists needs an internet connection">
+                <Button asChild variant="outline"><Link href="/playlists/import"><Youtube className="h-4 w-4" /> Import a playlist</Link></Button>
+              </OfflineGuard>
+            </div>
           </div>
         ) : filteredPlaylists.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border px-6 py-14 text-center">
@@ -319,13 +317,11 @@ function MyPlaylistsContent() {
               <PlaylistStackCard
                 key={p.id}
                 playlist={p}
-                href={`/playlists/${p.id}${ownerQuery}`}
-                ownerQuery={ownerQuery}
+                href={`/playlists/${p.id}`}
                 variant={view}
                 priority={index < 4}
                 categoryName={categoryName(p.categoryId)}
                 tagNames={tagNamesFor(p.tagIds)}
-                readOnly={isViewingOther}
                 onAction={handleCardAction}
                 tourAnchor={index === 0 ? "pl-first-card" : undefined}
               />
@@ -342,11 +338,9 @@ function MyPlaylistsContent() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top" className="w-48">
-            {!isViewingOther && (
-              <DropdownMenuItem onSelect={() => setSaveVideoOpen(true)}>
-                <Plus className="h-4 w-4" /> Add video
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem onSelect={() => setSaveVideoOpen(true)}>
+              <Plus className="h-4 w-4" /> Add video
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
               <ListVideo className="h-4 w-4" /> Add playlist
             </DropdownMenuItem>
@@ -357,13 +351,13 @@ function MyPlaylistsContent() {
         </DropdownMenu>
       </div>
 
-      {!isViewingOther && <QuickAddVideoDialog
+      <QuickAddVideoDialog
         ownerId={ownerId}
         playlists={playlists}
         open={saveVideoOpen}
         onOpenChange={setSaveVideoOpen}
         onSaved={load}
-      />}
+      />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
@@ -385,6 +379,12 @@ function MyPlaylistsContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ShareDialog
+        open={!!sharePlaylist}
+        onOpenChange={(open) => { if (!open) setSharePlaylist(null); }}
+        item={sharePlaylist ? { type: "playlist", playlist: sharePlaylist } : null}
+      />
     </AppShell>
   );
 }

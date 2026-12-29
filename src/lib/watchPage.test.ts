@@ -8,8 +8,8 @@ describe("getBackToPlaylistHref", () => {
     assert.equal(getBackToPlaylistHref("playlist-123", null), "/library");
   });
 
-  it("routes personal videos back to the owner's playlist editor", () => {
-    assert.equal(getBackToPlaylistHref("playlist-456", "owner-1"), "/playlists/playlist-456?owner=owner-1");
+  it("routes personal videos back to their playlist page", () => {
+    assert.equal(getBackToPlaylistHref("playlist-456", "owner-1"), "/playlists/playlist-456");
   });
 });
 

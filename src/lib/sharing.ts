@@ -1,14 +1,19 @@
-import type { ShareVisibility, ShareRecord, ShareExpiryOption } from "@/types";
+import type { ShareExpiryOption, ShareRecord } from "@/types";
 
 export interface ShareAccessContext {
   ownerUid: string;
-  visibility: ShareVisibility;
-  revokedAt: Date | { toDate?: () => Date } | null;
-  /** Optional — absent/undefined on shares created before this field
-   *  existed, which is treated identically to null ("never expires"). */
-  expiresAt?: Date | { toDate?: () => Date } | null;
+  linkEnabled: boolean;
+  /** Missing/null means the link never expires. */
+  linkExpiresAt?: unknown;
   token: string;
-  recipientUid?: string | null;
+  /** Lowercased emails that have a recipient document under this share. */
+  recipientEmails?: string[];
+}
+
+export interface ShareViewer {
+  uid?: string | null;
+  verifiedEmail?: string | null;
+  emailVerified?: boolean;
 }
 
 export function generateShareToken(): string {
@@ -33,9 +38,9 @@ export function generateShareToken(): string {
 }
 
 /** Coerces a Firestore Timestamp, plain Date, or null/undefined into a
- *  Date (or null) so revoked/expiry checks can compare consistently
- *  regardless of which shape the caller happens to be holding. */
-function toDateOrNull(value: unknown): Date | null {
+ *  Date (or null) so expiry checks compare consistently regardless of which
+ *  shape the caller happens to be holding. */
+export function shareTimeToDate(value: unknown): Date | null {
   if (value == null) return null;
 
   if (value instanceof Date) {
@@ -57,27 +62,30 @@ function toDateOrNull(value: unknown): Date | null {
     return null;
   }
 
-  // Non-null, non-object values (shouldn't normally occur, but mirrors
-  // firestore.rules' plain `!= null` comparison rather than silently
-  // treating them as "not revoked"/"not expired").
-  return value ? new Date() : null;
+  return null;
 }
 
-export function isShareRevoked(share: { revokedAt?: unknown }): boolean {
-  return toDateOrNull(share?.revokedAt) != null;
-}
-
-/** Mirrors firestore.rules' isShareExpired(): a missing/null expiresAt
- *  means "never expires"; a past expiresAt means the link should read the
- *  same as a revoked one. */
-export function isShareExpired(share: { expiresAt?: unknown }): boolean {
-  const expiresAt = toDateOrNull(share?.expiresAt);
+/** Mirrors firestore.rules' isShareLinkExpired(): a missing/null expiry means
+ *  the link never expires. */
+export function isShareLinkExpired(
+  share: { linkExpiresAt?: unknown },
+  now: number = Date.now(),
+): boolean {
+  const expiresAt = shareTimeToDate(share?.linkExpiresAt);
   if (!expiresAt) return false;
-  return expiresAt.getTime() < Date.now();
+  return expiresAt.getTime() <= now;
+}
+
+/** A link is usable only while enabled and unexpired. */
+export function isShareLinkLive(
+  share: { linkEnabled?: boolean; linkExpiresAt?: unknown },
+  now: number = Date.now(),
+): boolean {
+  return share.linkEnabled === true && !isShareLinkExpired(share, now);
 }
 
 /** Turns a ShareDialog "Expires" selection into the Date to persist as
- *  expiresAt ("never" clears it back to null). */
+ *  linkExpiresAt ("never" clears it back to null). */
 export function computeExpiresAt(option: ShareExpiryOption, from: Date = new Date()): Date | null {
   if (option === "never") return null;
   const hours = option === "1h" ? 1 : option === "24h" ? 24 : option === "7d" ? 7 * 24 : 30 * 24;
@@ -85,12 +93,9 @@ export function computeExpiresAt(option: ShareExpiryOption, from: Date = new Dat
 }
 
 /** Best-effort reverse mapping, used to preselect ShareDialog's "Expires"
- *  control when reopening a share that already has an expiry set. There's
- *  no exact inverse (a share could have any expiresAt, not just +7/+30
- *  days) so this buckets by days-remaining: <=7 days left shows "7d",
- *  otherwise "30d"; null/past shows "never". */
-export function shareExpiryOptionFromDate(expiresAt: unknown): ShareExpiryOption {
-  const date = toDateOrNull(expiresAt);
+ *  control when reopening a share that already has an expiry set. */
+export function shareExpiryOptionFromDate(linkExpiresAt: unknown): ShareExpiryOption {
+  const date = shareTimeToDate(linkExpiresAt);
   if (!date) return "never";
   const daysRemaining = (date.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
   if (daysRemaining <= 0) return "never";
@@ -99,34 +104,39 @@ export function shareExpiryOptionFromDate(expiresAt: unknown): ShareExpiryOption
   return daysRemaining <= 7 ? "7d" : "30d";
 }
 
-export function resolveShareVisibilityState(
-  currentRevokedAt: unknown,
-  nextVisibility: ShareVisibility,
-  revokeNow = false,
-): { visibility: ShareVisibility; revokedAt: Date | { toDate?: () => Date } | null } {
-  if (revokeNow) {
-    return { visibility: "private", revokedAt: new Date() };
-  }
-
-  if (nextVisibility === "private") {
-    return { visibility: "private", revokedAt: null };
-  }
-
-  return {
-    visibility: nextVisibility,
-    revokedAt: null,
-  };
+export function normalizeShareEmail(email: string): string {
+  return email.trim().toLowerCase();
 }
 
-export function canReadSharedItem(share: ShareAccessContext, viewerUid?: string | null): boolean {
+/** Owner display name stored on shares; never an email address. */
+export function normalizeShareOwnerName(name?: string | null): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed || trimmed.includes("@")) return "A Study Lamp user";
+  return trimmed;
+}
+
+export function isValidShareEmail(email: string): boolean {
+  const normalized = normalizeShareEmail(email);
+  return normalized.length > 0 && normalized.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
+}
+
+/** Client-side mirror of the access table in firestore.rules. The rules are
+ *  the security boundary; this helper keeps UI/tests consistent with them. */
+export function canReadSharedItem(
+  share: ShareAccessContext,
+  viewer?: ShareViewer | null,
+): boolean {
   if (!share.token || share.token.length < 20) return false;
-  if (isShareRevoked(share)) return false;
-  if (isShareExpired(share)) return false;
-  if (share.visibility === "private") return !!viewerUid && (viewerUid === share.ownerUid || viewerUid === share.recipientUid);
-  return true;
+  if (viewer?.uid && viewer.uid === share.ownerUid) return true;
+  if (isShareLinkLive(share)) return true;
+  if (viewer?.emailVerified && viewer.verifiedEmail) {
+    const email = normalizeShareEmail(viewer.verifiedEmail);
+    return (share.recipientEmails || []).some((recipient) => normalizeShareEmail(recipient) === email);
+  }
+  return false;
 }
 
-export function canManageShare(share: Pick<ShareAccessContext, "ownerUid">, viewerUid?: string | null): boolean {
+export function canManageShare(share: Pick<ShareRecord, "ownerUid">, viewerUid?: string | null): boolean {
   return !!viewerUid && viewerUid === share.ownerUid;
 }
 

@@ -14,10 +14,11 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getShareByToken } from "@/lib/firestore/shares";
+import { getMyShareRecipient, getShareByToken, isShareSyncError, syncShareChecked } from "@/lib/firestore/shares";
+import { ShareSyncNotice } from "@/components/share/ShareSyncNotice";
 import { createCategoryIfMissing } from "@/lib/firestore/categoriesTags";
 import { bulkAddVideosToPersonalPlaylist, createPersonalPlaylist, listPersonalPlaylists } from "@/lib/firestore/personalPlaylists";
-import { canReadSharedItem } from "@/lib/sharing";
+import { isNetworkOrUnavailableError, isPermissionDeniedError, READ_TIMEOUT_MS } from "@/lib/firestore/readThrough";
 import { detectVideoPlatform, extractExternalVideoId, getExternalWatchAction } from "@/lib/video-platforms";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -35,101 +36,303 @@ function formatPlatformLabel(platform?: VideoPlatform | null): string {
     facebook: "Facebook",
     vimeo: "Vimeo",
     generic: "Other",
-    google_drive: "Google Drive",   // ← add this
+    google_drive: "Google Drive",
   }[platform] || "Other";
 }
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("read-timeout")), timeoutMs);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "ready"; share: ShareRecord }
+  | { kind: "signed-out" }
+  | { kind: "pending" }
+  | { kind: "forbidden" }
+  | { kind: "forbidden-unverified" }
+  | { kind: "not-found" }
+  | { kind: "network" }
+  | { kind: "error" };
 
 export default function SharedItemPage() {
   const params = useParams<{ type: string; token: string }>();
   if (params.type === "note") return <SharedNoteView key={params.token} shareId={params.token} />;
-  return <SharedMediaPage />;
+  return <SharedMediaPage key={params.token || ""} />;
 }
 
 function SharedMediaPage() {
   const params = useParams<{ type: string; token: string }>();
+  const token = params?.token || "";
   const router = useRouter();
-  const { user } = useAuth();
-  const [share, setShare] = React.useState<ShareRecord | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const { user, loading: authLoading, emailVerified, refreshEmailVerified } = useAuth();
+  const [state, setState] = React.useState<LoadState>(() => (token ? { kind: "loading" } : { kind: "not-found" }));
+  const [reloadKey, setReloadKey] = React.useState(0);
+  const [verifying, setVerifying] = React.useState(false);
   const [selectedVideoIndex, setSelectedVideoIndex] = React.useState(0);
   const [personalPlaylists, setPersonalPlaylists] = React.useState<PersonalPlaylist[]>([]);
   const [addOpen, setAddOpen] = React.useState(false);
   const [targetPlaylistId, setTargetPlaylistId] = React.useState("");
   const [newPlaylistTitle, setNewPlaylistTitle] = React.useState("");
   const [adding, setAdding] = React.useState(false);
+  const [syncFailedPlaylistId, setSyncFailedPlaylistId] = React.useState<string | null>(null);
+  const [retryingSync, setRetryingSync] = React.useState(false);
 
   React.useEffect(() => {
+    if (authLoading || !token) return;
     let alive = true;
-    async function load() {
-      if (!params?.token) return;
-      const item = await getShareByToken(params.token);
-      if (!alive) return;
-      setShare(item);
-      setLoading(false);
-    }
-    load();
+    void (async () => {
+      try {
+        const item = await withTimeout(getShareByToken(token), READ_TIMEOUT_MS);
+        if (!alive) return;
+        if (!item) {
+          setState({ kind: "not-found" });
+          return;
+        }
+        if (user && item.ownerUid !== user.uid) {
+          let recipient = null;
+          try {
+            recipient = await withTimeout(getMyShareRecipient(token), READ_TIMEOUT_MS);
+          } catch {
+            // Not fatal: a live link can still be opened even if the recipient lookup fails.
+          }
+          if (!alive) return;
+          if (recipient?.status === "pending") {
+            setState({ kind: "pending" });
+            router.replace("/shared?tab=approval");
+            return;
+          }
+        }
+        setState({ kind: "ready", share: item });
+      } catch (error: unknown) {
+        if (!alive) return;
+        if (isPermissionDeniedError(error)) {
+          if (!user) setState({ kind: "signed-out" });
+          else if (!emailVerified) setState({ kind: "forbidden-unverified" });
+          else setState({ kind: "forbidden" });
+          return;
+        }
+        if (isNetworkOrUnavailableError(error) || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+          setState({ kind: "network" });
+          return;
+        }
+        setState({ kind: "error" });
+      }
+    })();
     return () => { alive = false; };
-  }, [params?.token]);
+  }, [authLoading, token, user, emailVerified, router, reloadKey]);
 
-  const canRead = share ? canReadSharedItem({
-    ownerUid: share.ownerUid,
-    visibility: share.visibility,
-    revokedAt: share.revokedAt as any,
-    token: share.shareToken,
-    recipientUid: share.recipientUid,
-  }, user?.uid) : false;
+  const readyShare = state.kind === "ready" ? state.share : null;
 
   React.useEffect(() => {
-    if (share?.recipientUid === user?.uid && share?.approvalStatus === "pending") router.replace("/shared?tab=approval");
-  }, [router, share, user?.uid]);
-
-  React.useEffect(() => {
-    if (!user || share?.entityType !== "playlist") return;
+    if (!user || readyShare?.entityType !== "playlist") return;
     listPersonalPlaylists(user.uid).then(setPersonalPlaylists).catch(() => { });
-  }, [share?.entityType, user]);
+  }, [readyShare?.entityType, user]);
+
+  async function handleRetrySync() {
+    if (!user || !syncFailedPlaylistId) return;
+    setRetryingSync(true);
+    try {
+      await syncShareChecked(user.uid, syncFailedPlaylistId);
+      setSyncFailedPlaylistId(null);
+      toast.success("Shared copy updated");
+    } catch (error: unknown) {
+      if (!isShareSyncError(error)) toast.error("Couldn't update the shared copy. Try again.");
+    } finally {
+      setRetryingSync(false);
+    }
+  }
 
   async function addSharedPlaylist() {
-    if (!user || !share || share.entityType !== "playlist" || !share.videos?.length) return;
+    if (!user || !readyShare || readyShare.entityType !== "playlist" || !readyShare.videos?.length) return;
     setAdding(true);
+    setSyncFailedPlaylistId(null);
+    let targetId = targetPlaylistId;
     try {
-      let playlistId = targetPlaylistId;
-      const importedPlaylistCategoryId = share.categoryName ? await createCategoryIfMissing(share.categoryName, user.uid) : null;
-      if (!playlistId) {
+      const importedPlaylistCategoryId = readyShare.categoryName ? await createCategoryIfMissing(readyShare.categoryName, user.uid) : null;
+      if (!targetId) {
         if (!newPlaylistTitle.trim()) {
           toast.error("Choose a playlist or enter a new playlist name.");
           return;
         }
-        playlistId = await createPersonalPlaylist(user.uid, newPlaylistTitle.trim(), share.description || "", "private", importedPlaylistCategoryId);
+        targetId = await createPersonalPlaylist(
+          user.uid,
+          newPlaylistTitle.trim(),
+          readyShare.description || "",
+          importedPlaylistCategoryId,
+          [],
+        );
       }
-      const added = await bulkAddVideosToPersonalPlaylist(user.uid, playlistId, await Promise.all(share.videos.map(async (video) => ({
-        title: video.title,
-        videoUrl: video.videoUrl,
-        youtubeVideoId: extractExternalVideoId(video.videoUrl || ""),
-        thumbnailUrl: video.thumbnailUrl || "",
-        durationSeconds: video.durationSeconds || undefined,
-        categoryId: video.categoryName ? await createCategoryIfMissing(video.categoryName, user.uid) : null,
-        platform: video.platform || detectVideoPlatform(video.videoUrl || "") || "generic",
-      }))));
-      toast.success(`${added} video${added === 1 ? "" : "s"} added to your playlist.`);
+      try {
+        const added = await bulkAddVideosToPersonalPlaylist(user.uid, targetId, await Promise.all(readyShare.videos.map(async (video) => ({
+          title: video.title,
+          videoUrl: video.videoUrl,
+          youtubeVideoId: extractExternalVideoId(video.videoUrl || ""),
+          thumbnailUrl: video.thumbnailUrl || "",
+          durationSeconds: video.durationSeconds || undefined,
+          categoryId: video.categoryName ? await createCategoryIfMissing(video.categoryName, user.uid) : null,
+          platform: video.platform || detectVideoPlatform(video.videoUrl || "") || "generic",
+        }))));
+        toast.success(`${added} video${added === 1 ? "" : "s"} added to your playlist.`);
+      } catch (error: unknown) {
+        if (!isShareSyncError(error)) throw error;
+        // The videos were added; only the target playlist's shared copy failed.
+        toast.success("Videos added to your playlist.");
+        setSyncFailedPlaylistId(error.playlistId || targetId);
+      }
       setAddOpen(false);
       setTargetPlaylistId("");
       setNewPlaylistTitle("");
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to add this shared playlist.");
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Unable to add this shared playlist."));
     } finally {
       setAdding(false);
     }
   }
 
-  if (loading) return <ShareShell authenticated={!!user}><div className="mx-auto max-w-3xl space-y-4"><Skeleton className="h-64 w-full rounded-lg" /><Skeleton className="h-10 w-1/3" /></div></ShareShell>;
-  if (!share || !canRead) return <ShareShell authenticated={!!user}><div className="mx-auto max-w-xl rounded-lg border border-dashed p-10 text-center"><h1 className="font-display text-2xl font-semibold">This share link is unavailable</h1><p className="mt-2 text-sm text-muted-foreground">The item may be private, revoked, or the token is invalid.</p><Link href="/library"><Button className="mt-4">Back to library</Button></Link></div></ShareShell>;
+  const authenticated = !!user;
+  const returnTo = `/share/${params?.type || ""}/${token}`;
+  const retry = () => {
+    setState({ kind: "loading" });
+    setReloadKey((key) => key + 1);
+  };
+
+  if (state.kind === "loading") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <div className="mx-auto max-w-3xl space-y-4">
+          <Skeleton className="h-64 w-full rounded-lg" />
+          <Skeleton className="h-10 w-1/3" />
+        </div>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "signed-out") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="Sign in to open"
+          description="This item was shared with specific people. Sign in with the email address that was invited to open it."
+        >
+          <Button asChild><Link href={`/login?returnTo=${encodeURIComponent(returnTo)}`}>Sign in</Link></Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "pending") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="Waiting for approval"
+          description="Accept this share in Shared to open it."
+        >
+          <Button asChild><Link href="/shared?tab=approval">Go to Shared</Link></Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "forbidden-unverified") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="Verify your email to open"
+          description="This item was shared with your email address. Verify it, then open this link again."
+        >
+          <Button
+            type="button"
+            loading={verifying}
+            loadingText="Checking…"
+            onClick={async () => {
+              setVerifying(true);
+              try {
+                await refreshEmailVerified();
+                retry();
+              } finally {
+                setVerifying(false);
+              }
+            }}
+          >
+            I&apos;ve verified — try again
+          </Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "forbidden") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="You don't have access to this item"
+          description="Ask the owner to share it with your email address, or open a link that hasn't expired."
+        >
+          <Button asChild variant="outline"><Link href="/shared">Go to Shared</Link></Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "not-found") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="This share link is unavailable"
+          description="The item may have been unshared, or the link is invalid."
+        >
+          <Button asChild variant="outline"><Link href="/">Go to home</Link></Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "network") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="Couldn't reach the server"
+          description="Check your connection and try again."
+        >
+          <Button type="button" onClick={retry}>Try again</Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  if (state.kind === "error") {
+    return (
+      <ShareShell authenticated={authenticated}>
+        <MessageCard
+          title="This share couldn't be opened"
+          description="Something went wrong while loading this share. Try again."
+        >
+          <Button type="button" onClick={retry}>Try again</Button>
+        </MessageCard>
+      </ShareShell>
+    );
+  }
+
+  const share = state.share;
 
   if (share.entityType === "video") {
     const externalWatchAction = getExternalWatchAction(share.videoUrl || "");
     const youtubeVideoId = extractExternalVideoId(share.videoUrl || "");
 
     return (
-      <ShareShell authenticated={!!user}>
+      <ShareShell authenticated={authenticated}>
         <div className="mx-auto max-w-4xl space-y-5">
           <Button variant="ghost" size="sm" onClick={() => router.back()}><ArrowLeft /> Back</Button>
           <Card className="overflow-hidden border-0 shadow-sm">
@@ -137,7 +340,6 @@ function SharedMediaPage() {
 
             <div className="space-y-5 p-5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">{share.visibility === "public" ? "Public" : share.visibility === "unlisted" ? "Anyone with link" : "Private"}</Badge>
                 <Badge variant="outline">{formatPlatformLabel(share.platform)}</Badge>
               </div>
 
@@ -146,10 +348,11 @@ function SharedMediaPage() {
                 <h1 className="font-display text-3xl font-semibold leading-tight">{share.title}</h1>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                {share.platform && <span>Platform: {formatPlatformLabel(share.platform)}</span>}
-                {share.creatorName && <span>Creator: {share.creatorName}</span>}
-              </div>
+              {share.ownerName && (
+                <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                  <span>Shared by {share.ownerName}</span>
+                </div>
+              )}
 
               {share.description && (
                 <div className="rounded-lg border bg-muted/30 p-4 text-sm leading-6 text-foreground/90">
@@ -175,8 +378,11 @@ function SharedMediaPage() {
   }
 
   return (
-    <ShareShell authenticated={!!user}>
+    <ShareShell authenticated={authenticated}>
       <div id="shared-playlist-top" className="mx-auto max-w-5xl space-y-5">
+        {syncFailedPlaylistId && (
+          <ShareSyncNotice onRetry={handleRetrySync} retrying={retryingSync} />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.back()}><ArrowLeft /> Back</Button>
           {user && <Button onClick={() => setAddOpen(true)}><Download /> Add to my playlists</Button>}
@@ -187,20 +393,13 @@ function SharedMediaPage() {
             <div className="relative space-y-3">
               <Badge variant="secondary">Shared playlist</Badge>
               <h1 className="max-w-3xl font-display text-3xl font-semibold tracking-tight sm:text-4xl">{share.title}</h1>
-              <p className="text-sm text-muted-foreground">{share.videos?.length ?? 0} videos · Select a lesson below to start watching.</p>
+              <p className="text-sm text-muted-foreground">
+                {share.ownerName ? `Shared by ${share.ownerName} · ` : ""}{share.videos?.length ?? 0} videos · Select a lesson below to start watching.
+              </p>
             </div>
           </div>
 
           <div className="space-y-6 p-5 sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-2">
-                <Badge variant="secondary">{share.visibility === "public" ? "Public" : share.visibility === "unlisted" ? "Anyone with link" : "Private"}</Badge>
-              </div>
-              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                {share.videos?.length ?? 0} videos
-              </div>
-            </div>
-
             {share.description && (
               <div className="rounded-lg border bg-muted/30 p-4 text-sm leading-6 text-foreground/90">
                 {share.description}
@@ -290,10 +489,26 @@ function SharedMediaPage() {
               <Input value={newPlaylistTitle} onChange={(event) => setNewPlaylistTitle(event.target.value)} placeholder={share.title} />
             </div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={addSharedPlaylist} disabled={adding}>{adding ? "Adding..." : "Add playlist"}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={addSharedPlaylist} disabled={adding} loading={adding} loadingText="Adding…">Add playlist</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </ShareShell>
+  );
+}
+
+function MessageCard({
+  title, description, children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mx-auto max-w-xl rounded-lg border border-dashed p-10 text-center">
+      <h1 className="font-display text-2xl font-semibold">{title}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">{children}</div>
+    </div>
   );
 }
 

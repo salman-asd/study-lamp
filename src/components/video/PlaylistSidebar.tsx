@@ -11,13 +11,14 @@ interface PlaylistSidebarProps {
   videos: Array<Video | PersonalVideo>;
   currentVideoId: string;
   playlistId: string;
-  ownerId?: string | null;
+  /** True when the videos belong to a personal playlist (links to the personal watch page). */
+  personal?: boolean;
   title?: string | null;
   watchStates?: Record<string, Pick<UserVideoState, "status" | "watchedPercentage" | "currentPositionSeconds">>;
   className?: string;
 }
 
-export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, title, watchStates, className }: PlaylistSidebarProps) {
+export function PlaylistSidebar({ videos, currentVideoId, playlistId, personal, title, watchStates, className }: PlaylistSidebarProps) {
   const listRef = React.useRef<HTMLOListElement>(null);
   const currentIndex = videos.findIndex((video) => video.id === currentVideoId);
   const totalDurationSeconds = videos.reduce((total, video) => total + positiveSeconds(video.durationSeconds), 0);
@@ -60,7 +61,7 @@ export function PlaylistSidebar({ videos, currentVideoId, playlistId, ownerId, t
           return (
             <li key={video.id}>
               <Link
-                href={getVideoHref(video.id, playlistId, ownerId)}
+                href={getVideoHref(video.id, playlistId, personal)}
                 aria-current={isActive ? "true" : undefined}
                 className={cn(
                   "flex items-center gap-2.5 rounded-lg p-2 transition-colors",
@@ -109,7 +110,7 @@ function formatPlaylistDuration(seconds: number): string {
   return seconds > 0 ? formatDuration(seconds) : "0:00";
 }
 
-function getVideoHref(videoId: string, playlistId: string, ownerId?: string | null) {
-  if (ownerId) return `/playlists/${playlistId}/${videoId}?owner=${ownerId}`;
+function getVideoHref(videoId: string, playlistId: string, personal?: boolean) {
+  if (personal) return `/playlists/${playlistId}/${videoId}`;
   return `/video/${videoId}?playlist=${playlistId}`;
 }

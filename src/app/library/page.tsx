@@ -16,18 +16,24 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FilterChip } from "@/components/shared/FilterChip";
 import { listAllPersonalVideos } from "@/lib/firestore/personalPlaylists";
-import { listSharesForRecipient } from "@/lib/firestore/shares";
+import { isShareSyncError, listSharedWithMe, syncShareChecked } from "@/lib/firestore/shares";
 import { getAllUserVideoStates } from "@/lib/firestore/userVideoState";
 import { listCategories, listTags } from "@/lib/firestore/categoriesTags";
 import { personalVideoToVideoWithState } from "@/lib/personalVideoAdapter";
 import { applySort } from "@/lib/filterSort";
 import { useThumbnailHealing } from "@/hooks/useThumbnailHealing";
 import { useIncrementalList } from "@/hooks/useIncrementalList";
-import type { Category, ShareRecord, SortOption, Tag, VideoPlatform, VideoWithState } from "@/types";
+import { ShareSyncNotice } from "@/components/share/ShareSyncNotice";
+import type { Timestamp } from "firebase/firestore";
+import type {
+  Category, FirestoreTimeValue, ShareRecord, SharedWithMe, ShareVideoSnapshot,
+  SortOption, Tag, VideoPlatform, VideoWithState,
+} from "@/types";
 import { VIDEO_PLATFORMS } from "@/types";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { getConnectivityState } from "@/lib/offline/connectivity";
+import { toast } from "sonner";
 
 type DiscoverySource = "personal" | "shared";
 const SOURCE_LABELS: Record<DiscoverySource, string> = { personal: "Your Playlists", shared: "Shared to me" };
@@ -44,6 +50,8 @@ function LibraryContent() {
   const [tagList, setTagList] = React.useState<Tag[]>([]);
   const [fromCache, setFromCache] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
+  const [syncFailedPlaylists, setSyncFailedPlaylists] = React.useState<string[]>([]);
+  const [retryingSync, setRetryingSync] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<SortOption>("recently-added");
   const [platform, setPlatform] = React.useState<VideoPlatform | "all">("all");
@@ -60,17 +68,20 @@ function LibraryContent() {
     if (!user) return;
     setLoading(true);
     try {
-      const [personalVideos, acceptedShares, _states, nextCategories, nextTags] = await Promise.all([
+      const sharedPromise: Promise<SharedWithMe[]> = user.emailVerified && user.email
+        ? listSharedWithMe(user.email).catch(() => [] as SharedWithMe[])
+        : Promise.resolve([] as SharedWithMe[]);
+      const [personalVideos, sharedWithMe, _states, nextCategories, nextTags] = await Promise.all([
         listAllPersonalVideos(user.uid),
-        listSharesForRecipient(user.uid),
+        sharedPromise,
         getAllUserVideoStates(user.uid),
         listCategories(user.uid).catch(() => [] as Category[]),
         listTags().catch(() => [] as Tag[]),
       ]);
       const personal = personalVideos.map(personalVideoToVideoWithState);
       const shared: VideoWithState[] = [];
-      acceptedShares.filter((share) => share.approvalStatus === "accepted").forEach((share) => {
-        if (share.entityType === "video" && share.videoUrl) shared.push(sharedVideoFromRecord(share, share));
+      sharedWithMe.filter((item) => item.recipient.status === "accepted").forEach(({ share }) => {
+        if (share.entityType === "video" && share.videoUrl) shared.push(sharedVideoFromRecord(share));
         else (share.videos || []).forEach((video) => shared.push(sharedVideoFromRecord(share, video)));
       });
 
@@ -120,7 +131,29 @@ function LibraryContent() {
   // (see lib/thumbnailHealing.ts).
   useThumbnailHealing(user, visible, (videoUrl, thumbnailUrl) => {
     setVideos((current) => current.map((v) => (v.videoUrl === videoUrl ? { ...v, thumbnailUrl } : v)));
+  }, (playlistId) => {
+    setSyncFailedPlaylists((current) => current.includes(playlistId) ? current : [...current, playlistId]);
   });
+
+  async function handleRetrySync() {
+    if (!user) return;
+    setRetryingSync(true);
+    try {
+      const stillFailed: string[] = [];
+      for (const playlistId of syncFailedPlaylists) {
+        try {
+          await syncShareChecked(user.uid, playlistId);
+        } catch (error: unknown) {
+          stillFailed.push(playlistId);
+          if (!isShareSyncError(error)) toast.error("Couldn't update the shared copy. Try again.");
+        }
+      }
+      setSyncFailedPlaylists(stillFailed);
+      if (stillFailed.length === 0) toast.success("Shared copy updated");
+    } finally {
+      setRetryingSync(false);
+    }
+  }
 
   const sourceFiltered = !sources.personal || !sources.shared;
   const activeFilterCount =
@@ -146,6 +179,9 @@ function LibraryContent() {
           info={<p>Search and discover videos you can access. Manage them from Playlists or Shared.</p>}
           badge={<OfflineCopyBadge fromCache={fromCache} />}
         />
+        {syncFailedPlaylists.length > 0 && (
+          <ShareSyncNotice onRetry={handleRetrySync} retrying={retryingSync} className="mb-3" />
+        )}
 
         {/* Toolbar: search + sort stay visible; extra filters live in one Filters popover (matching Playlists). */}
         <div className="space-y-3">
@@ -295,22 +331,30 @@ function LibraryContent() {
   );
 }
 
-function sharedVideoFromRecord(share: ShareRecord, video: ShareRecord | NonNullable<ShareRecord["videos"]>[number]): VideoWithState {
-  const isRecord = "entityType" in video;
+function asTimestamp(value: FirestoreTimeValue): Timestamp | null {
+  if (value && typeof value === "object" && "toDate" in value) {
+    const maybe = value as { toDate?: unknown };
+    if (typeof maybe.toDate === "function") return value as Timestamp;
+  }
+  return null;
+}
+
+function sharedVideoFromRecord(share: ShareRecord, snapshot?: ShareVideoSnapshot): VideoWithState {
+  const isPlaylist = share.entityType === "playlist";
   return {
-    id: isRecord ? video.entityId : video.id,
-    playlistId: share.entityId,
-    title: video.title,
-    videoUrl: video.videoUrl || "",
-    thumbnailUrl: video.thumbnailUrl || "",
-    durationSeconds: isRecord ? undefined : video.durationSeconds || undefined,
-    platform: isRecord ? video.platform || undefined : video.platform,
+    id: isPlaylist ? snapshot?.id || share.entityId : share.entityId,
+    playlistId: share.playlistId,
+    title: isPlaylist ? snapshot?.title || "Untitled" : share.title || "Untitled",
+    videoUrl: isPlaylist ? snapshot?.videoUrl || "" : share.videoUrl || "",
+    thumbnailUrl: (isPlaylist ? snapshot?.thumbnailUrl : share.thumbnailUrl) || "",
+    durationSeconds: isPlaylist ? snapshot?.durationSeconds || undefined : undefined,
+    platform: isPlaylist ? snapshot?.platform : share.platform || undefined,
     order: 0,
-    createdAt: (share.createdAt as any) || null,
-    updatedAt: (share.updatedAt as any) || null,
-    playlistTitle: share.entityType === "playlist" ? share.title : undefined,
+    createdAt: asTimestamp(share.createdAt),
+    updatedAt: asTimestamp(share.updatedAt),
+    playlistTitle: isPlaylist ? share.title : undefined,
     source: "shared",
-    shareToken: share.shareToken,
+    shareToken: share.id,
     shareEntityType: share.entityType,
     state: null,
   };

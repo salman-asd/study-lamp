@@ -45,7 +45,9 @@ import { toSummaryHtml } from "@/lib/summaryHtml";
 import { calculateProgress, shouldPersistProgress } from "@/lib/watchProgress";
 import type { PersonalVideo, PriorityLevel, QuizQuestion } from "@/types";
 import { toast } from "sonner";
-import { getBackToPlaylistHref } from "@/lib/watchPage";
+import { SharedBadge } from "@/components/share/SharedBadge";
+import { ShareDialog } from "@/components/share/ShareDialog";
+import { useMyShares } from "@/components/share/MySharesProvider";
 import { trackLearningEvent } from "@/lib/analytics";
 import { usePlan } from "@/components/plan/PlanProvider";
 import { PlanSuggestions } from "@/components/plan/PlanSuggestions";
@@ -75,8 +77,8 @@ function PersonalVideoContent() {
   const plan = usePlan();
   const confirm = useConfirm();
   const { language, languageForRequest, setLanguage, languageReady } = useAiLanguage();
-  const ownerId = searchParams.get("owner") || user?.uid || "";
-  const isViewingOther = ownerId !== user?.uid;
+  const { getShare } = useMyShares();
+  const ownerId = user?.uid || "";
   const autoPlayRequested = searchParams.get("autoplay") === "1";
 
   const [video, setVideo] = React.useState<PersonalVideo | null>(null);
@@ -98,6 +100,7 @@ function PersonalVideoContent() {
   const [quizSubmitted, setQuizSubmitted] = React.useState(false);
   const [quizResult, setQuizResult] = React.useState<{ score: number; total: number } | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [shareOpen, setShareOpen] = React.useState(false);
   // ?t=<seconds> from a Saved-page moment: seek there once and keep it out of resume progress.
   const startAtParam = React.useMemo(() => parseStartSeconds(searchParams.get("t")), [searchParams]);
   const [seekTarget, setSeekTarget] = React.useState<number | null>(startAtParam);
@@ -134,15 +137,15 @@ function PersonalVideoContent() {
     let results;
     try {
       results = await Promise.all([
-      getPersonalVideo(ownerId, playlistId, videoId),
-      listPersonalVideos(ownerId, playlistId),
-      getNote(ownerId, noteKey(videoId), { allowPreview: isViewingOther }),
-      getSummary(ownerId, noteKey(videoId), { allowPreview: isViewingOther }),
-      getPersonalPlaylist(ownerId, playlistId),
-      getTranscript(ownerId, noteKey(videoId), { allowPreview: isViewingOther }),
-    ]);
-    } catch (error: any) {
-      toast.error(error?.message || "Failed to load this video.");
+        getPersonalVideo(ownerId, playlistId, videoId),
+        listPersonalVideos(ownerId, playlistId),
+        getNote(ownerId, noteKey(videoId)),
+        getSummary(ownerId, noteKey(videoId)),
+        getPersonalPlaylist(ownerId, playlistId),
+        getTranscript(ownerId, noteKey(videoId)),
+      ]);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error && error.message ? error.message : "Failed to load this video.");
       setLoading(false);
       return;
     }
@@ -155,7 +158,7 @@ function PersonalVideoContent() {
     setAutoPlay(!!pl?.autoPlay);
     setTranscript(tr?.content || "");
     setLoading(false);
-  }, [mounted, ownerId, playlistId, videoId, isViewingOther]);
+  }, [mounted, ownerId, playlistId, videoId]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -214,7 +217,7 @@ function PersonalVideoContent() {
   }
 
   async function handleGenerateQuiz() {
-    if (!user || isViewingOther || !video || quizLoading || !languageReady) return;
+    if (!user || !video || quizLoading || !languageReady) return;
     setQuizLoading(true);
     try {
       const idToken = await user.getIdToken();
@@ -267,27 +270,20 @@ function PersonalVideoContent() {
   }
 
   const moments = useVideoMoments({
-    uid: isViewingOther ? undefined : user?.uid,
+    uid: user?.uid,
     videoId,
     playlistId,
-    readOnly: isViewingOther,
     fallbackSeconds: seekTarget ?? video?.currentPositionSeconds ?? 0,
     durationSeconds: video?.durationSeconds ?? null,
   });
 
   async function handleAddMoment(seconds: number, label: string) {
-    if (!user || !video || isViewingOther) return;
+    if (!user || !video) return;
     await addVideoBookmark(user.uid, { videoId: video.id, seconds, label, playlistId });
   }
 
-  // Deliberately restricted to the owner viewing their own video: this
-  // route always uses the *caller's* Gemini connection (see
-  // src/app/api/ai/summary/route.ts), so an admin viewing someone else's
-  // personal video (isViewingOther) would otherwise spend their own AI
-  // quota to write into a student's private summary — outside what Phase 5
-  // is meant to cover.
   async function handleGenerateSummary() {
-    if (!user || isViewingOther || !video || generatingSummary || !languageReady) return;
+    if (!user || !video || generatingSummary || !languageReady) return;
     if (summary.trim() && !(await confirm({
       title: "Replace summary?",
       description: "Replace your current summary with an AI-generated starter draft? This can't be undone.",
@@ -320,11 +316,10 @@ function PersonalVideoContent() {
   const index = playlistVideos.findIndex((v) => v.id === videoId);
   const prev = index > 0 ? playlistVideos[index - 1] : null;
   const next = index >= 0 && index < playlistVideos.length - 1 ? playlistVideos[index + 1] : null;
-  const suffix = isViewingOther ? `?owner=${ownerId}` : "";
   // Keyboard: Shift+N / Shift+P go to the next / previous video of the playlist.
-  useShortcutHandler("video.next", next ? () => router.push(`/playlists/${playlistId}/${next.id}${suffix}`) : null);
-  useShortcutHandler("video.prev", prev ? () => router.push(`/playlists/${playlistId}/${prev.id}${suffix}`) : null);
-  const backToPlaylistHref = getBackToPlaylistHref(playlistId, ownerId || null);
+  useShortcutHandler("video.next", next ? () => router.push(`/playlists/${playlistId}/${next.id}`) : null);
+  useShortcutHandler("video.prev", prev ? () => router.push(`/playlists/${playlistId}/${prev.id}`) : null);
+  const backToPlaylistHref = `/playlists/${playlistId}`;
   const watch = useWatchLink(video?.videoUrl || "", video?.youtubeVideoId, video?.status === "completed" ? 0 : video?.currentPositionSeconds || 0);
 
   async function handleProgress(cur: number, dur: number, force = false) {
@@ -360,7 +355,7 @@ function PersonalVideoContent() {
     lastProgressSaveRef.current = Date.now();
     previousProgressRef.current = finalSeconds;
     setVideo((v) => (v ? { ...v, status: "completed", currentPositionSeconds: finalSeconds, watchedPercentage: 100 } : v));
-    if (user && !isViewingOther) {
+    if (user) {
       void trackLearningEvent(user.uid, "video_completed", { videoId: video.id, playlistId });
       plan.emit({
         type: "video-completed",
@@ -372,8 +367,7 @@ function PersonalVideoContent() {
 
     if (autoPlay && next) {
       toast.success(`Completed. Starting "${next.title}" next.`);
-      const nextSuffix = isViewingOther ? `?owner=${ownerId}&autoplay=1` : "?autoplay=1";
-      router.push(`/playlists/${playlistId}/${next.id}${nextSuffix}`);
+      router.push(`/playlists/${playlistId}/${next.id}?autoplay=1`);
     } else {
       toast.success("Nice work — video completed!");
     }
@@ -404,7 +398,7 @@ function PersonalVideoContent() {
     const nextVal = video.status !== "completed";
     await setPersonalVideoWatched(ownerId, playlistId, video.id, nextVal);
     setVideo((v) => (v ? { ...v, status: nextVal ? "completed" : "not_started", watchedPercentage: nextVal ? 100 : 0 } : v));
-    if (nextVal && user && !isViewingOther) {
+    if (nextVal && user) {
       plan.emit({
         type: "video-completed",
         categoryId: video.categoryId ?? undefined,
@@ -455,10 +449,11 @@ function PersonalVideoContent() {
       videos={playlistItems}
       currentVideoId={video.id}
       playlistId={playlistId}
-      ownerId={ownerId}
+      personal
       title={playlistTitle}
     />
   ) : null;
+  const videoShare = getShare("video", video.id);
 
   return (
     <AppShell>
@@ -489,17 +484,22 @@ function PersonalVideoContent() {
             />
           )
         }
-        title={<CollapsibleTitle key={video.id} title={video.title} icon={<Lock className="mt-1.5 h-4 w-4 shrink-0 text-accent" />} />}
+        title={
+          <div className="space-y-1">
+            <CollapsibleTitle key={video.id} title={video.title} icon={<Lock className="mt-1.5 h-4 w-4 shrink-0 text-accent" />} />
+            <SharedBadge share={videoShare} onClick={() => setShareOpen(true)} />
+          </div>
+        }
         durationSeconds={video.durationSeconds}
         percent={video.watchedPercentage || 0}
         completed={video.status === "completed"}
-        metaNote={isViewingOther ? "Personal video (viewing as admin)" : "Personal video"}
+        metaNote="Personal video"
         navigation={
           <VideoNavigation
             hasPrevious={!!prev}
             hasNext={!!next}
-            onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}${suffix}`)}
-            onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}${suffix}`)}
+            onPrevious={() => prev && router.push(`/playlists/${playlistId}/${prev.id}`)}
+            onNext={() => next && router.push(`/playlists/${playlistId}/${next.id}`)}
           />
         }
         actions={
@@ -509,6 +509,7 @@ function PersonalVideoContent() {
             priority={video.priority}
             isCompleted={video.status === "completed"}
             watch={watch}
+            onShare={() => setShareOpen(true)}
             onToggleFavorite={handleToggleFavorite}
             onToggleWatchLater={handleToggleWatchLater}
             onSetPriority={handleSetPriority}
@@ -529,9 +530,9 @@ function PersonalVideoContent() {
               <>
                 <SummaryPane
                   key={videoId}
-                  defaultMode="preview" readOnly={isViewingOther}
+                  defaultMode="preview"
                   showModeLabel={false}
-                  toolbarActions={!isViewingOther ? (
+                  toolbarActions={(
                     <div className="ml-auto inline-flex h-6 shrink-0 items-center gap-1">
                       <OfflineGuard reason="AI summary needs an internet connection">
                         <Button
@@ -556,21 +557,19 @@ function PersonalVideoContent() {
                         />
                       </div>
                     </div>
-                  ) : undefined}
+                  )}
                   value={summary}
                   onChange={handleSummaryChange}
                   placeholder="Write your own summary…"
                 />
-                {!isViewingOther && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    AI uses this video&apos;s transcript (YouTube captions, or one you provide) to draft a summary,
-                    key points, and topics.
-                  </p>
-                )}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  AI uses this video&apos;s transcript (YouTube captions, or one you provide) to draft a summary,
+                  key points, and topics.
+                </p>
               </>
             ),
           },
-          ...(!isViewingOther && (!video?.youtubeVideoId || transcriptPrompt !== null)
+          ...((!video?.youtubeVideoId || transcriptPrompt !== null)
             ? [{
                 value: "transcript",
                 label: "Transcript",
@@ -628,9 +627,9 @@ function PersonalVideoContent() {
             content: (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  {!isViewingOther && <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || quizLoading} />}
+                  <AiLanguagePicker value={language} onChange={setLanguage} disabled={!languageReady || quizLoading} />
                   <OfflineGuard reason="Generating a quiz needs an internet connection">
-                    <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady || isViewingOther} loading={quizLoading} loadingText="Generating…">
+                    <Button variant="outline" size="sm" onClick={handleGenerateQuiz} disabled={!languageReady} loading={quizLoading} loadingText="Generating…">
                       {quizQuestions.length ? "Generate a new quiz" : "Generate quiz"}
                     </Button>
                   </OfflineGuard>
@@ -706,8 +705,7 @@ function PersonalVideoContent() {
                 moments={moments.moments}
                 saving={moments.saving}
                 justAddedId={moments.justAddedId}
-                readOnly={isViewingOther}
-                fallbackHrefFor={(seconds) => `/playlists/${playlistId}/${video.id}${isViewingOther ? `?owner=${ownerId}&` : "?"}t=${seconds}`}
+                fallbackHrefFor={(seconds) => `/playlists/${playlistId}/${video.id}?t=${seconds}`}
                 onBookmarkNow={() => { void moments.bookmarkNow(); }}
                 onAddManual={handleAddMoment}
                 onRename={moments.rename}
@@ -716,6 +714,25 @@ function PersonalVideoContent() {
             ),
           },
         ]}
+      />
+      <ShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        item={{
+          type: "video",
+          video: {
+            id: video.id,
+            playlistId,
+            title: video.title,
+            videoUrl: video.videoUrl,
+            thumbnailUrl: video.thumbnailUrl,
+            description: video.description,
+            categoryId: video.categoryId,
+            platform: video.platform,
+            durationSeconds: video.durationSeconds,
+            ownerId: video.ownerId,
+          },
+        }}
       />
     </AppShell>
   );

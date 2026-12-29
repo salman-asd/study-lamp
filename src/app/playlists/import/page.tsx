@@ -17,6 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   createPersonalPlaylist, listPersonalPlaylists, bulkAddVideosToPersonalPlaylist,
 } from "@/lib/firestore/personalPlaylists";
+import { isShareSyncError, syncShareChecked } from "@/lib/firestore/shares";
+import { ShareSyncNotice } from "@/components/share/ShareSyncNotice";
 import { detectExternalPlaylistProvider } from "@/lib/video-platforms/playlist";
 import type { PersonalPlaylist, VideoPlatform } from "@/types";
 import { ArrowLeft, Youtube, Facebook, Upload, CheckCircle2, Link2 } from "lucide-react";
@@ -75,6 +77,8 @@ function ImportContent() {
   const [newPlaylistTitle, setNewPlaylistTitle] = React.useState("");
   const [importing, setImporting] = React.useState(false);
   const [result, setResult] = React.useState<{ imported: number; duplicates: number } | null>(null);
+  const [syncFailedPlaylistId, setSyncFailedPlaylistId] = React.useState<string | null>(null);
+  const [retryingSync, setRetryingSync] = React.useState(false);
 
   React.useEffect(() => {
     if (!user?.uid) return;
@@ -135,10 +139,18 @@ function ImportContent() {
         sourceUrl: data.sourceUrl || trimmed,
         totalVideos: Number(data.totalVideos ?? data.videos?.length ?? 0),
         unavailableCount: Number(data.unavailableCount ?? 0),
-        videos: Array.isArray(data.videos) ? data.videos.map((video: any) => ({
-          title: video.title,
+        videos: Array.isArray(data.videos) ? data.videos.map((video: {
+          title?: string;
+          youtubeVideoId?: string | null;
+          videoUrl?: string;
+          thumbnailUrl?: string;
+          durationSeconds?: number | null;
+          platform?: string;
+          order?: number;
+        }) => ({
+          title: video.title || "Untitled video",
           youtubeVideoId: video.youtubeVideoId || null,
-          videoUrl: video.videoUrl,
+          videoUrl: video.videoUrl || "",
           thumbnailUrl: video.thumbnailUrl || "",
           durationSeconds: typeof video.durationSeconds === "number" ? video.durationSeconds : null,
           platform: (video.platform || "generic") as VideoPlatform,
@@ -149,11 +161,25 @@ function ImportContent() {
       setPreview(nextPreview);
       setNewPlaylistTitle(nextPreview.title);
       toast.success(`Found ${nextPreview.videos.length} available videos`);
-    } catch (e: any) {
+    } catch (e: unknown) {
       setPreview(null);
-      setError(e.message || "Failed to fetch playlist");
+      setError(e instanceof Error ? e.message : "Failed to fetch playlist");
     } finally {
       setFetching(false);
+    }
+  }
+
+  async function handleRetrySync() {
+    if (!user || !syncFailedPlaylistId) return;
+    setRetryingSync(true);
+    try {
+      await syncShareChecked(user.uid, syncFailedPlaylistId);
+      setSyncFailedPlaylistId(null);
+      toast.success("Shared copy updated");
+    } catch (error: unknown) {
+      if (!isShareSyncError(error)) toast.error("Couldn't update the shared copy. Try again.");
+    } finally {
+      setRetryingSync(false);
     }
   }
 
@@ -161,40 +187,57 @@ function ImportContent() {
     if (!user || !preview || preview.videos.length === 0) return;
     setImporting(true);
     setError(null);
+    setSyncFailedPlaylistId(null);
 
     try {
       let playlistId = targetPlaylistId;
       if (!playlistId) {
         const playlistName = newPlaylistTitle.trim() || preview.title.trim() || "Imported Playlist";
-        playlistId = await createPersonalPlaylist(user.uid, playlistName, preview.description, "private");
+        playlistId = await createPersonalPlaylist(user.uid, playlistName, preview.description);
       }
 
-      const imported = await bulkAddVideosToPersonalPlaylist(
-        user.uid,
-        playlistId,
-        preview.videos.map((video) => ({
-          title: video.title,
-          videoUrl: video.videoUrl,
-          youtubeVideoId: video.youtubeVideoId,
-          thumbnailUrl: video.thumbnailUrl,
-          durationSeconds: video.durationSeconds ?? undefined,
-          platform: video.platform,
-        }))
-      );
-      const duplicates = preview.videos.length - imported;
+      let committed = false;
+      try {
+        const imported = await bulkAddVideosToPersonalPlaylist(
+          user.uid,
+          playlistId,
+          preview.videos.map((video) => ({
+            title: video.title,
+            videoUrl: video.videoUrl,
+            youtubeVideoId: video.youtubeVideoId,
+            thumbnailUrl: video.thumbnailUrl,
+            durationSeconds: video.durationSeconds ?? undefined,
+            platform: video.platform,
+          }))
+        );
+        const duplicates = preview.videos.length - imported;
 
-      setResult({ imported, duplicates });
-      toast.success(`Imported ${imported} videos${duplicates ? ` (${duplicates} already existed)` : ""}`);
+        setResult({ imported, duplicates });
+        toast.success(`Imported ${imported} videos${duplicates ? ` (${duplicates} already existed)` : ""}`);
+        committed = true;
+      } catch (e: unknown) {
+        if (!isShareSyncError(e)) throw e;
+        // Videos were saved; only the shared copy of the target playlist failed.
+        committed = true;
+        toast.success("Import finished");
+        setSyncFailedPlaylistId(e.playlistId || playlistId);
+      }
 
-      // Reflect the (possibly newly created) target playlist in the picker
-      // and clear the preview so a second import starts clean.
-      const refreshed = await listPersonalPlaylists(user.uid);
-      setPlaylists(refreshed);
-      setTargetPlaylistId(playlistId);
-      setPreview(null);
-      setUrl("");
-    } catch (e: any) {
-      setError(e.message || "Import failed. Please try again.");
+      if (committed) {
+        // Reflect the (possibly newly created) target playlist in the picker
+        // and clear the preview so a second import starts clean.
+        try {
+          const refreshed = await listPersonalPlaylists(user.uid);
+          setPlaylists(refreshed);
+        } catch {
+          // Best effort: the import itself already committed.
+        }
+        setTargetPlaylistId(playlistId);
+        setPreview(null);
+        setUrl("");
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Import failed. Please try again.");
     } finally {
       setImporting(false);
     }
@@ -237,6 +280,10 @@ function ImportContent() {
             {error && <p className="text-sm text-destructive">{error}</p>}
           </CardContent>
         </Card>
+
+        {syncFailedPlaylistId && (
+          <ShareSyncNotice onRetry={handleRetrySync} retrying={retryingSync} />
+        )}
 
         {result && (
           <Card className="border-accent/30 bg-accent/5">

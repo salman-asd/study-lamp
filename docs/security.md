@@ -171,6 +171,33 @@ and render so no unvalidated user string ever reaches an inline `style` attribut
 to Firebase. New note content is still encrypted exactly as above; reading mode does not change the
 encryption path.
 
+## 2e. Personal videos, playlists and explicit sharing
+
+A personal video or playlist under `users/{uid}/personalPlaylists/**` is **owner-only**. This is not a visibility setting: there is no public, unlisted or private flag, and even an admin account is denied another user's personal subtree by `firestore.rules`. Serving a personal item to anyone else requires an explicit share. Notes sharing (`noteShares`) and Study Materials are separate systems and are not covered by this model; the admin Suggested library's `playlists.visibility` (`shared` / `archived`) is also unrelated.
+
+**Share documents.** There is at most one share per `(ownerUid, entityType, entityId)` at `shares/{token}` (32-character random token). A share exists only while the item is shared: cancelling deletes the share and its recipients; there is no `revokedAt`, `visibility` or `approvalStatus`.
+
+- `shares/{token}` stores the owner, entity identity and a snapshot of the shared content (`title`, `description`, `thumbnailUrl`, `categoryName`, and for a video `videoUrl`/`platform`, or for a playlist `videos` up to 500 entries). It also stores `linkEnabled`, `linkExpiresAt`, `peopleCount` (0–20) and timestamps. Recipient emails are not stored on this document.
+- `shares/{token}/recipients/{email}` uses the lowercased email as the document id and stores `email`, `ownerUid`, `token`, `entityType`, `status` (`pending` / `accepted` / `declined`) and `addedAt`. This is why inviting someone before they register works and why `/api/find-user` (an account-probing lookup) was removed.
+- A playlist share's video snapshot may exceed the usual 20 KB per-document target. This is the one documented exception: the array is capped at 500 entries by rules and by the client, and the whole document must stay under Firestore's 1 MiB limit.
+
+**Who can read a share.**
+
+| Viewer | Allowed when |
+| --- | --- |
+| Owner (`auth.uid == ownerUid`) | Always, including while editing or after the link expires. |
+| Anyone signed in or signed out | `linkEnabled == true` and `linkExpiresAt` is null or in the future. |
+| Invited person | Signed in with a verified email and `shares/{token}/recipients/{lowercased email}` exists. |
+| Everyone else, admins included | Never. |
+
+`firestore.rules` enforces this directly: `shares` reads require ownership, a live link, or a recipient document for the verified email; `shares` lists are owner-only (`ownerUid == uid`); creates require an active user, `ownerUid == auth.uid`, an existing target under that user's own personal tree, a valid field shape, `videos.size() <= 500` and `peopleCount` 0–20; updates are owner-only and keep `ownerUid`, `entityType` and `entityId` immutable; deletes are owner-only. Recipients can read their own document, can update only their own `status`, cannot read the list of other recipients, and can be created/deleted only by the share owner. The collection-group query on `recipients` is readable only for rows whose `email` equals the caller's verified, lowercased email.
+
+**Link and recipient lifecycle.** Turning the link off while people remain does **not** edit the existing share in place: in one batch it copies the share and its recipients to a new token with `linkEnabled: false`, keeping statuses, and deletes the old documents, so the old link stays dead even if a link is turned on later. Removing the last person when the link is off, or turning the link off with no people, deletes the share. Removing a person while a live link remains warns the owner ("They can still open it with the link.") and offers to turn the link off as well. Stopping sharing deletes every recipient and the share in one batch. Link expiry applies to the link only; listed people keep access after the link expires. Copies a recipient already added to their own playlists are their own documents and stay with them. Viewers read the share snapshot, never the owner's personal path.
+
+**Keeping copies current.** Content mutations (add, bulk add, edit, rename, reorder, sort mode, move, remove, bulk remove, thumbnail refresh, duration backfill) call `syncShare` from the data layer after committing. `syncShare` rebuilds the playlist and shared-video snapshots and writes only changed documents; personal progress, favorite, watch-later and priority are never copied. Deleting a playlist cancels its share and its videos' shares; deleting a video cancels that video's share; moving a video creates a new share/recipient copy for the new video id and deletes the old one. Server-side writes (Drive import) are caught when the owner next opens the playlist. If a content write committed but the shared copy failed to update, the UI shows "Shared copy not updated" with Retry rather than reporting success silently.
+
+**Viewer and privacy notes.** The share viewer reads from the server (not cache-first) with a timeout and distinguishes permission-denied from network errors; a signed-out visitor to a people-only share sees "Sign in to open" and returns to the same URL after signing in. The share document contains no email addresses; only the owner's recipient list does. Copies added from a shared playlist are copied into the recipient's own private playlist. Sharing a Google Drive video never changes Drive permissions: recipients also need access to the file in Google Drive, and the dialog warns about this. `firestore.indexes.json` must deploy the `recipients` collection-group index on `email`; old `shares` documents were deleted manually before the new rules deployed (no migration).
+
 ## Blob-store allowlist (D15, updated by roadmap P5/P6 and v11.2)
 
 - Kinds: `annotations`, `doctext`, `transcript`, `backup`, `summary`, `note`, `page`. File names must match `^(annotations|doctext|transcript|backup|summary|note|page)-[A-Za-z0-9_-]{1,80}\.json$`, parent = the stored "Study Lamp data" folder id, size caps per kind (summary/note 1 MB, `page` 5 MB).

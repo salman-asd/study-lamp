@@ -1,89 +1,78 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canManageShare, canReadSharedItem, computeExpiresAt, isShareExpired, isShareRevoked,
-  resolveShareVisibilityState, shareExpiryOptionFromDate, type ShareAccessContext,
+  canManageShare, canReadSharedItem, computeExpiresAt, isShareLinkExpired, isShareLinkLive,
+  shareExpiryOptionFromDate, type ShareAccessContext,
 } from "./sharing";
 
+const TOKEN = "abc123def456ghi789jkl012mno345";
+const base: ShareAccessContext = {
+  ownerUid: "owner-1",
+  linkEnabled: false,
+  linkExpiresAt: null,
+  token: TOKEN,
+  recipientEmails: ["person@example.com"],
+};
+
 describe("share access rules", () => {
-  const base: ShareAccessContext = {
-    ownerUid: "owner-1",
-    visibility: "private",
-    revokedAt: null,
-    token: "abc123def456ghi789jkl012mno345",
-  };
-
-  it("allows owner access to private shares", () => {
-    assert.equal(canReadSharedItem(base, "owner-1"), true);
+  it("lets the owner always read", () => {
+    assert.equal(canReadSharedItem(base, { uid: "owner-1", emailVerified: false }), true);
   });
 
-  it("allows public access", () => {
-    assert.equal(canReadSharedItem({ ...base, visibility: "public" }, "viewer-2"), true);
+  it("lets a live link be read by anyone, signed in or not", () => {
+    const live = { ...base, linkEnabled: true, linkExpiresAt: null };
+    assert.equal(canReadSharedItem(live, null), true);
+    assert.equal(canReadSharedItem(live, { uid: "viewer", emailVerified: false }), true);
   });
 
-  it("allows anyone-with-link access for unlisted shares", () => {
-    assert.equal(canReadSharedItem({ ...base, visibility: "unlisted" }, "viewer-3"), true);
+  it("lets a verified recipient read their own share", () => {
+    assert.equal(canReadSharedItem(base, { uid: "b", verifiedEmail: "person@example.com", emailVerified: true }), true);
+    assert.equal(canReadSharedItem(base, { uid: "b", verifiedEmail: "Person@Example.com", emailVerified: true }), true);
   });
 
-  it("blocks private access to non-owners", () => {
-    assert.equal(canReadSharedItem(base, "viewer-4"), false);
+  it("blocks unverified emails and non-recipients", () => {
+    assert.equal(canReadSharedItem(base, { uid: "b", verifiedEmail: "person@example.com", emailVerified: false }), false);
+    assert.equal(canReadSharedItem(base, { uid: "c", verifiedEmail: "other@example.com", emailVerified: true }), false);
+    assert.equal(canReadSharedItem(base, null), false);
   });
 
-  it("blocks revoked shares", () => {
-    const revoked = { ...base, revokedAt: new Date("2024-01-01T00:00:00Z") };
-    assert.equal(canReadSharedItem(revoked, "viewer-5"), false);
-    assert.equal(isShareRevoked(revoked), true);
+  it("blocks a removed person and a cancelled share", () => {
+    assert.equal(canReadSharedItem({ ...base, recipientEmails: [] }, { uid: "b", verifiedEmail: "person@example.com", emailVerified: true }), false);
+    assert.equal(canReadSharedItem({ ...base, token: "" }, { uid: "owner-1" }), false);
+    assert.equal(canReadSharedItem({ ...base, token: "short" }, { uid: "owner-1" }), false);
   });
 
-  it("rejects invalid tokens", () => {
-    assert.equal(canReadSharedItem({ ...base, token: "" }, "viewer-6"), false);
-    assert.equal(canReadSharedItem({ ...base, token: "short" }, "viewer-6"), false);
+  it("blocks an expired or disabled link", () => {
+    const expired = { ...base, linkEnabled: true, linkExpiresAt: new Date(Date.now() - 60_000) };
+    assert.equal(canReadSharedItem(expired, null), false);
+    assert.equal(canReadSharedItem({ ...base, linkEnabled: false }, null), false);
   });
 
-  it("prevents unauthorized modification", () => {
+  it("prevents non-owners from managing a share", () => {
     assert.equal(canManageShare(base, "viewer-7"), false);
-    assert.equal(canManageShare({ ...base, ownerUid: "owner-1" }, "owner-1"), true);
-  });
-
-  it("keeps private visibility separate from an explicit revoke", () => {
-    const privateShare = resolveShareVisibilityState(null, "private", false);
-    assert.equal(privateShare.visibility, "private");
-    assert.equal(privateShare.revokedAt, null);
-
-    const reenabled = resolveShareVisibilityState(new Date("2024-01-01T00:00:00Z"), "unlisted", false);
-    assert.equal(reenabled.visibility, "unlisted");
-    assert.equal(reenabled.revokedAt, null);
-
-    const revoked = resolveShareVisibilityState(null, "private", true);
-    assert.equal(revoked.visibility, "private");
-    assert.equal(revoked.revokedAt instanceof Date, true);
+    assert.equal(canManageShare(base, null), false);
+    assert.equal(canManageShare(base, "owner-1"), true);
   });
 });
 
 describe("share expiry", () => {
-  const base: ShareAccessContext = {
-    ownerUid: "owner-1",
-    visibility: "unlisted",
-    revokedAt: null,
-    token: "abc123def456ghi789jkl012mno345",
-  };
-
-  it("treats a missing/null expiresAt as never-expiring", () => {
-    assert.equal(isShareExpired(base), false);
-    assert.equal(isShareExpired({ ...base, expiresAt: null }), false);
-    assert.equal(canReadSharedItem(base, "viewer-1"), true);
+  it("treats a missing/null linkExpiresAt as never-expiring", () => {
+    const link = { linkEnabled: true, linkExpiresAt: null };
+    assert.equal(isShareLinkExpired(link), false);
+    assert.equal(isShareLinkLive(link), true);
+    assert.equal(isShareLinkLive({ linkEnabled: false, linkExpiresAt: null }), false);
   });
 
-  it("blocks reads once expiresAt is in the past", () => {
-    const expired = { ...base, expiresAt: new Date(Date.now() - 60_000) };
-    assert.equal(isShareExpired(expired), true);
-    assert.equal(canReadSharedItem(expired, "viewer-1"), false);
+  it("treats a link as expired once linkExpiresAt is in the past", () => {
+    const link = { linkEnabled: true, linkExpiresAt: new Date(Date.now() - 60_000) };
+    assert.equal(isShareLinkExpired(link), true);
+    assert.equal(isShareLinkLive(link), false);
   });
 
-  it("allows reads while expiresAt is still in the future", () => {
-    const active = { ...base, expiresAt: new Date(Date.now() + 60_000) };
-    assert.equal(isShareExpired(active), false);
-    assert.equal(canReadSharedItem(active, "viewer-1"), true);
+  it("keeps a link live while linkExpiresAt is in the future", () => {
+    const link = { linkEnabled: true, linkExpiresAt: new Date(Date.now() + 60_000) };
+    assert.equal(isShareLinkExpired(link), false);
+    assert.equal(isShareLinkLive(link), true);
   });
 
   it("computeExpiresAt('never') clears expiry", () => {

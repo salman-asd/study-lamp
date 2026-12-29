@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { User } from "firebase/auth";
 import { refreshPersonalVideoThumbnail } from "@/lib/firestore/personalPlaylists";
+import { isShareSyncError } from "@/lib/firestore/shares";
 import {
   markAttempted, pickHealTargets, requestFreshThumbnails, wasRecentlyAttempted, type HealCandidate,
 } from "@/lib/thumbnailHealing";
@@ -28,10 +29,13 @@ export function useThumbnailHealing(
   user: User | null | undefined,
   videos: HealableVideo[],
   onHealed: (videoUrl: string, thumbnailUrl: string) => void,
+  onShareSyncError?: (playlistId: string) => void,
 ) {
   const inFlight = React.useRef<Set<string>>(new Set());
   const onHealedRef = React.useRef(onHealed);
   onHealedRef.current = onHealed;
+  const onShareSyncErrorRef = React.useRef(onShareSyncError);
+  onShareSyncErrorRef.current = onShareSyncError;
   // Not a per-effect flag: the list grows while scrolling, and that must not drop results in flight.
   const mounted = React.useRef(true);
   React.useEffect(() => {
@@ -59,7 +63,9 @@ export function useThumbnailHealing(
         onHealedRef.current(videoUrl, fresh);
         const owned = videos.filter((v) => v.videoUrl === videoUrl && v.source === "personal");
         await Promise.all(
-          owned.map((v) => refreshPersonalVideoThumbnail(user.uid, v.playlistId, v.id, fresh).catch(() => {})),
+          owned.map((v) => refreshPersonalVideoThumbnail(user.uid, v.playlistId, v.id, fresh).catch((error: unknown) => {
+            if (isShareSyncError(error)) onShareSyncErrorRef.current?.(v.playlistId);
+          })),
         );
       }
     })();

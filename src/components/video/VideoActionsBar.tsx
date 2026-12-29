@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Star, Clock, Flag, CheckCircle2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Star, Clock, Flag, CheckCircle2, Share2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
@@ -15,17 +15,18 @@ const ITEM = "h-full min-w-0 px-0 @xl:px-2";
 const TEXT = "sr-only @xl:not-sr-only";
 
 export function VideoActionsBar({
-  isFavorite, isWatchLater, priority, isCompleted, watch,
+  isFavorite, isWatchLater, priority, isCompleted, watch, onShare,
   onToggleFavorite, onToggleWatchLater, onSetPriority, onToggleWatched,
 }: {
   isFavorite: boolean; isWatchLater: boolean; priority: PriorityLevel; isCompleted: boolean;
   watch: { href: string; label: string; newTab: boolean; platform: VideoPlatform | null };
   onToggleFavorite: () => void; onToggleWatchLater: () => void;
   onSetPriority: (p: PriorityLevel) => void; onToggleWatched: () => void;
+  onShare?: () => void;
 }) {
   return (
     <div className="@container">
-      <div className="grid h-10 grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1 @xl:flex @xl:flex-wrap @xl:items-center @xl:gap-1">
+      <div className={cn("grid h-10 gap-1 rounded-xl border border-border bg-card p-1 @xl:flex @xl:flex-wrap @xl:items-center @xl:gap-1", onShare ? "grid-cols-6" : "grid-cols-5")}>
         <Button variant={isWatchLater ? "accent" : "ghost"} size="sm" className={ITEM} onClick={onToggleWatchLater}
           aria-pressed={isWatchLater} title="Watch later">
           <Clock /> <span className={TEXT}>Watch later</span>
@@ -53,6 +54,12 @@ export function VideoActionsBar({
           onClick={onToggleWatched} aria-pressed={isCompleted} title={isCompleted ? "Mark as not watched" : "Mark as watched"}>
           <CheckCircle2 /> <span className={TEXT}>{isCompleted ? "Watched" : "Mark watched"}</span>
         </Button>
+
+        {onShare && (
+          <Button variant="ghost" size="sm" className={ITEM} onClick={onShare} title="Share">
+            <Share2 /> <span className={TEXT}>Share</span>
+          </Button>
+        )}
 
         <a
           href={watch.href}

@@ -30,7 +30,6 @@ import type { FieldValue, Timestamp } from "firebase/firestore";
 
 export type Role = "admin" | "student";
 export type VideoPlatform = "youtube" | "youtube-shorts" | "facebook" | "vimeo" | "generic" | "google_drive";
-export type ShareVisibility = "private" | "unlisted" | "public";
 
 export const VIDEO_PLATFORMS: VideoPlatform[] = [
   "youtube",
@@ -41,12 +40,10 @@ export const VIDEO_PLATFORMS: VideoPlatform[] = [
   "google_drive",
 ];
 
-export const SHARE_VISIBILITIES: ShareVisibility[] = ["private", "unlisted", "public"];
-
-/** Choice offered in ShareDialog's "Expires" control. "never" clears any
- *  previously-set expiry; "7d"/"30d" set expiresAt to now + N days. This is
- *  an action a person picks, not a stored value — the actual persisted
- *  state lives in ShareRecord.expiresAt (a Timestamp or null). */
+/** Choice offered in ShareDialog's "Expires" control. "never" clears the
+ *  link's expiry; "1h"/"24h"/"7d"/"30d" set linkExpiresAt to now + N. This is
+ *  an action a person picks, not a stored value — the actual persisted state
+ *  lives in ShareRecord.linkExpiresAt (a Timestamp or null). */
 export type ShareExpiryOption = "never" | "1h" | "24h" | "7d" | "30d";
 
 export const SHARE_EXPIRY_OPTIONS: ShareExpiryOption[] = ["never", "1h", "24h", "7d", "30d"];
@@ -59,56 +56,58 @@ export interface VideoTag {
 }
 
 export type ShareEntityType = "video" | "playlist";
-export type ShareApprovalStatus = "pending" | "accepted" | "rejected";
+export type ShareRecipientStatus = "pending" | "accepted" | "declined";
 
 export type FirestoreTimeValue = Timestamp | FieldValue | null;
 
-export interface ShareRecord {
+export interface ShareVideoSnapshot {
   id: string;
-  ownerUid: string;
-  entityType: ShareEntityType;
-  entityId: string;
-  visibility: ShareVisibility;
-  shareToken: string;
   title: string;
-  description?: string | null;
-  categoryName?: string | null;
+  videoUrl: string;
   thumbnailUrl?: string | null;
-  videoUrl?: string | null;
-  platform?: VideoPlatform | null;
-  creatorName?: string | null;
-  videos?: Array<{
-    id: string;
-    title: string;
-    videoUrl: string;
-    thumbnailUrl?: string | null;
-    durationSeconds?: number | null;
-    platform?: VideoPlatform;
-    categoryName?: string | null;
-  }>;
-  revokedAt: FirestoreTimeValue;
-  /** Optional automatic expiry, set from ShareDialog's "Expires" control
-   *  (never / 7 days / 30 days). null/undefined means "never expires" —
-   *  see firestore.rules' isShareActive() for how reads enforce this. */
-  expiresAt?: FirestoreTimeValue;
-  createdAt: FirestoreTimeValue;
-  updatedAt: FirestoreTimeValue;
-  recipientEmail?: string | null;
-  recipientUid?: string | null;
-  approvalStatus?: ShareApprovalStatus | null;
-  sharedByName?: string | null;
+  durationSeconds?: number | null;
+  platform?: VideoPlatform;
+  categoryName?: string | null;
 }
 
-export interface PlaylistShare {
+export interface ShareRecord {
+  /** The share token; also the document id under shares/{token}. */
   id: string;
+  ownerUid: string;
+  ownerName: string;
+  entityType: ShareEntityType;
+  entityId: string;
+  /** Parent playlist of a video, or the playlist itself. */
   playlistId: string;
-  visibility: ShareVisibility;
-  shareToken?: string | null;
-  /** Optional automatic expiry, mirrors ShareRecord.expiresAt. */
-  expiresAt?: Timestamp | null;
-  createdBy: string;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  linkEnabled: boolean;
+  linkExpiresAt: FirestoreTimeValue;
+  peopleCount: number;
+  title: string;
+  description?: string | null;
+  thumbnailUrl?: string | null;
+  categoryName?: string | null;
+  videoUrl?: string | null;
+  platform?: VideoPlatform | null;
+  videos?: ShareVideoSnapshot[] | null;
+  createdAt: FirestoreTimeValue;
+  updatedAt: FirestoreTimeValue;
+}
+
+export interface ShareRecipient {
+  /** Lowercased email, also the document id under shares/{token}/recipients/{email}. */
+  id: string;
+  email: string;
+  ownerUid: string;
+  token: string;
+  entityType: ShareEntityType;
+  status: ShareRecipientStatus;
+  addedAt: FirestoreTimeValue;
+}
+
+/** A share together with the signed-in person's recipient record. */
+export interface SharedWithMe {
+  share: ShareRecord;
+  recipient: ShareRecipient;
 }
 
 export interface WatchProgress {
@@ -538,15 +537,14 @@ export interface LinkBookmark {
  * videos), a personal playlist is content a student creates and owns
  * outright: users/{uid}/personalPlaylists/{playlistId}/videos/{videoId}.
  *
- * It's invisible to every other student and only readable/writable by the
- * owner and admins (see firestore.rules). Because nobody but the owner ever
- * touches it, progress/favorite/watchLater/priority live directly on the
- * video document instead of a separate videoStates collection — there's no
- * "shared metadata vs personal state" split to make here, since it's all
- * personal already.
+ * It's invisible to every other user (admins included) unless its owner
+ * explicitly shares it (see firestore.rules and lib/firestore/shares.ts).
+ * Because nobody but the owner ever touches it, progress/favorite/watchLater/
+ * priority live directly on the video document instead of a separate
+ * videoStates collection — there's no "shared metadata vs personal state"
+ * split to make here, since it's all personal already.
  * ─────────────────────────────────────────────────────────────────────────
  */
-export type PersonalPlaylistVisibility = "private" | "link" | "public";
 export type PersonalPlaylistSortMode =
   | "custom"
   | "newest"
@@ -588,7 +586,6 @@ export interface PersonalPlaylist {
   categoryId?: string | null;
   tagIds?: string[];
   isUnsorted?: boolean;
-  visibility: PersonalPlaylistVisibility;
   sortMode?: PersonalPlaylistSortMode;
   sortOrder?: string[];
   /** User-defined keywords for "advanced-keywords" sort mode, in priority

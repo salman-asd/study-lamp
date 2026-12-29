@@ -235,22 +235,70 @@ service cloud.firestore {
         optionalString(data, 'thumbnailData', 40960);
     }
 
-    // ── Sharing state helpers ───────────────────────────────────────────
-    function isShareRevoked(data) {
-      return ('revokedAt' in data) && data.revokedAt != null;
+    // ── Sharing helpers ─────────────────────────────────────────────────
+    function shareLinkLive(data) {
+      return data.linkEnabled == true &&
+        (!('linkExpiresAt' in data) || data.linkExpiresAt == null || data.linkExpiresAt > request.time);
     }
 
-    // A missing `expiresAt` field (every share doc written before this
-    // feature existed) is treated as "never expires" via the `'expiresAt'
-    // in data` existence check — reading a missing map key directly (e.g.
-    // `data.expiresAt`) throws in these rules and would otherwise lock
-    // every pre-existing share out the moment this rule deployed.
-    function isShareExpired(data) {
-      return ('expiresAt' in data) && data.expiresAt != null && data.expiresAt < request.time;
+    function hasVerifiedRecipientEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string;
     }
 
-    function isShareActive(data) {
-      return !isShareRevoked(data) && !isShareExpired(data);
+    function shareOwner(shareToken) {
+      return get(/databases/$(database)/documents/shares/$(shareToken)).data.ownerUid;
+    }
+
+    function isShareRecipient(shareToken) {
+      return hasVerifiedRecipientEmail() &&
+        exists(/databases/$(database)/documents/shares/$(shareToken)/recipients/$(request.auth.token.email.lower()));
+    }
+
+    function validShareShape(data) {
+      return data.keys().hasOnly([
+          'ownerUid', 'ownerName', 'entityType', 'entityId', 'playlistId',
+          'linkEnabled', 'linkExpiresAt', 'peopleCount', 'title', 'description',
+          'thumbnailUrl', 'categoryName', 'videoUrl', 'platform', 'videos',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerName is string && data.ownerName.size() <= 200 &&
+        data.entityType in ['video', 'playlist'] &&
+        data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 200 &&
+        data.playlistId is string && data.playlistId.size() > 0 && data.playlistId.size() <= 200 &&
+        data.linkEnabled is bool &&
+        (data.linkExpiresAt == null || data.linkExpiresAt is timestamp) &&
+        data.peopleCount is int && data.peopleCount >= 0 && data.peopleCount <= 20 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 500 &&
+        optionalNullableString(data, 'description', 5000) &&
+        optionalNullableString(data, 'thumbnailUrl', 5000) &&
+        optionalNullableString(data, 'categoryName', 300) &&
+        optionalNullableString(data, 'videoUrl', 5000) &&
+        optionalNullableEnum(data, 'platform', ['youtube', 'youtube-shorts', 'facebook', 'vimeo', 'generic', 'google_drive']) &&
+        (data.videos == null || (data.videos is list && data.videos.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function ownsShareTarget(data) {
+      return data.entityType == 'playlist'
+        ? exists(/databases/$(database)/documents/users/$(request.auth.uid)/personalPlaylists/$(data.entityId))
+        : exists(/databases/$(database)/documents/users/$(request.auth.uid)/personalPlaylists/$(data.playlistId)) &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)/personalPlaylists/$(data.playlistId)/videos/$(data.entityId));
+    }
+
+    function validShareRecipient(data, shareToken) {
+      return data.keys().hasOnly(['email', 'ownerUid', 'token', 'entityType', 'status', 'addedAt']) &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 320 &&
+        data.email == data.email.lower() &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.token == shareToken &&
+        data.entityType in ['video', 'playlist'] &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.addedAt is timestamp;
     }
 
     // ── Users & personal learning data ─────────────────────────────────
@@ -477,17 +525,14 @@ service cloud.firestore {
           optionalNumberInRange(request.resource.data, 'percentComplete', 0, 100);
       }
 
-      // Personal Playlists/videos the student creates themselves. Private
-      // by path: only the owner and admins can ever reach this subtree —
-      // no other student's rules path grants access to it. Named distinctly
-      // from the top-level /playlists collection (the shared library) to
-      // avoid any confusion between the two content tiers.
+      // Personal Playlists/videos the student creates themselves. Owner-only:
+      // even admins cannot read another user's subtree. Sharing is the only
+      // way anyone else can see an item (see /shares below).
       match /personalPlaylists/{playlistId} {
-        allow read: if isSelf(uid) || isAdmin();
-        allow create, update: if (isSelf(uid) || isAdmin()) &&
+        allow read: if isSelf(uid);
+        allow create, update: if isSelf(uid) &&
           optionalString(request.resource.data, 'title', 300) &&
           optionalString(request.resource.data, 'description', 5000) &&
-          optionalEnum(request.resource.data, 'visibility', ['private', 'link', 'public']) &&
           optionalBool(request.resource.data, 'isUnsorted') &&
           optionalBool(request.resource.data, 'autoPlay') &&
           optionalBool(request.resource.data, 'summaryStale') &&
@@ -495,23 +540,23 @@ service cloud.firestore {
           optionalNumberInRange(request.resource.data, 'totalDurationSeconds', 0, 1000000000) &&
           optionalString(request.resource.data, 'categoryId', 200);
         // Delete is separate because request.resource.data is null on delete.
-        allow delete: if isSelf(uid) || isAdmin();
+        allow delete: if isSelf(uid);
 
         match /videos/{videoId} {
-          allow read: if isSelf(uid) || isAdmin();
-          allow create: if (isSelf(uid) || isAdmin()) &&
+          allow read: if isSelf(uid);
+          allow create: if isSelf(uid) &&
             validPersonalVideoFields(request.resource.data);
 
-          allow update: if (isSelf(uid) || isAdmin()) && sameDriveReferences() &&
+          allow update: if isSelf(uid) && sameDriveReferences() &&
             validPersonalVideoFields(request.resource.data);
 
           // Delete used to share the create rule, which reads
           // request.resource.data; that is null on delete, so the rule errored
           // and every client-side video delete was denied.
-          allow delete: if isSelf(uid) || isAdmin();
+          allow delete: if isSelf(uid);
 
           match /quiz/{quizDoc} {
-            allow read: if isSelf(uid) || isAdmin();
+            allow read: if isSelf(uid);
             allow write: if false;
           }
         }
@@ -812,37 +857,52 @@ service cloud.firestore {
     }
 
     match /shares/{shareToken} {
-      // Owners need to read their own inactive records so the share dialog
-      // can find and update an existing share after it was revoked/expired.
-      // Inactive records remain hidden from everyone else.
-      allow get: if isSelf(resource.data.ownerUid) || isAdmin() ||
-        (isShareActive(resource.data) &&
-          (resource.data.visibility != 'private' || (('recipientUid' in resource.data) && isSelf(resource.data.recipientUid))));
-      // Never let a public/recipient list query enumerate another owner's unlisted shares.
-      allow list: if isSelf(resource.data.ownerUid) || isAdmin() ||
-        (isShareActive(resource.data) &&
-          ('recipientUid' in resource.data) && isSelf(resource.data.recipientUid));
-      allow create: if isSignedIn() &&
+      // Owner, a live link (anyone, signed in or not), or an invited verified
+      // email. Admins get no special access. No one can read the recipient
+      // list except the owner.
+      allow get: if isSelf(resource.data.ownerUid) ||
+        shareLinkLive(resource.data) ||
+        isShareRecipient(shareToken);
+      allow list: if isSelf(resource.data.ownerUid);
+      allow create: if isActive() &&
         request.resource.data.ownerUid == request.auth.uid &&
-        request.resource.data.shareToken == shareToken &&
-        request.resource.data.entityType in ['video', 'playlist'] &&
-        request.resource.data.visibility in ['private', 'unlisted', 'public'] &&
-        request.resource.data.revokedAt == null &&
-        optionalTimestamp(request.resource.data, 'expiresAt') &&
-        optionalString(request.resource.data, 'recipientEmail', 320) &&
-        optionalString(request.resource.data, 'recipientUid', 200) &&
-        optionalNullableEnum(request.resource.data, 'approvalStatus', ['pending', 'accepted', 'rejected']);
-      allow update: if ((isSelf(resource.data.ownerUid) || isAdmin()) &&
+        ownsShareTarget(request.resource.data) &&
+        validShareShape(request.resource.data);
+      allow update: if isSelf(resource.data.ownerUid) &&
         request.resource.data.ownerUid == resource.data.ownerUid &&
-        request.resource.data.shareToken == shareToken &&
         request.resource.data.entityType == resource.data.entityType &&
-        request.resource.data.visibility in ['private', 'unlisted', 'public'] &&
-        optionalTimestamp(request.resource.data, 'expiresAt')) ||
-        (('recipientUid' in resource.data) && isSelf(resource.data.recipientUid) &&
-          request.resource.data.ownerUid == resource.data.ownerUid &&
-          request.resource.data.shareToken == shareToken &&
-          request.resource.data.approvalStatus in ['accepted', 'rejected']);
-      allow delete: if isSelf(resource.data.ownerUid) || isAdmin();
+        request.resource.data.entityId == resource.data.entityId &&
+        validShareShape(request.resource.data);
+      allow delete: if isSelf(resource.data.ownerUid);
+
+      // Invited people. The token is the share id; emails are lowercased and
+      // used as document ids so no directory lookup is needed.
+      match /recipients/{recipientId} {
+        allow get: if isSelf(shareOwner(shareToken)) ||
+          (hasVerifiedRecipientEmail() &&
+            recipientId == request.auth.token.email.lower() &&
+            resource.data.email == request.auth.token.email.lower());
+        allow list: if isSelf(shareOwner(shareToken));
+        // getAfter lets the parent be created/updated in the same batch.
+        allow create: if isSignedIn() &&
+          isSelf(getAfter(/databases/$(database)/documents/shares/$(shareToken)).data.ownerUid) &&
+          validShareRecipient(request.resource.data, shareToken) &&
+          recipientId == request.resource.data.email &&
+          request.resource.data.ownerUid == request.auth.uid;
+        allow update: if hasVerifiedRecipientEmail() &&
+          recipientId == request.auth.token.email.lower() &&
+          resource.data.email == request.auth.token.email.lower() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+          request.resource.data.status in ['pending', 'accepted', 'declined'];
+        allow delete: if isSelf(shareOwner(shareToken));
+      }
+    }
+
+    // Collection-group query used by "Shared with me": a verified email can
+    // list only its own recipient documents, never other people's.
+    match /{path=**}/recipients/{recipientId} {
+      allow read: if hasVerifiedRecipientEmail() &&
+        resource.data.email == request.auth.token.email.lower();
     }
 
     // v16 N7: read-only encrypted snapshots of one note. Each share has its own key.

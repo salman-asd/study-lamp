@@ -4,9 +4,9 @@ import type { PersonalPlaylist } from "@/types";
 import { filterAndSortPersonalPlaylists } from "./playlistFilters";
 
 const playlists = [
-  { id: "1", title: "React Basics", description: "Frontend lessons", categoryId: "web", tagIds: ["beginner", "frontend"], visibility: "private", videoCount: 3 },
-  { id: "2", title: "SQL Practice", description: "Database drills", categoryId: "data", tagIds: ["practice"], visibility: "public", videoCount: 8 },
-  { id: "3", title: "Untitled Collection", description: "", categoryId: null, tagIds: [], visibility: "link", videoCount: 0 },
+  { id: "1", title: "React Basics", description: "Frontend lessons", categoryId: "web", tagIds: ["beginner", "frontend"], videoCount: 3 },
+  { id: "2", title: "SQL Practice", description: "Database drills", categoryId: "data", tagIds: ["practice"], videoCount: 8 },
+  { id: "3", title: "Untitled Collection", description: "", categoryId: null, tagIds: [], videoCount: 0 },
 ] as PersonalPlaylist[];
 
 const base = { query: "", categoryId: "all", tagIds: [], sort: "title-asc" as const };

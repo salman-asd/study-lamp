@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { addPersonalVideo, addStandaloneVideo, createPersonalPlaylist, findDuplicatePersonalVideoUrl } from "@/lib/firestore/personalPlaylists";
+import { isShareSyncError, syncShareChecked } from "@/lib/firestore/shares";
+import { ShareSyncNotice } from "@/components/share/ShareSyncNotice";
 import { fallbackTitleFromVideoUrl, fetchVideoMetadata, type VideoMetadata } from "@/lib/video-metadata";
 import { detectVideoProvider, extractExternalVideoId, normalizeVideoUrl, validateVideoUrl } from "@/lib/video-platforms";
 import { useConnectivity } from "@/hooks/useConnectivity";
@@ -40,6 +42,8 @@ export function QuickAddVideoDialog({
   const [urlStatus, setUrlStatus] = React.useState<"idle" | "checking" | "valid" | "manual">("idle");
   const [urlError, setUrlError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [syncFailedPlaylistId, setSyncFailedPlaylistId] = React.useState<string | null>(null);
+  const [retryingSync, setRetryingSync] = React.useState(false);
   const [playlistQuery, setPlaylistQuery] = React.useState("");
   const [selectOpen, setSelectOpen] = React.useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = React.useState(false);
@@ -114,6 +118,21 @@ export function QuickAddVideoDialog({
   function reset() {
     setPlaylistId(""); setPlaylistQuery(""); setSelectOpen(false); setNewUrl(""); setNewTitle(""); setNewThumb(""); setNewDescription("");
     setCreatePlaylistOpen(false); setNewPlaylistName(""); setMetadataPreview(null); setUrlStatus("idle"); setUrlError(null); setSaving(false);
+    setSyncFailedPlaylistId(null); setRetryingSync(false);
+  }
+
+  async function handleRetrySync() {
+    if (!syncFailedPlaylistId) return;
+    setRetryingSync(true);
+    try {
+      await syncShareChecked(ownerId, syncFailedPlaylistId);
+      setSyncFailedPlaylistId(null);
+      toast.success("Shared copy updated");
+    } catch (error: unknown) {
+      if (!isShareSyncError(error)) toast.error("Couldn't update the shared copy. Try again.");
+    } finally {
+      setRetryingSync(false);
+    }
   }
 
   const allPlaylists = React.useMemo(() => {
@@ -154,7 +173,6 @@ export function QuickAddVideoDialog({
         id,
         ownerId,
         title: trimmedNewPlaylistName,
-        visibility: "private",
         videoCount: 0,
         createdAt: null,
         updatedAt: null,
@@ -192,6 +210,7 @@ export function QuickAddVideoDialog({
     } as Parameters<typeof addPersonalVideo>[2];
 
     setSaving(true);
+    setSyncFailedPlaylistId(null);
     try {
       if (playlistId) {
         if (await findDuplicatePersonalVideoUrl(ownerId, playlistId, data.videoUrl)) {
@@ -203,8 +222,16 @@ export function QuickAddVideoDialog({
       }
       toast.success(playlistId ? "Video added" : "Video saved to Unsorted");
       reset(); onOpenChange(false); onSaved?.();
-    } catch (error: any) {
-      setUrlError(error?.message || "Unable to save this video.");
+    } catch (error: unknown) {
+      if (isShareSyncError(error)) {
+        // The video write committed; only the shared copy failed to refresh.
+        toast.success(playlistId ? "Video added" : "Video saved to Unsorted");
+        reset();
+        setSyncFailedPlaylistId(error.playlistId || playlistId || null);
+        onSaved?.();
+      } else {
+        setUrlError(error instanceof Error ? error.message : "Unable to save this video.");
+      }
     } finally { setSaving(false); }
   }
 
@@ -358,6 +385,9 @@ export function QuickAddVideoDialog({
             )}
           </TabsContent>
         </Tabs>
+        {syncFailedPlaylistId && (
+          <ShareSyncNotice onRetry={handleRetrySync} retrying={retryingSync} />
+        )}
         <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={handleSave} disabled={saving || urlStatus === "checking" || !newUrl.trim()}>{saving ? "Adding..." : "Add video"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>

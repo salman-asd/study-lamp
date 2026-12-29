@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -31,6 +30,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ShareDialog } from "@/components/share/ShareDialog";
+import { SharedBadge } from "@/components/share/SharedBadge";
+import { ShareSyncNotice } from "@/components/share/ShareSyncNotice";
+import { useMyShares } from "@/components/share/MySharesProvider";
 import { SortableList } from "@/components/dnd/SortableList";
 import {
   addPersonalVideo, bulkRemovePersonalVideos, bulkSetPersonalVideosWatched, bulkSetPersonalVideoPriority,
@@ -44,10 +46,8 @@ import {
 } from "@/lib/firestore/personalPlaylists";
 import { PlaylistVideoRow } from "@/components/video/PlaylistVideoRow";
 import { TagCategoryPicker } from "@/components/shared/TagCategoryPicker";
-import { db } from "@/lib/firebase";
-import { SHARE_ACCESS_LABELS, summarizeShareAccess, type ShareAccess } from "@/lib/shareSummary";
-import { createDirectedShare, createOrUpdatePlaylistShare, findShareForEntity, listSharesForEntity } from "@/lib/firestore/shares";
-import { getShareUrl, shareExpiryOptionFromDate } from "@/lib/sharing";
+import { isShareSyncError, syncShareChecked } from "@/lib/firestore/shares";
+import { summarizeShareBadge } from "@/lib/shareSummary";
 import { fetchVideoMetadata, type VideoMetadata } from "@/lib/video-metadata";
 import {
   detectVideoProvider,
@@ -58,8 +58,8 @@ import {
 import { formatDuration, formatWatchTime } from "@/lib/utils";
 import { compareLessonPartPage } from "@/lib/lessonPartPageSort";
 import { compareByKeywords, parseKeywordInput } from "@/lib/keywordSort";
-import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalVideo, PriorityLevel, ShareExpiryOption, ShareVisibility } from "@/types";
-import { ArrowUpDown, CheckCircle2, Clock, Download, ListFilter, Lock, MoreHorizontal, Pencil, Plus, Search, Share2, Trash2, X } from "lucide-react";
+import type { PersonalPlaylist, PersonalPlaylistSortMode, PersonalVideo, PriorityLevel } from "@/types";
+import { ArrowUpDown, CheckCircle2, Clock, Download, ListFilter, MoreHorizontal, Pencil, Plus, Search, Share2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 
@@ -100,8 +100,8 @@ function PersonalPlaylistEditorContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const confirm = useConfirm();
-  const ownerId = searchParams.get("owner") || user?.uid || "";
-  const isViewingOther = ownerId !== user?.uid;
+  const { getShare, loading: sharesLoading } = useMyShares();
+  const ownerId = user?.uid || "";
 
   const [playlist, setPlaylist] = React.useState<PersonalPlaylist | null>(null);
   const [videos, setVideos] = React.useState<PersonalVideo[]>([]);
@@ -118,13 +118,8 @@ function PersonalPlaylistEditorContent() {
   const [keywordDraft, setKeywordDraft] = React.useState("");
   const [isSorting, setIsSorting] = React.useState(false);
   const [shareOpen, setShareOpen] = React.useState(false);
-  const [shareVisibility, setShareVisibility] = React.useState<ShareVisibility>("private");
-  const [shareAccess, setShareAccess] = React.useState<ShareAccess | null>(null);
-  // Bumped after any share change so the badge is read again.
-  const [shareRevision, setShareRevision] = React.useState(0);
-  const [shareUrl, setShareUrl] = React.useState("");
-  const [shareExpiresAt, setShareExpiresAt] = React.useState<unknown>(null);
-  const [shareBusy, setShareBusy] = React.useState(false);
+  const [syncFailed, setSyncFailed] = React.useState(false);
+  const [retryingSync, setRetryingSync] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [filterMode, setFilterMode] = React.useState<"all" | "watched" | "unwatched" | "favorites" | "priority">("all");
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
@@ -147,6 +142,26 @@ function PersonalPlaylistEditorContent() {
   const [saveLoading, setSaveLoading] = React.useState(false);
   const [urlError, setUrlError] = React.useState<string | null>(null);
 
+  const catchSyncFailure = React.useCallback((error: unknown): boolean => {
+    if (!isShareSyncError(error)) return false;
+    setSyncFailed(true);
+    return true;
+  }, []);
+
+  async function handleRetrySync() {
+    if (!ownerId || !playlistId) return;
+    setRetryingSync(true);
+    try {
+      await syncShareChecked(ownerId, playlistId);
+      setSyncFailed(false);
+      toast.success("Shared copy updated");
+    } catch (error) {
+      if (!catchSyncFailure(error)) toast.error("Couldn't update the shared copy. Try again.");
+    } finally {
+      setRetryingSync(false);
+    }
+  }
+
   const load = React.useCallback(async () => {
     if (!mounted) return;
     if (!ownerId || !playlistId) {
@@ -167,31 +182,32 @@ function PersonalPlaylistEditorContent() {
 
   React.useEffect(() => { load(); }, [load]);
 
-  // The badge shows who can really open this playlist. Shares are readable by their owner only.
+  // Server-side writes (e.g. Drive import) are caught by syncing the shared
+  // copy once when the owner next opens the playlist. Waiting for the share
+  // list keeps this free of extra reads for unshared playlists.
+  const autoSyncedRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!user || !playlistId || ownerId !== user.uid) return;
-    let cancelled = false;
-    listSharesForEntity(user.uid, "playlist", playlistId)
-      .then((shares) => { if (!cancelled) setShareAccess(summarizeShareAccess(shares)); })
-      .catch(() => { if (!cancelled) setShareAccess(null); });
-    return () => { cancelled = true; };
-  }, [user, ownerId, playlistId, shareRevision]);
+    if (loading || sharesLoading || !playlist || !user || !playlistId) return;
+    const key = `${user.uid}:${playlistId}`;
+    if (autoSyncedRef.current === key) return;
+    autoSyncedRef.current = key;
+    void syncShareChecked(user.uid, playlistId).catch((error) => { catchSyncFailure(error); });
+  }, [loading, sharesLoading, playlist, user, playlistId, catchSyncFailure]);
 
-  // Refresh expired/missing Facebook thumbnails (they're signed and expire). Only for the
-  // viewer's own playlists — an admin browsing a student's playlist must not write to it.
+  // Refresh expired/missing Facebook thumbnails (they're signed and expire).
   const healable = React.useMemo(
     () => videos.map((v) => ({ id: v.id, playlistId: v.playlistId, videoUrl: v.videoUrl, thumbnailUrl: v.thumbnailUrl, source: "personal" as const })),
     [videos],
   );
-  useThumbnailHealing(user && ownerId === user.uid ? user : null, healable, (videoUrl, thumbnailUrl) => {
+  useThumbnailHealing(user, healable, (videoUrl, thumbnailUrl) => {
     setVideos((current) => current.map((v) => (v.videoUrl === videoUrl ? { ...v, thumbnailUrl } : v)));
-  });
+  }, () => setSyncFailed(true));
 
   // Keep the playlist's stored summary (cover / progress / "Continue" target shown on the Playlists
   // page) in step with what this page just loaded or changed. The videos are already in memory, so
   // this costs no reads; it only writes when the rollup actually differs (see summaryNeedsWrite).
   React.useEffect(() => {
-    if (loading || !playlist || !user || ownerId !== user.uid) return;
+    if (loading || !playlist || !user) return;
     let cancelled = false;
     void recomputePlaylistSummary(ownerId, playlist, videos)
       .then((summary) => {
@@ -407,7 +423,14 @@ function PersonalPlaylistEditorContent() {
     // reload re-fetched the playlist doc with its now-persisted sortOrder.
     setPlaylist((p) => (p ? { ...p, sortOrder: merged.map((v) => v.id) } : p));
     setIsSorting(true);
-    await reorderPersonalVideos(ownerId, playlistId, merged.map((v) => v.id));
+    try {
+      await reorderPersonalVideos(ownerId, playlistId, merged.map((v) => v.id));
+    } catch (error) {
+      if (!catchSyncFailure(error)) {
+        setIsSorting(false);
+        throw error;
+      }
+    }
     setIsSorting(false);
   }
 
@@ -425,7 +448,14 @@ function PersonalPlaylistEditorContent() {
     setVideos(updated);
     setPlaylist((p) => (p ? { ...p, sortOrder: updated.map((v) => v.id) } : p));
     setIsSorting(true);
-    await movePersonalVideo(ownerId, playlistId, videoId, direction);
+    try {
+      await movePersonalVideo(ownerId, playlistId, videoId, direction);
+    } catch (error) {
+      if (!catchSyncFailure(error)) {
+        setIsSorting(false);
+        throw error;
+      }
+    }
     setIsSorting(false);
   };
 
@@ -478,7 +508,11 @@ function PersonalPlaylistEditorContent() {
         return;
       }
 
-      await bulkSetPersonalVideoDurations(ownerId, playlistId, byDocId);
+      try {
+        await bulkSetPersonalVideoDurations(ownerId, playlistId, byDocId);
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setVideos((current) => current.map((v) => (byDocId[v.id] !== undefined ? { ...v, durationSeconds: byDocId[v.id] } : v)));
       const skipped = missing.length - fixedCount;
       toast.success(`Fixed duration for ${fixedCount} of ${missing.length} video${missing.length === 1 ? "" : "s"}.${skipped > 0 && lastError ? ` ${skipped} skipped: ${lastError}` : ""}`);
@@ -517,25 +551,30 @@ function PersonalPlaylistEditorContent() {
 
     setSaveLoading(true);
     try {
-      await addPersonalVideo(ownerId, playlistId, {
-        title,
-        videoUrl: resolvedVideoUrl,
-        youtubeVideoId: normalized.platform === "youtube" || normalized.platform === "youtube-shorts" ? normalized.externalVideoId : null,
-        thumbnailUrl: newThumb.trim() || metadataPreview?.thumbnailUrl || "",
-        durationSeconds: metadataPreview?.durationSeconds ?? undefined,
-        description: newDescription.trim() || metadataPreview?.description || null,
-        creator: metadataPreview?.creator || null,
-        publishedAt: metadataPreview?.publishedAt || null,
-        platform: normalized.platform,
-        categoryId: newCategoryId,
-        tagIds: newTagIds,
-      });
+      try {
+        await addPersonalVideo(ownerId, playlistId, {
+          title,
+          videoUrl: resolvedVideoUrl,
+          youtubeVideoId: normalized.platform === "youtube" || normalized.platform === "youtube-shorts" ? normalized.externalVideoId : null,
+          thumbnailUrl: newThumb.trim() || metadataPreview?.thumbnailUrl || "",
+          durationSeconds: metadataPreview?.durationSeconds ?? undefined,
+          description: newDescription.trim() || metadataPreview?.description || null,
+          creator: metadataPreview?.creator || null,
+          publishedAt: metadataPreview?.publishedAt || null,
+          platform: normalized.platform,
+          categoryId: newCategoryId,
+          tagIds: newTagIds,
+        });
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setNewUrl(""); setNewTitle(""); setNewThumb(""); setNewDescription(""); setNewCategoryId(null); setNewTagIds([]); setMetadataPreview(null); setUrlStatus("idle"); setUrlError(null); setAddOpen(false);
       toast.success("Video added");
       load();
-    } catch (error: any) {
-      setUrlError(error?.message || "Unable to save this video.");
-      toast.error(error?.message || "Unable to save this video.");
+    } catch (error: unknown) {
+      const message = error instanceof Error && error.message ? error.message : "Unable to save this video.";
+      setUrlError(message);
+      toast.error(message);
     } finally {
       setSaveLoading(false);
     }
@@ -545,10 +584,14 @@ function PersonalPlaylistEditorContent() {
     if (!editing) return;
     setSavingEdit(true);
     try {
-      await updatePersonalVideoMeta(ownerId, playlistId, editing.id, {
-        title: editing.title, videoUrl: editing.videoUrl, thumbnailUrl: editing.thumbnailUrl,
-        categoryId: editing.categoryId || null, tagIds: editing.tagIds || [],
-      });
+      try {
+        await updatePersonalVideoMeta(ownerId, playlistId, editing.id, {
+          title: editing.title, videoUrl: editing.videoUrl, thumbnailUrl: editing.thumbnailUrl,
+          categoryId: editing.categoryId || null, tagIds: editing.tagIds || [],
+        });
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setEditing(null);
       toast.success("Video updated");
       load();
@@ -566,7 +609,11 @@ function PersonalPlaylistEditorContent() {
     if (nextMode === "advanced-keywords") {
       if (sortKeywords.length > 0) {
         setSortMode(nextMode);
-        await setPersonalPlaylistSortMode(ownerId, playlistId, nextMode);
+        try {
+          await setPersonalPlaylistSortMode(ownerId, playlistId, nextMode);
+        } catch (error) {
+          if (!catchSyncFailure(error)) throw error;
+        }
         setVideos((current) => [...current].sort((a, b) => compareByKeywords(a.title, b.title, sortKeywords)));
         return;
       }
@@ -576,7 +623,11 @@ function PersonalPlaylistEditorContent() {
     }
 
     setSortMode(nextMode);
-    await setPersonalPlaylistSortMode(ownerId, playlistId, nextMode);
+    try {
+      await setPersonalPlaylistSortMode(ownerId, playlistId, nextMode);
+    } catch (error) {
+      if (!catchSyncFailure(error)) throw error;
+    }
     if (nextMode === "custom") {
       const ordered = [...videos].sort((a, b) => {
         const order = playlist.sortOrder ?? [];
@@ -624,7 +675,11 @@ function PersonalPlaylistEditorContent() {
     setSortKeywords(keywords);
     setSortMode("advanced-keywords");
     setKeywordDialogOpen(false);
-    await setPersonalPlaylistSortKeywords(ownerId, playlistId, keywords);
+    try {
+      await setPersonalPlaylistSortKeywords(ownerId, playlistId, keywords);
+    } catch (error) {
+      if (!catchSyncFailure(error)) throw error;
+    }
     setVideos((current) => [...current].sort((a, b) => compareByKeywords(a.title, b.title, keywords)));
     toast.success(`Sorted by ${keywords.join(" → ")}`);
   }
@@ -638,8 +693,12 @@ function PersonalPlaylistEditorContent() {
     const ids = videos.map((v) => v.id);
     setIsSorting(true);
     try {
-      await reorderPersonalVideos(ownerId, playlistId, ids);
-      await setPersonalPlaylistSortMode(ownerId, playlistId, "custom");
+      try {
+        await reorderPersonalVideos(ownerId, playlistId, ids);
+        await setPersonalPlaylistSortMode(ownerId, playlistId, "custom");
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setPlaylist((p) => (p ? { ...p, sortOrder: ids, sortMode: "custom" } : p));
       setSortMode("custom");
       toast.success("Saved this order as the playlist's Custom order");
@@ -687,15 +746,18 @@ function PersonalPlaylistEditorContent() {
     if (!playlist) return;
     setSavingDetails(true);
     try {
-      await renamePersonalPlaylist(
-        ownerId,
-        playlistId,
-        detailTitle.trim() || "Untitled playlist",
-        detailDescription.trim(),
-        undefined,
-        detailCategoryId,
-        detailTagIds,
-      );
+      try {
+        await renamePersonalPlaylist(
+          ownerId,
+          playlistId,
+          detailTitle.trim() || "Untitled playlist",
+          detailDescription.trim(),
+          detailCategoryId,
+          detailTagIds,
+        );
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setDetailsOpen(false);
       toast.success("Playlist updated");
       load();
@@ -711,7 +773,11 @@ function PersonalPlaylistEditorContent() {
       confirmLabel: "Remove",
       tone: "danger",
     }))) return;
-    await removePersonalVideo(ownerId, playlistId, v.id);
+    try {
+      await removePersonalVideo(ownerId, playlistId, v.id);
+    } catch (error) {
+      if (!catchSyncFailure(error)) throw error;
+    }
     toast.success("Video removed");
     load();
   }
@@ -720,7 +786,12 @@ function PersonalPlaylistEditorContent() {
     if (!moveVideo || !moveTarget) return;
     setMovingVideo(true);
     try {
-      const moved = await movePersonalVideoToPlaylist(ownerId, playlistId, moveTarget, moveVideo.id);
+      let moved = true;
+      try {
+        moved = await movePersonalVideoToPlaylist(ownerId, playlistId, moveTarget, moveVideo.id);
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       if (!moved) {
         toast.error("That video is already in the selected playlist, or could not be moved.");
         return;
@@ -744,37 +815,12 @@ function PersonalPlaylistEditorContent() {
     try {
       await deletePersonalPlaylist(ownerId, playlistId);
       toast.success("Playlist deleted");
-      window.location.href = isViewingOther ? `/playlists?owner=${ownerId}` : "/playlists";
+      window.location.href = "/playlists";
     } catch (error) {
       setDeletingPlaylist(false);
       throw error;
     }
   }
-
-  const handleSharePlaylist = React.useCallback(async () => {
-    if (!user || !playlist) return;
-    setShareBusy(true);
-    try {
-      const existing = await findShareForEntity(user.uid, "playlist", playlist.id);
-      const record = await createOrUpdatePlaylistShare(user.uid, playlist, videos.map((v) => ({
-        id: v.id,
-        title: v.title,
-        videoUrl: v.videoUrl,
-        categoryId: v.categoryId,
-        thumbnailUrl: v.thumbnailUrl,
-        durationSeconds: v.durationSeconds,
-        platform: v.platform,
-      })), existing?.visibility || "private");
-      setShareVisibility(record.visibility || "private");
-      setShareUrl(getShareUrl(record.shareToken, "playlist"));
-      setShareExpiresAt(record.expiresAt ?? null);
-      setShareOpen(true);
-    } catch (error: any) {
-      toast.error(error?.message || "Unable to prepare this playlist share.");
-    } finally {
-      setShareBusy(false);
-    }
-  }, [playlist, user, videos]);
 
   // Deep links from the Playlists page card menu: ?edit=1 opens the details dialog, ?share=1 the share dialog.
   const deepLinkHandled = React.useRef(false);
@@ -789,85 +835,10 @@ function PersonalPlaylistEditorContent() {
     url.searchParams.delete("share");
     window.history.replaceState(null, "", url.pathname + url.search);
     if (wantsEdit) setDetailsOpen(true);
-    if (wantsShare) void handleSharePlaylist();
-  }, [loading, playlist, searchParams, handleSharePlaylist]);
+    if (wantsShare) setShareOpen(true);
+  }, [loading, playlist, searchParams]);
 
-  const handleShareVisibilityChange = async (next: ShareVisibility) => {
-    if (!user || !playlist) return;
-    const record = await createOrUpdatePlaylistShare(user.uid, playlist, videos.map((v) => ({
-      id: v.id,
-      title: v.title,
-      videoUrl: v.videoUrl,
-      thumbnailUrl: v.thumbnailUrl,
-      durationSeconds: v.durationSeconds,
-      categoryId: v.categoryId,
-      platform: v.platform,
-    })), next);
-    setShareVisibility(record.visibility || "private");
-    setShareUrl(getShareUrl(record.shareToken, "playlist"));
-    setShareExpiresAt(record.expiresAt ?? null);
-    setShareRevision((n) => n + 1);
-    toast.success(next === "private" ? "Link turned off." : "Anyone with the link can now open it.");
-  };
-
-  const handleShareExpiryChange = async (next: ShareExpiryOption) => {
-    if (!user || !playlist) return;
-    const record = await createOrUpdatePlaylistShare(user.uid, playlist, videos.map((v) => ({
-      id: v.id,
-      title: v.title,
-      videoUrl: v.videoUrl,
-      thumbnailUrl: v.thumbnailUrl,
-      durationSeconds: v.durationSeconds,
-      categoryId: v.categoryId,
-      platform: v.platform,
-    })), shareVisibility, false, next);
-    setShareExpiresAt(record.expiresAt ?? null);
-    setShareRevision((n) => n + 1);
-    toast.success(next === "never" ? "Link will no longer expire." : `Link now expires ${next === "1h" ? "in 1 hour" : next === "24h" ? "in 24 hours" : next === "7d" ? "in 7 days" : "in 30 days"}.`);
-  };
-
-  const handleCopyShareLink = async () => {
-    if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    toast.success("Share link copied");
-  };
-
-  const handleSharePlaylistToUser = async (email: string) => {
-    if (!user || !playlist) return;
-    const base = await createOrUpdatePlaylistShare(user.uid, playlist, videos.map((video) => ({
-      id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl: video.thumbnailUrl,
-      durationSeconds: video.durationSeconds, platform: video.platform,
-      categoryId: video.categoryId,
-    })), "private", false, shareExpiryOptionFromDate(shareExpiresAt));
-    const token = await user.getIdToken();
-    const response = await fetch(`/api/find-user?email=${encodeURIComponent(email)}`, { headers: { authorization: `Bearer ${token}` } });
-    const match = await response.json() as { found?: boolean; uid?: string; error?: string };
-    if (!response.ok) throw new Error(match.error || "Unable to check the recipient email.");
-    await createDirectedShare(user.uid, base, email, match.found ? match.uid || null : null, user.displayName || user.email);
-    setShareRevision((n) => n + 1);
-    toast.success(match.found ? "Shared successfully. The user has an approval request." : "Share created successfully. The email is not a registered user yet.");
-  };
-
-  const handleRevokeShare = async () => {
-    if (!user || !playlist) return;
-    const record = await createOrUpdatePlaylistShare(user.uid, playlist, videos.map((v) => ({
-      id: v.id,
-      title: v.title,
-      videoUrl: v.videoUrl,
-      thumbnailUrl: v.thumbnailUrl,
-      durationSeconds: v.durationSeconds,
-      categoryId: v.categoryId,
-      platform: v.platform,
-    })), "private", true);
-    setShareVisibility("private");
-    setShareUrl(record.shareToken ? getShareUrl(record.shareToken, "playlist") : "");
-    setShareExpiresAt(record.expiresAt ?? null);
-    setShareOpen(false);
-    setShareRevision((n) => n + 1);
-    toast.success("Link turned off. People you added one by one are managed on the Shared page.");
-  };
-
-  const backHref = isViewingOther ? `/playlists?owner=${ownerId}` : "/playlists";
+  const backHref = "/playlists";
 
   const [bulkActionKey, setBulkActionKey] = React.useState<string | null>(null);
 
@@ -881,7 +852,11 @@ function PersonalPlaylistEditorContent() {
     }))) return;
     setBulkActionKey("delete");
     try {
-      await bulkRemovePersonalVideos(ownerId, playlistId, selectedIds);
+      try {
+        await bulkRemovePersonalVideos(ownerId, playlistId, selectedIds);
+      } catch (error) {
+        if (!catchSyncFailure(error)) throw error;
+      }
       setSelectedIds([]);
       await load();
     } finally {
@@ -942,13 +917,17 @@ function PersonalPlaylistEditorContent() {
     setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
 
+  const playlistShare = getShare("playlist", playlistId);
+  const playlistIsShared = summarizeShareBadge(playlistShare).shared;
+
   return (
     <AppShell>
       <Page width="content">
         <PageHeader
           title="Playlist"
-          back={{ href: backHref, label: isViewingOther ? "Back to their playlists" : "Back to Playlists" }}
+          back={{ href: backHref, label: "Back to Playlists" }}
         />
+        {syncFailed && <ShareSyncNotice onRetry={handleRetrySync} retrying={retryingSync} className="mb-3" />}
 
         {!mounted || loading ? (
           <Skeleton className="h-28 w-full rounded-lg" />
@@ -977,7 +956,7 @@ function PersonalPlaylistEditorContent() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <h2 className="min-w-0 break-words font-display text-lg font-semibold leading-tight lg:text-xl">{playlist?.title}</h2>
-                    {shareAccess && <Badge variant="secondary">{SHARE_ACCESS_LABELS[shareAccess]}</Badge>}
+                    <SharedBadge share={playlistShare} onClick={() => setShareOpen(true)} />
                     <TourChip tourId="playlist-detail" />
                   </div>
                   {playlist?.description && <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{playlist.description}</p>}
@@ -1002,7 +981,7 @@ function PersonalPlaylistEditorContent() {
                     </Button>
                   </OfflineGuard>
                   <OfflineGuard reason="Sharing playlists needs an internet connection">
-                    <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" onClick={handleSharePlaylist} loading={shareBusy} loadingText="Opening…" aria-label="Share playlist"><Share2 className="h-4 w-4" /> <span className="hidden sm:inline">Share</span></Button>
+                    <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" onClick={() => setShareOpen(true)} aria-label="Share playlist"><Share2 className="h-4 w-4" /> <span className="hidden sm:inline">Share</span></Button>
                   </OfflineGuard>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -1154,7 +1133,9 @@ function PersonalPlaylistEditorContent() {
               <PlaylistVideoRow
                 tourAnchor={index === 0 ? "pd-first-row" : undefined}
                 video={v}
-                watchHref={`/playlists/${playlistId}/${v.id}${isViewingOther ? `?owner=${ownerId}` : ""}`}
+                watchHref={`/playlists/${playlistId}/${v.id}`}
+                inSharedPlaylist={playlistIsShared}
+                onOpenPlaylistShare={() => setShareOpen(true)}
                 selected={selectedIds.includes(v.id)}
                 selectionMode={selectedIds.length > 0}
                 onToggleSelect={() => toggleSelect(v.id)}
@@ -1359,23 +1340,8 @@ function PersonalPlaylistEditorContent() {
 
       <ShareDialog
         open={shareOpen}
-        onOpenChange={(open) => {
-          setShareOpen(open);
-          if (!open) {
-            setShareUrl("");
-            setShareExpiresAt(null);
-          }
-        }}
-        shareUrl={shareUrl}
-        visibility={shareVisibility}
-        onVisibilityChange={handleShareVisibilityChange}
-        expiresAt={shareExpiresAt}
-        expiryOption={shareExpiryOptionFromDate(shareExpiresAt)}
-        onExpiryChange={handleShareExpiryChange}
-        onCopy={handleCopyShareLink}
-        onRevoke={handleRevokeShare}
-        onShareToUser={handleSharePlaylistToUser}
-        loading={shareBusy}
+        onOpenChange={setShareOpen}
+        item={playlist ? { type: "playlist", playlist, videos } : null}
       />
     </AppShell>
   );

@@ -1,6 +1,6 @@
 export function getBackToPlaylistHref(playlistId: string | null | undefined, ownerId?: string | null): string {
   if (!playlistId) return "/library";
-  if (ownerId) return `/playlists/${playlistId}?owner=${ownerId}`;
+  if (ownerId) return `/playlists/${playlistId}`;
   return "/library";
 }
 
