@@ -41,8 +41,8 @@ export interface AdminNavGroup {
   items: NavItem[];
 }
 
-/** The four destinations around the centre create action, in phone bottom-bar order. */
-const BOTTOM_NAV_HREFS = ["/dashboard", "/playlists", "/study-materials", "/notes"] as const;
+/** The six phone bottom-bar destinations, in bar order. */
+const BOTTOM_NAV_HREFS = ["/dashboard", "/playlists", "/library", "/study-materials", "/notes", "/bookmarks"] as const;
 
 /**
  * Check whether a pathname is active for a nav href.
@@ -61,16 +61,19 @@ export const studentNav: NavItem[] = [
   { href: "/playlists", label: "Playlists", icon: ListVideo, tour: "nav-playlists" },
   { href: "/library", label: "Library", icon: Library, tour: "nav-library" },
   { href: "/bookmarks", label: "Bookmarks", icon: Bookmark, tour: "nav-saved" },
-  { href: "/study-materials", label: "Study Materials", icon: FileText },
-  { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
+  { href: "/study-materials", label: "Study Materials", shortLabel: "Materials", icon: FileText },
+  { href: "/notes", label: "Note", shortLabel: "Notes", icon: NotebookPen, tour: "nav-notes" },
   { href: "/shared", label: "Shared", icon: Share2 },
   { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
   { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
   { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
 ];
 
-/** The four phone bottom-bar destinations around the create action, in order. */
-export const bottomNavItems: NavItem[] = studentNav.filter((item) => isBottomNavItem(item.href));
+/** The six phone bottom-bar destinations, in bar order rather than sidebar order. */
+export const bottomNavItems: NavItem[] = BOTTOM_NAV_HREFS.flatMap((href) => {
+  const item = studentNav.find((entry) => entry.href === href);
+  return item ? [item] : [];
+});
 
 export function isBottomNavItem(href: string): boolean {
   return (BOTTOM_NAV_HREFS as readonly string[]).includes(href);
@@ -120,7 +123,7 @@ export const allNavItems: NavItem[] = [
 
 /**
  * Student items for the phone drawer. When the bottom bar is on screen the
- * four bar items are omitted, so nothing appears twice.
+ * six bar items are omitted, so nothing appears twice.
  */
 export function drawerStudentNav(bottomBarVisible: boolean): NavItem[] {
   if (!bottomBarVisible) return studentNav;

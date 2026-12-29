@@ -355,7 +355,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               })}
             </nav>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto pb-[calc(var(--bottom-nav-space)+var(--bottom-nav-extra))] md:pb-0">
               {loadError && (
                 <div className="m-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs">
                   <p className="font-medium text-destructive">{loadError}</p>

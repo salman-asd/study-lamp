@@ -32,7 +32,7 @@ export const TOURS: Record<TourId, TourDef> = {
         side: "top",
         align: "start",
       },
-      { target: "bottom-create", mobileOnly: true, title: "Create from anywhere", body: "The centre + button opens Add video, playlists, materials, bookmarks, goals and notes relevant to your current page.", side: "top", align: "center" },
+      { target: "bottom-create", mobileOnly: true, title: "Create from anywhere", body: "The green + button opens Add video, playlists, materials, bookmarks, goals and notes relevant to your current page.", side: "top", align: "end" },
       {
         target: "nav-playlists",
         desktopOnly: true,

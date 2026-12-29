@@ -13,10 +13,12 @@ import {
   Youtube,
   type LucideIcon,
 } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useQuickActions } from "./QuickActions";
 import { cn } from "@/lib/utils";
+
+const MENU_ID = "create-menu";
+const CLOSE_ANIMATION_MS = 180;
 
 interface CreateSheetContextValue {
   open: () => void;
@@ -32,18 +34,37 @@ const CreateSheetContext = React.createContext<CreateSheetContextValue>({
 
 export function CreateSheetProvider({ children }: { children: React.ReactNode }) {
   const [openState, setOpenState] = React.useState(false);
+  const openRef = React.useRef(false);
+  React.useEffect(() => {
+    openRef.current = openState;
+  }, [openState]);
+  const closingRef = React.useRef(false);
+
   const open = React.useCallback(() => {
-    if (!openState && typeof window !== "undefined") {
+    closingRef.current = false;
+    if (typeof window !== "undefined" && !window.history.state?.slCreateSheet) {
       window.history.pushState({ ...window.history.state, slCreateSheet: true }, "");
     }
+    openRef.current = true;
     setOpenState(true);
-  }, [openState]);
-  const close = React.useCallback(() => setOpenState(false), []);
+  }, []);
+
+  const close = React.useCallback(() => {
+    if (!openRef.current || closingRef.current) return;
+    closingRef.current = true;
+    if (typeof window !== "undefined" && window.history.state?.slCreateSheet) {
+      window.history.back();
+    } else {
+      openRef.current = false;
+      setOpenState(false);
+    }
+  }, []);
+
   const value = React.useMemo(() => ({ open, close, openState }), [open, close, openState]);
   return (
     <CreateSheetContext.Provider value={value}>
       {children}
-      <CreateSheet open={openState} onOpenChange={setOpenState} />
+      <CreateSheet open={openState} onOpenChange={setOpenState} onClose={close} />
     </CreateSheetContext.Provider>
   );
 }
@@ -55,13 +76,27 @@ export function useCreateSheet(): CreateSheetContextValue {
 interface CreateSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onClose?: () => void;
 }
 
-export function CreateSheet({ open, onOpenChange }: CreateSheetProps) {
+export function CreateSheet({ open, onOpenChange, onClose }: CreateSheetProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { isOnline } = useConnectivity();
   const quick = useQuickActions();
+  const menuRef = React.useRef<HTMLDivElement>(null);
+
+  const [rendered, setRendered] = React.useState(open);
+  const mounted = open || rendered;
+
+  const requestClose = React.useCallback(() => {
+    if (onClose) {
+      onClose();
+      return;
+    }
+    if (typeof window !== "undefined" && window.history.state?.slCreateSheet) window.history.back();
+    else onOpenChange(false);
+  }, [onClose, onOpenChange]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -70,15 +105,58 @@ export function CreateSheet({ open, onOpenChange }: CreateSheetProps) {
     return () => window.removeEventListener("popstate", onPop);
   }, [open, onOpenChange]);
 
-  const changeOpen = (next: boolean) => {
-    if (next) {
-      window.history.pushState({ ...window.history.state, slCreateSheet: true }, "");
-      onOpenChange(true);
+  // Let the chips finish their closing animation before unmounting the menu.
+  React.useEffect(() => {
+    if (open) {
+      if (!rendered) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- keep the menu mounted after closing
+        setRendered(true);
+      }
       return;
     }
-    if (window.history.state?.slCreateSheet) window.history.back();
-    else onOpenChange(false);
-  };
+    if (!rendered) return;
+    const timer = window.setTimeout(() => setRendered(false), CLOSE_ANIMATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered]);
+
+  // Focus the first available action when the menu opens.
+  React.useEffect(() => {
+    if (!open || !mounted) return;
+    const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }, [open, mounted]);
+
+  // Return focus to + when the menu closes.
+  const wasOpenRef = React.useRef(open);
+  React.useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!wasOpen || open) return;
+    const trigger = document.querySelector<HTMLButtonElement>('[data-tour="bottom-create"]');
+    if (trigger && trigger.dataset.chromeHidden !== "true") trigger.focus({ preventScroll: true });
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      requestClose();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menuRef.current?.contains(target)) return;
+      if (document.querySelector('[data-tour="bottom-create"]')?.contains(target)) return;
+      requestClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [open, requestClose]);
 
   const navigate = (href: string) => {
     onOpenChange(false);
@@ -128,47 +206,62 @@ export function CreateSheet({ open, onOpenChange }: CreateSheetProps) {
   if (pathname.startsWith("/playlists")) actions = [addVideo, addPlaylist, importPlaylist, createNote, addBookmark, addMaterial];
 
   const unique = actions.filter((action, index) => actions.findIndex((entry) => entry.key === action.key) === index);
+  const count = unique.length;
+  const closeStep = count > 1 ? 50 / (count - 1) : 0;
+  const state = open ? "open" : "closing";
 
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent
-        hideClose
-        className="bottom-0 top-auto left-0 w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden"
-      >
-        <DialogHeader><DialogTitle>Create</DialogTitle></DialogHeader>
-        <div className="flex flex-col gap-1">
-          {unique.map((action) => {
-            const Icon = action.icon;
-            const content = (
-              <>
-                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>{action.label}</span>
-                {action.disabled && <span className="ml-auto text-xs text-muted-foreground">Offline</span>}
-              </>
-            );
-            return action.disabled ? (
-              <button
-                key={action.key}
-                type="button"
-                disabled
-                aria-disabled="true"
-                className="flex min-h-12 items-center gap-3 rounded-md px-3 text-left text-[var(--nav-text)] font-medium opacity-50"
-              >
-                {content}
-              </button>
-            ) : (
-              <button
-                key={action.key}
-                type="button"
-                onClick={action.onSelect}
-                className={cn("flex min-h-12 items-center gap-3 rounded-md px-3 text-left text-[var(--nav-text)] font-medium transition-colors hover:bg-secondary active:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-              >
-                {content}
-              </button>
-            );
-          })}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      {mounted && (
+        <>
+          <div
+            aria-hidden="true"
+            data-state={state}
+            onClick={requestClose}
+            className="sl-fab-dim fixed inset-0 z-40 bg-black/[0.12] dark:bg-black/25 md:hidden print:hidden"
+          />
+          <div
+            id={MENU_ID}
+            ref={menuRef}
+            role="menu"
+            aria-label="Create"
+            data-state={state}
+            className="sl-fab-menu fixed bottom-[calc(env(safe-area-inset-bottom)+146px)] right-[14px] z-[46] flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-160px)] w-max max-w-[calc(100vw-28px)] flex-col items-end gap-2 overflow-y-auto overscroll-contain md:hidden print:hidden"
+          >
+            {unique.map((action, index) => {
+              const Icon = action.icon;
+              const distanceFromButton = count - 1 - index;
+              const style = {
+                "--open-delay": `${distanceFromButton * 35}ms`,
+                "--close-delay": `${index * closeStep}ms`,
+              } as React.CSSProperties;
+              return (
+                <button
+                  key={action.key}
+                  type="button"
+                  role="menuitem"
+                  disabled={action.disabled}
+                  aria-disabled={action.disabled ? "true" : undefined}
+                  onClick={action.onSelect}
+                  style={style}
+                  className={cn(
+                    "sl-fab-option flex min-h-12 shrink-0 items-center gap-3 rounded-full border border-border/70 bg-card py-1.5 pl-2 pr-4 text-left text-sm font-semibold text-card-foreground shadow-[0_8px_18px_-6px_hsl(160_30%_20%/0.18)] transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:bg-secondary",
+                    action.disabled && "cursor-not-allowed opacity-55",
+                  )}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Icon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                  </span>
+                  <span className="whitespace-nowrap">{action.label}</span>
+                  {action.disabled && (
+                    <span className="ml-1 text-[11px] font-medium text-muted-foreground">Offline</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </>
   );
 }

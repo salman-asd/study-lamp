@@ -1,77 +1,164 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { bottomNavItems, isNavActive } from "@/lib/navigation/navConfig";
 import { cn } from "@/lib/utils";
-import { Plus } from "lucide-react";
+import {
+  Bookmark,
+  BookOpenText,
+  House,
+  Library,
+  ListVideo,
+  NotebookPen,
+  Plus,
+  type LucideIcon,
+} from "lucide-react";
 import { useCreateSheet } from "./CreateSheet";
 
+const BAR_ICONS: Record<string, LucideIcon> = {
+  "/dashboard": House,
+  "/playlists": ListVideo,
+  "/library": Library,
+  "/study-materials": BookOpenText,
+  "/notes": NotebookPen,
+  "/bookmarks": Bookmark,
+};
+
 /**
- * Phone bottom bar: four primary destinations, overlaid on <main>.
+ * Phone bottom bar: six destinations in a floating pill plus the floating + button.
  * Hidden from 768px up and in print. It adds no safe-area padding:
  * body already pads for the home indicator.
  */
 export function BottomNav({ hidden = false }: { hidden?: boolean }) {
   const pathname = usePathname();
-  const { open } = useCreateSheet();
-  const left = bottomNavItems.slice(0, 2);
-  const right = bottomNavItems.slice(2);
+  const { open, close, openState } = useCreateSheet();
+  const navRef = React.useRef<HTMLElement>(null);
+  const openRef = React.useRef(openState);
+  React.useEffect(() => {
+    openRef.current = openState;
+  }, [openState]);
+
+  // At narrow widths six tabs can overflow the pill; keep the active destination in view.
+  React.useEffect(() => {
+    const keepActiveInView = () => {
+      const nav = navRef.current;
+      const active = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (!nav || !active) return;
+      const edge = 6;
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      if (activeRect.left < navRect.left + edge) {
+        nav.scrollLeft -= navRect.left + edge - activeRect.left;
+      } else if (activeRect.right > navRect.right - edge) {
+        nav.scrollLeft += activeRect.right - (navRect.right - edge);
+      }
+    };
+    keepActiveInView();
+    window.addEventListener("resize", keepActiveInView);
+    return () => window.removeEventListener("resize", keepActiveInView);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    if (hidden && openState) close();
+  }, [hidden, openState, close]);
+
+  React.useEffect(() => {
+    return () => {
+      if (openRef.current) close();
+    };
+  }, [close]);
 
   return (
-    <nav
-      aria-label="Primary"
-      data-chrome-bar
-      className={cn(
-        "absolute inset-x-0 bottom-0 z-30 h-[3.75rem] border-t border-border bg-card/95 backdrop-blur-sm transition-transform duration-200 ease-out motion-reduce:transition-none md:hidden print:hidden",
-        hidden ? "translate-y-[calc(100%+env(safe-area-inset-bottom))]" : "translate-y-0",
-      )}
-    >
-      <ul className="m-0 grid h-full list-none grid-cols-5 p-0">
-        {[...left, null, ...right].map((item, index) => {
-          if (!item) {
+    <>
+      <nav
+        ref={navRef}
+        aria-label="Primary"
+        data-chrome-bar
+        className={cn(
+          "absolute inset-x-[10px] bottom-[10px] z-30 h-16 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[28px] bg-card p-1.5 shadow-[0_10px_26px_-6px_hsl(160_32%_22%/0.22),0_2px_6px_hsl(160_32%_22%/0.08)] ring-1 ring-inset ring-black/[0.04] transition-transform duration-200 ease-out [scrollbar-width:none] motion-reduce:transition-none dark:shadow-[0_12px_30px_-6px_hsl(150_40%_2%/0.65),0_2px_8px_hsl(150_40%_2%/0.4)] dark:ring-white/10 md:hidden print:hidden [&::-webkit-scrollbar]:hidden",
+          hidden ? "translate-y-[calc(100%+1rem)]" : "translate-y-0",
+        )}
+      >
+        <ul className="m-0 flex h-full w-max min-w-full list-none items-center justify-between gap-0 p-0">
+          {bottomNavItems.map((item) => {
+            const active = isNavActive(pathname, item.href, item.aliases);
+            const Icon = BAR_ICONS[item.href] ?? item.icon;
+            const label = item.shortLabel ?? item.label;
             return (
-              <li key="create" className="flex h-full items-center justify-center">
-                <button
-                  type="button"
-                  onClick={open}
-                  aria-label="Create"
-                  aria-haspopup="dialog"
-                  data-tour="bottom-create"
-                  className="flex h-[52px] w-[52px] -translate-y-1 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                >
-                  <Plus className="h-6 w-6" aria-hidden="true" />
-                </button>
-              </li>
-            );
-          }
-          const active = isNavActive(pathname, item.href);
-          const Icon = item.icon;
-          return (
-            <li key={item.href} className="min-w-0">
-              <Link
-                href={item.href}
-                data-tour={item.href === "/playlists" ? "bottom-playlists" : item.tour}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-full min-w-0 flex-col items-center justify-center gap-1 px-1 text-xs font-medium leading-none transition-colors active:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  active ? "text-primary" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span
+              <li key={item.href} className="flex shrink-0 items-center justify-center">
+                <Link
+                  href={item.href}
+                  data-tour={item.href === "/playlists" ? "bottom-playlists" : item.tour}
+                  aria-label={label}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex h-7 w-12 max-w-full items-center justify-center rounded-full transition-colors",
-                    active && "bg-primary/15",
+                    "flex h-12 min-w-11 items-center justify-center rounded-full transition-[background-color,color,padding] duration-[220ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none",
+                    active
+                      ? "bg-primary/12 px-1 text-primary min-[360px]:px-1.5"
+                      : "px-[9px] text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
                   )}
                 >
-                  <Icon className="h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0" aria-hidden="true" />
-                </span>
-                <span className="max-w-full truncate">{item.label}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+                  <Icon
+                    className="h-[26px] w-[26px] shrink-0"
+                    strokeWidth={active ? 2.4 : 1.8}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={cn(
+                      "overflow-hidden whitespace-nowrap text-[13px] font-semibold leading-none transition-[max-width,opacity,margin] duration-[220ms] ease-out motion-reduce:transition-none",
+                      active ? "ml-1 max-w-[5rem] opacity-100" : "ml-0 max-w-0 opacity-0",
+                    )}
+                  >
+                    {label}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <button
+        type="button"
+        onClick={() => {
+          if (openState) close();
+          else open();
+        }}
+        aria-label="Create"
+        aria-haspopup="menu"
+        aria-expanded={openState}
+        aria-controls="create-menu"
+        data-tour="bottom-create"
+        data-chrome-bar
+        data-chrome-hidden={hidden ? "true" : undefined}
+        className={cn(
+          "group absolute bottom-[86px] right-[14px] z-[45] flex h-12 w-12 items-center justify-center rounded-[16px] transition-transform duration-200 ease-out focus-visible:outline-none motion-reduce:transition-none md:hidden print:hidden",
+          hidden ? "pointer-events-none translate-y-[calc(100%+6rem)]" : "translate-y-0",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rotate-45 rounded-[16px] bg-fab shadow-[0_8px_18px_hsl(var(--fab)/0.35)] transition-transform duration-150 ease-out group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background motion-reduce:transition-none"
+        />
+        {openState && (
+          <span
+            aria-hidden="true"
+            className="sl-fab-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-fab/70 bg-fab/20"
+          />
+        )}
+        <Plus
+          aria-hidden="true"
+          strokeWidth={2.4}
+          className={cn(
+            "relative z-10 h-[26px] w-[26px] text-fab-foreground transition-transform motion-reduce:transition-none",
+            openState
+              ? "rotate-[135deg] duration-[320ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+              : "rotate-0 duration-200 ease-out",
+          )}
+        />
+      </button>
+    </>
   );
 }

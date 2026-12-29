@@ -91,6 +91,14 @@ describe("availableSteps", () => {
     assert.ok(availableSteps(TOURS.welcome, false, found([])).some((s) => !s.target));
   });
 
+  it("points the + step at the floating button, not a centre button", () => {
+    const create = TOURS.welcome.steps.find((s) => s.target === "bottom-create");
+    assert.ok(create);
+    assert.match(create.body, /green \+ button/);
+    assert.doesNotMatch(create.body, /coral \+ button/i);
+    assert.doesNotMatch(create.body, /centre \+ button/i);
+  });
+
   it("on mobile: includes the menu step, bottom-bar Playlists step and drawer steps", () => {
     const mobile = availableSteps(TOURS.welcome, true, found(["header-menu", "bottom-playlists", "bottom-create"]));
     assert.ok(mobile.some((s) => s.target === "header-menu"));

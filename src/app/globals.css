@@ -13,6 +13,8 @@
   --color-foreground: hsl(var(--foreground));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-fab: hsl(var(--fab));
+  --color-fab-foreground: hsl(var(--fab-foreground));
   --color-secondary: hsl(var(--secondary));
   --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-accent: hsl(var(--accent));
@@ -63,6 +65,90 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Phone + menu: chips rise from the button, then drop back in reverse order. */
+@keyframes fab-option-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.8); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes fab-option-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(16px) scale(0.85); }
+}
+
+@keyframes fab-option-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fab-option-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes fab-dim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fab-dim-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes fab-ripple {
+  0% { opacity: 0.65; transform: scale(0.75); }
+  100% { opacity: 0; transform: scale(2.15); }
+}
+
+.sl-fab-ripple {
+  animation: fab-ripple 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sl-fab-option {
+  opacity: 0;
+}
+
+.sl-fab-menu[data-state="open"] .sl-fab-option {
+  animation: fab-option-in 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--open-delay, 0ms) both;
+}
+
+.sl-fab-menu[data-state="closing"] .sl-fab-option {
+  animation: fab-option-out 100ms cubic-bezier(0.4, 0, 1, 1) var(--close-delay, 0ms) both;
+}
+
+.sl-fab-dim[data-state="open"] {
+  animation: fab-dim-in 180ms ease-out both;
+}
+
+.sl-fab-dim[data-state="closing"] {
+  animation: fab-dim-out 150ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-fab-ripple {
+    display: none !important;
+  }
+
+  .sl-fab-menu[data-state="open"] .sl-fab-option {
+    animation-name: fab-option-fade-in !important;
+    animation-duration: 140ms !important;
+    animation-delay: 0ms !important;
+    animation-timing-function: ease !important;
+    animation-fill-mode: both !important;
+    transform: none !important;
+  }
+
+  .sl-fab-menu[data-state="closing"] .sl-fab-option {
+    animation-name: fab-option-fade-out !important;
+    animation-duration: 140ms !important;
+    animation-delay: 0ms !important;
+    animation-timing-function: ease !important;
+    animation-fill-mode: both !important;
+    transform: none !important;
+  }
+}
+
 @utility container {
   width: 100%;
   margin-inline: auto;
@@ -92,6 +178,8 @@
 
   /* Overlay offsets: phone bottom bar space, title-bar space and sticky offset. */
   --bottom-nav-space: 0px;
+  /* Extra room so the floating + button never sits over the last reachable controls. */
+  --bottom-nav-extra: 0px;
   --app-header-space: 0px;
   --app-header-offset: 0px;
 
@@ -108,6 +196,9 @@
 
   --primary: 160 45% 20%;          /* deep pine green */
   --primary-foreground: 40 20% 97%;
+
+  --fab: 160 45% 20%;
+  --fab-foreground: 40 20% 97%;
 
   --secondary: 40 15% 92%;
   --secondary-foreground: 160 30% 12%;
@@ -145,6 +236,9 @@
 
   --primary: 150 35% 62%;
   --primary-foreground: 160 30% 8%;
+
+  --fab: 150 35% 62%;
+  --fab-foreground: 160 30% 8%;
 
   --secondary: 160 15% 15%;
   --secondary-foreground: 40 20% 94%;
@@ -246,7 +340,8 @@
 /* The phone bars overlay <main>; AppShell marks them shown only while they are visible. */
 @media (max-width: 767.98px) {
   :root[data-bottom-nav="shown"] {
-    --bottom-nav-space: 3.75rem;
+    --bottom-nav-space: 5.25rem;
+    --bottom-nav-extra: 4rem;
   }
   /* A title bar keeps its space reserved while auto-hidden, so <main> does not reflow. */
   :root[data-header-bar="shown"] {

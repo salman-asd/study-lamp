@@ -190,10 +190,10 @@ function AppShellInner({
             ref={mainRef}
             className={
               flush && !chromeHidden
-                ? "min-h-0 flex-1 overflow-hidden pb-[var(--bottom-nav-space)] print:h-auto print:overflow-visible print:pb-0"
+                ? "min-h-0 flex-1 overflow-hidden pb-[calc(var(--bottom-nav-space)+var(--bottom-nav-extra))] print:h-auto print:overflow-visible print:pb-0"
                 : chromeHidden
                   ? "flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 print:h-auto print:overflow-visible print:p-0"
-                  : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-[calc(0.75rem+var(--app-header-space))] pb-[calc(0.75rem+var(--bottom-nav-space))] [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
+                  : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-[calc(0.75rem+var(--app-header-space))] pb-[calc(0.75rem+var(--bottom-nav-space)+var(--bottom-nav-extra))] [scrollbar-gutter:stable] md:px-4 print:h-auto print:overflow-visible print:p-0"
             }
           >
             {children}
