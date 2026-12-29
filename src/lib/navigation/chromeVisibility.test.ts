@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  CHROME_HIDE_AFTER,
-  CHROME_SHOW_AFTER,
-  CHROME_TOP_ZONE,
+  CHROME_SHORT_PAGE,
+  CHROME_SNAP_DURATION_MS,
+  CHROME_TRAVEL_DISTANCE,
+  chromeSnapTarget,
+  easeChromeSnap,
   initialChromeScrollState,
+  interpolateChromeSnap,
   isKeyboardHeightDelta,
   nextChromeScrollState,
   type ChromeScrollState,
@@ -26,108 +29,169 @@ function run(
   return state;
 }
 
-/** Put the reducer just below the top zone, visible, with no direction history. */
-function atRest(scrollTop = 60): ChromeScrollState {
-  return { visible: true, lastScrollTop: scrollTop, direction: 0, distance: 0 };
-}
-
 describe("nextChromeScrollState", () => {
-  it("starts visible and stays visible while scrolling up", () => {
-    const state = run([20, 10, 5]);
-    assert.equal(state.visible, true);
+  it("tracks slow scrolling linearly over 96 px", () => {
+    let state = initialChromeScrollState(0);
+
+    state = nextChromeScrollState(state, { scrollTop: 24, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0.25);
+
+    state = nextChromeScrollState(state, { scrollTop: 48, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0.5);
+
+    state = nextChromeScrollState(state, { scrollTop: 72, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0.75);
+
+    state = nextChromeScrollState(state, { scrollTop: CHROME_TRAVEL_DISTANCE, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 1);
+
+    // Further slow scrolling clamps at 1.
+    state = nextChromeScrollState(state, { scrollTop: 140, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 1);
   });
 
-  it("stays visible within the top zone even on a fast downward jump", () => {
-    const state = run([CHROME_TOP_ZONE - 1]);
-    assert.equal(state.visible, true);
+  it("clamps fast flings down and up to [0, 1]", () => {
+    const flungDown = run([600]);
+    assert.equal(flungDown.progress, 1);
+    assert.equal(flungDown.lastScrollTop, 600);
+
+    const flungUp = nextChromeScrollState(flungDown, { scrollTop: 200, maxScroll: PAGE.maxScroll });
+    assert.equal(flungUp.progress, 0);
+    assert.equal(flungUp.lastScrollTop, 200);
   });
 
-  it("hides after 24 px of downward movement in one direction", () => {
-    const before = run([50 + CHROME_HIDE_AFTER - 1], atRest(50));
-    assert.equal(before.visible, true);
+  it("reveals immediately on upward reversal anywhere on the page and tracks further reversals", () => {
+    const hidden = run([800]);
+    assert.equal(hidden.progress, 1);
 
-    const state = nextChromeScrollState(atRest(50), { scrollTop: 50 + CHROME_HIDE_AFTER, maxScroll: PAGE.maxScroll });
-    assert.equal(state.visible, false);
+    // Even a 6 px upward scroll begins revealing immediately.
+    let state = nextChromeScrollState(hidden, { scrollTop: 794, maxScroll: PAGE.maxScroll });
+    assert.ok(Math.abs(state.progress - 90 / 96) < 1e-9);
+
+    // Continuing up 42 px more reaches 48/96 = 0.5.
+    state = nextChromeScrollState(state, { scrollTop: 752, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0.5);
+
+    // Reversing down 24 px immediately increases progress by 0.25.
+    state = nextChromeScrollState(state, { scrollTop: 776, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0.75);
+
+    // Reversing up 72 px reaches 0.
+    state = nextChromeScrollState(state, { scrollTop: 704, maxScroll: PAGE.maxScroll });
+    assert.equal(state.progress, 0);
   });
 
-  it("accumulates slow downward-only scrolling across events", () => {
-    const state = run([0, 47]);
-    assert.equal(state.visible, true);
+  it("caps progress at scrollTop / 96 near the top", () => {
+    // Even if previously hidden before a jump or scroll-state adjustment near the top,
+    // progress can never exceed scrollTop / 96.
+    const fromTop = nextChromeScrollState(
+      { progress: 1, lastScrollTop: 48 },
+      { scrollTop: 48, maxScroll: PAGE.maxScroll },
+    );
+    assert.equal(fromTop.progress, 0.5);
 
-    let next = nextChromeScrollState(state, { scrollTop: 57, maxScroll: PAGE.maxScroll });
-    assert.equal(next.visible, true);
-    next = nextChromeScrollState(next, { scrollTop: 67, maxScroll: PAGE.maxScroll });
-    assert.equal(next.visible, true);
-    next = nextChromeScrollState(next, { scrollTop: 78, maxScroll: PAGE.maxScroll });
-    assert.equal(next.visible, false);
-  });
+    const closer = nextChromeScrollState(
+      { progress: 0.9, lastScrollTop: 24 },
+      { scrollTop: 24, maxScroll: PAGE.maxScroll },
+    );
+    assert.equal(closer.progress, 0.25);
 
-  it("does not flicker on back-and-forth jitter", () => {
-    const points = [60, 74, 66, 80, 71, 86, 77, 90];
-    const state = run(points, atRest(60));
-    assert.equal(state.visible, true);
-  });
-
-  it("shows after 12 px of upward movement once hidden", () => {
-    const hidden = run([90], atRest(60));
-    assert.equal(hidden.visible, false);
-
-    let state = nextChromeScrollState(hidden, { scrollTop: 90 - 5, maxScroll: PAGE.maxScroll });
-    assert.equal(state.visible, false);
-
-    state = nextChromeScrollState(state, { scrollTop: 90 - CHROME_SHOW_AFTER, maxScroll: PAGE.maxScroll });
-    assert.equal(state.visible, true);
-  });
-
-  it("ignores an upward reversal that is shorter than the show threshold", () => {
-    const hidden = run([90], atRest(60));
-    assert.equal(hidden.visible, false);
-    const state = run([84, 88, 82], hidden);
-    assert.equal(state.visible, false);
-  });
-
-  it("leaves state untouched when scrolling stops", () => {
-    const state = atRest(100);
-    assert.equal(nextChromeScrollState(state, { scrollTop: 100, maxScroll: PAGE.maxScroll }), state);
+    const atZero = nextChromeScrollState(
+      { progress: 0.5, lastScrollTop: 10 },
+      { scrollTop: 0, maxScroll: PAGE.maxScroll },
+    );
+    assert.equal(atZero.progress, 0);
   });
 
   it("never hides on short pages with under 180 px of scroll range", () => {
+    const shortMax = CHROME_SHORT_PAGE - 1;
     const state = run(
       [
-        [40, 179],
-        [80, 179],
-        [140, 179],
-        [179, 179],
+        [40, shortMax],
+        [96, shortMax],
+        [150, shortMax],
+        [shortMax, shortMax],
       ],
       initialChromeScrollState(0),
     );
-    assert.equal(state.visible, true);
+    assert.equal(state.progress, 0);
   });
 
-  it("always shows again near the top even if previously hidden", () => {
-    const hidden = run([200], atRest(60));
-    assert.equal(hidden.visible, false);
-    const state = nextChromeScrollState(hidden, { scrollTop: 10, maxScroll: PAGE.maxScroll });
-    assert.equal(state.visible, true);
-    assert.equal(state.direction, 0);
+  it("clamps rubber-band overscroll at both top and bottom", () => {
+    // Negative scrollTop at top clamps to 0.
+    const topOverscroll = run([-40], { progress: 0.25, lastScrollTop: 24 });
+    assert.equal(topOverscroll.progress, 0);
+    assert.equal(topOverscroll.lastScrollTop, 0);
+
+    // Overscrolling past maxScroll keeps progress at 1, and bouncing back does not reveal bars.
+    const atBottom = run([2000]);
+    assert.equal(atBottom.progress, 1);
+    const pastBottom = nextChromeScrollState(atBottom, { scrollTop: 2075, maxScroll: PAGE.maxScroll });
+    assert.equal(pastBottom, atBottom);
+    const rebound = nextChromeScrollState(pastBottom, { scrollTop: 2000, maxScroll: PAGE.maxScroll });
+    assert.equal(rebound.progress, 1);
   });
 
-  it("clamps rubber-band overscroll before comparing", () => {
-    // Pulling below zero is the top: stays/show visible.
-    assert.equal(run([-40], atRest(20)).visible, true);
-
-    // Pulling past the bottom while hidden is still the same clamped position.
-    const hidden = run([2000], atRest(60));
-    assert.equal(hidden.visible, false);
-    const overscroll = nextChromeScrollState(hidden, { scrollTop: 2075, maxScroll: PAGE.maxScroll });
-    assert.equal(overscroll, hidden);
+  it("returns the same state reference when clamped scroll position is unchanged", () => {
+    const state = { progress: 0.5, lastScrollTop: 200 };
+    assert.equal(nextChromeScrollState(state, { scrollTop: 200, maxScroll: PAGE.maxScroll }), state);
   });
 
-  it("resets to visible on a route change via the initial state", () => {
-    const hidden = run([200], atRest(60));
-    assert.equal(hidden.visible, false);
+  it("resets to progress 0 on route change via initial state", () => {
     const reset = initialChromeScrollState(150);
-    assert.deepEqual(reset, { visible: true, lastScrollTop: 150, direction: 0, distance: 0 });
+    assert.deepEqual(reset, { progress: 0, lastScrollTop: 150 });
+  });
+});
+
+describe("chromeSnapTarget and interpolateChromeSnap", () => {
+  it("snaps both ways around 0.5 once clear of the top", () => {
+    assert.equal(chromeSnapTarget({ progress: 0.49, lastScrollTop: 300 }, { scrollTop: 300, maxScroll: PAGE.maxScroll }), 0);
+    assert.equal(chromeSnapTarget({ progress: 0.5, lastScrollTop: 300 }, { scrollTop: 300, maxScroll: PAGE.maxScroll }), 1);
+    assert.equal(chromeSnapTarget({ progress: 0.85, lastScrollTop: 300 }, { scrollTop: 300, maxScroll: PAGE.maxScroll }), 1);
+  });
+
+  it("always snaps to 0 near the top or on short pages", () => {
+    // Near the top (scrollTop < 96), even progress >= 0.5 snaps back to 0.
+    assert.equal(
+      chromeSnapTarget({ progress: 0.75, lastScrollTop: 72 }, { scrollTop: 72, maxScroll: PAGE.maxScroll }),
+      0,
+    );
+    assert.equal(
+      chromeSnapTarget({ progress: 0.99, lastScrollTop: 95 }, { scrollTop: 95, maxScroll: PAGE.maxScroll }),
+      0,
+    );
+    assert.equal(
+      chromeSnapTarget({ progress: 0.99, lastScrollTop: 96 }, { scrollTop: 96, maxScroll: PAGE.maxScroll }),
+      1,
+    );
+    // Short page always snaps to 0.
+    assert.equal(
+      chromeSnapTarget({ progress: 0.8, lastScrollTop: 150 }, { scrollTop: 150, maxScroll: CHROME_SHORT_PAGE - 1 }),
+      0,
+    );
+  });
+
+  it("interpolates snap smoothly with cubic-bezier(0.22, 1, 0.36, 1) over 240 ms", () => {
+    assert.equal(easeChromeSnap(0), 0);
+    assert.equal(easeChromeSnap(1), 1);
+    // Fast ease-out curve reaches well past 0.5 by t = 0.5.
+    assert.ok(easeChromeSnap(0.5) > 0.8);
+
+    // Snapping to 1
+    assert.equal(interpolateChromeSnap(0.5, 1, 0), 0.5);
+    const midToOne = interpolateChromeSnap(0.5, 1, CHROME_SNAP_DURATION_MS / 2);
+    assert.ok(midToOne > 0.9 && midToOne < 1);
+    assert.equal(interpolateChromeSnap(0.5, 1, CHROME_SNAP_DURATION_MS), 1);
+
+    // Snapping to 0
+    assert.equal(interpolateChromeSnap(0.4, 0, 0), 0.4);
+    const midToZero = interpolateChromeSnap(0.4, 0, CHROME_SNAP_DURATION_MS / 2);
+    assert.ok(midToZero > 0 && midToZero < 0.1);
+    assert.equal(interpolateChromeSnap(0.4, 0, CHROME_SNAP_DURATION_MS), 0);
+
+    // Reduced motion / zero duration switches immediately.
+    assert.equal(interpolateChromeSnap(0.4, 1, 0, 0), 1);
+    assert.equal(interpolateChromeSnap(0.6, 0, 0, 0), 0);
   });
 });
 

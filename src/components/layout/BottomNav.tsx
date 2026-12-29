@@ -31,10 +31,25 @@ const BAR_ICONS: Record<string, LucideIcon> = {
  * Hidden from 768px up and in print. It adds no safe-area padding:
  * body already pads for the home indicator.
  */
-export function BottomNav({ hidden = false }: { hidden?: boolean }) {
+export function BottomNav({
+  hidden = false,
+  navRef: externalNavRef,
+  fabRef: externalFabRef,
+}: {
+  hidden?: boolean;
+  navRef?: React.RefCallback<HTMLElement>;
+  fabRef?: React.RefCallback<HTMLButtonElement>;
+}) {
   const pathname = usePathname();
   const { open, close, openState } = useCreateSheet();
   const navRef = React.useRef<HTMLElement>(null);
+  const setNavNode = React.useCallback(
+    (node: HTMLElement | null) => {
+      navRef.current = node;
+      externalNavRef?.(node);
+    },
+    [externalNavRef],
+  );
   const openRef = React.useRef(openState);
   React.useEffect(() => {
     openRef.current = openState;
@@ -73,13 +88,10 @@ export function BottomNav({ hidden = false }: { hidden?: boolean }) {
   return (
     <>
       <nav
-        ref={navRef}
+        ref={setNavNode}
         aria-label="Primary"
-        data-chrome-bar
-        className={cn(
-          "absolute inset-x-[10px] bottom-[10px] z-30 h-16 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[28px] bg-card p-1.5 shadow-[0_10px_26px_-6px_hsl(160_32%_22%/0.22),0_2px_6px_hsl(160_32%_22%/0.08)] ring-1 ring-inset ring-black/[0.04] transition-transform duration-200 ease-out [scrollbar-width:none] motion-reduce:transition-none dark:shadow-[0_12px_30px_-6px_hsl(150_40%_2%/0.65),0_2px_8px_hsl(150_40%_2%/0.4)] dark:ring-white/10 md:hidden print:hidden [&::-webkit-scrollbar]:hidden",
-          hidden ? "translate-y-[calc(100%+1rem)]" : "translate-y-0",
-        )}
+        data-chrome-bar="nav"
+        className="absolute inset-x-[10px] bottom-[10px] z-30 h-16 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[28px] bg-card p-1.5 shadow-[0_10px_26px_-6px_hsl(160_32%_22%/0.22),0_2px_6px_hsl(160_32%_22%/0.08)] ring-1 ring-inset ring-black/[0.04] [scrollbar-width:none] dark:shadow-[0_12px_30px_-6px_hsl(150_40%_2%/0.65),0_2px_8px_hsl(150_40%_2%/0.4)] dark:ring-white/10 md:hidden print:hidden [&::-webkit-scrollbar]:hidden"
       >
         <ul className="m-0 flex h-full w-max min-w-full list-none items-center justify-between gap-0 p-0">
           {bottomNavItems.map((item) => {
@@ -121,6 +133,7 @@ export function BottomNav({ hidden = false }: { hidden?: boolean }) {
       </nav>
 
       <button
+        ref={externalFabRef}
         type="button"
         onClick={() => {
           if (openState) close();
@@ -131,12 +144,9 @@ export function BottomNav({ hidden = false }: { hidden?: boolean }) {
         aria-expanded={openState}
         aria-controls="create-menu"
         data-tour="bottom-create"
-        data-chrome-bar
+        data-chrome-bar="fab"
         data-chrome-hidden={hidden ? "true" : undefined}
-        className={cn(
-          "group absolute bottom-[86px] right-[14px] z-[45] flex h-12 w-12 items-center justify-center rounded-[16px] transition-transform duration-200 ease-out focus-visible:outline-none motion-reduce:transition-none md:hidden print:hidden",
-          hidden ? "pointer-events-none translate-y-[calc(100%+6rem)]" : "translate-y-0",
-        )}
+        className="group absolute bottom-[86px] right-[14px] z-[45] flex h-12 w-12 items-center justify-center rounded-[16px] focus-visible:outline-none md:hidden print:hidden"
       >
         <span
           aria-hidden="true"

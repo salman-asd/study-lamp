@@ -13,7 +13,7 @@ import { BottomNav } from "./BottomNav";
 import { useAutoHideChrome, useKeyboardOpen } from "./useAutoHideChrome";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
-import { CreateSheetProvider } from "./CreateSheet";
+import { CreateSheetProvider, useCreateSheet } from "./CreateSheet";
 
 const SIDEBAR_COLLAPSED_KEY = "sl:sidebar-collapsed";
 const SIDEBAR_COLLAPSED_EVENT = "sl:sidebar-collapsed-change";
@@ -84,7 +84,16 @@ function AppShellInner({
   const mainRef = useScrollRestoration<HTMLElement>();
   const phone = useMediaQuery("(max-width: 767.98px)");
   const keyboardOpen = useKeyboardOpen();
-  const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden);
+  const { openState: plusMenuOpen } = useCreateSheet();
+  const [navEl, setNavEl] = React.useState<HTMLElement | null>(null);
+  const [fabEl, setFabEl] = React.useState<HTMLButtonElement | null>(null);
+  const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden, {
+    headerEl: headerSlot,
+    navEl,
+    fabEl,
+    freezeOpen: plusMenuOpen,
+    bottomHidden: phone && keyboardOpen,
+  });
   const titleBarShifted = phone && !chromeHidden && autoHidden;
   const bottomBarShifted = titleBarShifted || (phone && keyboardOpen);
   const [hasTitleBar, setHasTitleBar] = React.useState(false);
@@ -179,11 +188,8 @@ function AppShellInner({
           {!flush && !chromeHidden && (
             <div
               ref={setHeaderSlot}
-              data-chrome-bar
-              className={
-                "absolute inset-x-0 top-0 z-30 transition-transform duration-200 ease-out motion-reduce:transition-none md:hidden print:hidden " +
-                (titleBarShifted ? "-translate-y-full" : "translate-y-0")
-              }
+              data-chrome-bar="header"
+              className="absolute inset-x-0 top-0 z-30 md:hidden print:hidden"
             />
           )}
           <main
@@ -199,7 +205,9 @@ function AppShellInner({
             {children}
           </main>
         </div>
-        {bottomNavVisible && <BottomNav hidden={bottomBarShifted} />}
+        {bottomNavVisible && (
+          <BottomNav hidden={bottomBarShifted} navRef={setNavEl} fabRef={setFabEl} />
+        )}
       </div>
     </div>
   );

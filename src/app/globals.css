@@ -352,6 +352,29 @@
     --app-header-space: 3rem;
     --app-header-offset: 0px;
   }
+  /* Sticky elements inside <main> follow the same scroll progress as the title bar. */
+  :root[data-header-bar] main {
+    --app-header-offset: calc(3rem * (1 - var(--chrome-progress, 0)));
+  }
+
+  [data-chrome-bar="header"] {
+    transform: translateY(calc(-100% * var(--chrome-progress, 0)));
+    opacity: calc(1 - var(--chrome-progress, 0));
+    will-change: transform, opacity;
+  }
+  [data-chrome-bar="nav"] {
+    transform: translateY(calc((100% + 1rem) * var(--chrome-progress, 0))) scale(calc(1 - 0.04 * var(--chrome-progress, 0)));
+    opacity: calc(1 - var(--chrome-progress, 0));
+    will-change: transform, opacity;
+  }
+  [data-chrome-bar="fab"] {
+    transform: translateY(calc((100% + 6.5rem) * var(--chrome-progress, 0))) scale(calc(1 - 0.04 * var(--chrome-progress, 0)));
+    opacity: calc(1 - var(--chrome-progress, 0));
+    will-change: transform, opacity;
+  }
+  [data-chrome-bar][data-chrome-inert="true"] {
+    pointer-events: none;
+  }
 }
 
 /* No grey flash on tap: buttons already have their own pressed state. */
