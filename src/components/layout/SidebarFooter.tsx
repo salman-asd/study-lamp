@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/types";
 import { useAppChrome } from "./AppChromeContext";
 
-const footerRow = "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--control-text) font-medium text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary";
+const footerRow = "flex min-h-[var(--nav-row)] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--nav-text) font-medium leading-[var(--nav-line)] text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary";
 
 /** Everything the old header held (except search and the add/import actions), pinned to the sidebar bottom. */
 export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean }) {
@@ -124,10 +124,10 @@ export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean
       </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={cn(footerRow, rail && "justify-center px-0")} data-tour="header-bell" title={rail ? "Notifications" : undefined}
+            <button type="button" className={cn(footerRow, rail && "w-[var(--nav-row)] justify-center px-0")} data-tour="header-bell" title={rail ? "Notifications" : undefined}
               aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}>
               <span className="relative flex shrink-0">
-                <Bell className="h-4 w-4" />
+                <Bell className="h-[var(--nav-icon)] w-[var(--nav-icon)]" />
                 {rail && unreadCount > 0 && <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent" />}
               </span>
               {!rail && <span className="truncate">Notifications</span>}
@@ -202,7 +202,7 @@ export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean
         <div className={cn("flex items-center gap-1", rail ? "flex-col" : "w-full")}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={cn(footerRow, "h-10 min-w-0 flex-1 px-1.5", rail && "w-10 justify-center px-0")} data-tour="header-user" aria-label="Account menu">
+            <button type="button" className={cn(footerRow, "min-w-0 flex-1 px-1.5", rail && "w-[var(--nav-row)] justify-center px-0")} data-tour="header-user" aria-label="Account menu">
               <Avatar className="h-7 w-7 shrink-0"><AvatarFallback className="text-xs">{initials}</AvatarFallback></Avatar>
               {!rail && (
                 <>

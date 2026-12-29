@@ -7,10 +7,26 @@ import { QuickAddPlaylistDialog } from "@/components/video/QuickAddPlaylistDialo
 import { useShortcutHandler } from "@/components/shortcuts/ShortcutsProvider";
 import { listPersonalPlaylists } from "@/lib/firestore/personalPlaylists";
 import type { PersonalPlaylist } from "@/types";
+import { usePathname } from "next/navigation";
+
+interface QuickActionsValue {
+  openAddVideo: () => void;
+  openAddPlaylist: () => void;
+}
+
+const QuickActionsContext = React.createContext<QuickActionsValue>({
+  openAddVideo: () => undefined,
+  openAddPlaylist: () => undefined,
+});
+
+export function useQuickActions(): QuickActionsValue {
+  return React.useContext(QuickActionsContext);
+}
 
 /** No visible UI: keeps the A (save video) and C (new playlist) shortcuts working without the header. */
-export function QuickActions() {
+export function QuickActions({ children }: { children?: React.ReactNode }) {
   const { user } = useAuth();
+  const pathname = usePathname();
   const uid = user?.uid;
   const [videoOpen, setVideoOpen] = React.useState(false);
   const [playlistOpen, setPlaylistOpen] = React.useState(false);
@@ -21,14 +37,45 @@ export function QuickActions() {
     setPlaylists(await listPersonalPlaylists(uid).catch(() => [] as PersonalPlaylist[]));
   }, [uid]);
 
-  useShortcutHandler("app.addVideo", uid ? () => { void loadPlaylists().then(() => setVideoOpen(true)); } : null);
-  useShortcutHandler("app.addPlaylist", uid ? () => setPlaylistOpen(true) : null);
+  const openAddVideo = React.useCallback(() => {
+    if (!uid) return;
+    void loadPlaylists().then(() => setVideoOpen(true));
+  }, [loadPlaylists, uid]);
+  const openAddPlaylist = React.useCallback(() => {
+    if (uid) setPlaylistOpen(true);
+  }, [uid]);
 
-  if (!uid) return null;
+  useShortcutHandler("app.addVideo", uid ? openAddVideo : null);
+  useShortcutHandler("app.addPlaylist", uid ? openAddPlaylist : null);
+
+  const value = React.useMemo(() => ({ openAddVideo, openAddPlaylist }), [openAddVideo, openAddPlaylist]);
+
   return (
-    <>
-      <QuickAddVideoDialog ownerId={uid} playlists={playlists} open={videoOpen} onOpenChange={setVideoOpen} onSaved={() => { void loadPlaylists(); }} />
-      <QuickAddPlaylistDialog ownerId={uid} open={playlistOpen} onOpenChange={setPlaylistOpen} onCreated={loadPlaylists} />
-    </>
+    <QuickActionsContext.Provider value={value}>
+      {children}
+      {uid && (
+        <>
+          <QuickAddVideoDialog
+            key={pathname}
+            ownerId={uid}
+            playlists={playlists}
+            initialPlaylistId={
+              /^\/playlists\/[^/]+(?:\/[^/]+)?$/.test(pathname) && !pathname.startsWith("/playlists/import")
+                ? pathname.split("/")[2]
+                : undefined
+            }
+            open={videoOpen}
+            onOpenChange={setVideoOpen}
+            onSaved={() => { void loadPlaylists(); window.dispatchEvent(new Event("sl:content-created")); }}
+          />
+          <QuickAddPlaylistDialog
+            ownerId={uid}
+            open={playlistOpen}
+            onOpenChange={setPlaylistOpen}
+            onCreated={() => { void loadPlaylists(); window.dispatchEvent(new Event("sl:content-created")); }}
+          />
+        </>
+      )}
+    </QuickActionsContext.Provider>
   );
 }

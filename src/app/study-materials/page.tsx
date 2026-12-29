@@ -104,7 +104,7 @@ function StudyMaterialsContent() {
   const [tags, setTags] = React.useState<Tag[]>([]);
   const [connections, setConnections] = React.useState<DriveConnectionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [importOpen, setImportOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(() => searchParams.get("add") === "1");
   const [query, setQuery] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
   const [tagIds, setTagIds] = React.useState<string[]>([]);
@@ -151,6 +151,14 @@ function StudyMaterialsContent() {
   }, [user]);
 
   React.useEffect(() => { void load(); }, [load]);
+
+  React.useEffect(() => {
+    if (searchParams.get("add") !== "1") return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("add");
+    const nextUrl = nextParams.toString();
+    window.history.replaceState(window.history.state, "", nextUrl ? `${pathname}?${nextUrl}` : pathname);
+  }, [pathname, searchParams]);
 
   const [newIds, setNewIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const documentsRef = React.useRef(documents);
@@ -472,18 +480,6 @@ function StudyMaterialsContent() {
         </Tabs>
       </Page>
 
-      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
-        <OfflineGuard reason="Importing files requires Google Drive">
-          <Button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4"
-            aria-label="Add material"
-          >
-            <Plus /> Add
-          </Button>
-        </OfflineGuard>
-      </div>
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent>

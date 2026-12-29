@@ -91,10 +91,20 @@ describe("availableSteps", () => {
     assert.ok(availableSteps(TOURS.welcome, false, found([])).some((s) => !s.target));
   });
 
-  it("on mobile: includes the menu step and keeps sidebar steps even though the drawer is closed", () => {
-    const mobile = availableSteps(TOURS.welcome, true, found(["header-menu"]));
+  it("on mobile: includes the menu step, bottom-bar Playlists step and drawer steps", () => {
+    const mobile = availableSteps(TOURS.welcome, true, found(["header-menu", "bottom-playlists", "bottom-create"]));
     assert.ok(mobile.some((s) => s.target === "header-menu"));
-    assert.ok(mobile.some((s) => s.target === "nav-playlists"));
+    assert.ok(mobile.some((s) => s.target === "bottom-playlists"));
+    assert.ok(mobile.some((s) => s.target === "bottom-create"));
+    assert.ok(mobile.some((s) => s.target === "nav-roadmap"));
+  });
+
+  it("keeps drawer steps even though the phone drawer is closed and points Playlists at the bar", () => {
+    const playlists = TOURS.welcome.steps.find((s) => s.target === "nav-playlists");
+    assert.ok(playlists);
+    assert.equal(playlists.needs, undefined);
+    const roadmap = TOURS.welcome.steps.find((s) => s.target === "nav-roadmap");
+    assert.equal(roadmap?.needs, "sidebar");
   });
 
   it("on desktop: skips the mobile-only menu step", () => {

@@ -6,14 +6,13 @@ import { Suspense } from "react";
 import { Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
+import { HideBottomNav } from "@/components/layout/AppChromeContext";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { usePlan } from "@/components/plan/PlanProvider";
+import { useSearchParams } from "next/navigation";
 import { listLinksLocalFirst, updateLinksInBatches } from "@/lib/firestore/links";
 import { createBookmarkFolder, listAllCategories } from "@/lib/firestore/categoriesTags";
 import { bookmarkFolderOptions, legacyLinkCategories } from "@/lib/bookmarkFolders";
@@ -40,6 +39,7 @@ export default function BookmarksPage() {
 function BookmarksContent() {
   const { user } = useAuth();
   const plan = usePlan();
+  const searchParams = useSearchParams();
   const uid = user?.uid;
 
   const linksKey = uid ? `links:${uid}` : null;
@@ -127,11 +127,20 @@ function BookmarksContent() {
     return names;
   }, [categories]);
 
-  const [addOpen, setAddOpen] = React.useState(false);
+  const [addOpen, setAddOpen] = React.useState(() => searchParams.get("add") === "1");
   const [editLink, setEditLink] = React.useState<LinkBookmark | null>(null);
   const [addPrefill, setAddPrefill] = React.useState<AddLinkPrefill | undefined>(undefined);
-  const [importOpen, setImportOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(() => searchParams.get("import") === "1");
   const [selectionActive, setSelectionActive] = React.useState(false);
+
+  React.useEffect(() => {
+    if (searchParams.get("add") !== "1" && searchParams.get("import") !== "1") return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("add");
+    nextParams.delete("import");
+    const nextUrl = nextParams.toString();
+    window.history.replaceState(window.history.state, "", nextUrl ? `${window.location.pathname}?${nextUrl}` : window.location.pathname);
+  }, [searchParams]);
 
   function openAdd(prefill?: AddLinkPrefill) {
     setEditLink(null);
@@ -147,6 +156,7 @@ function BookmarksContent() {
 
   return (
     <AppShell>
+      <HideBottomNav when={selectionActive} />
       <Page width="content">
         <PageHeader
           title="Bookmarks"
@@ -206,25 +216,6 @@ function BookmarksContent() {
           }
         />
 
-        {!selectionActive && (
-          <div className="fab-mobile fixed right-4 z-30 sm:hidden">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4" aria-label="Add or import links">
-                  <Plus /> Add
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="top" className="w-48">
-                <DropdownMenuItem onSelect={() => openAdd()}>
-                  <Plus className="h-4 w-4" /> Add link
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setImportOpen(true)}>
-                  <Upload className="h-4 w-4" /> Import bookmarks
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
 
         <AddLinkDialog
           open={addOpen}

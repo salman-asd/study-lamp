@@ -162,7 +162,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
   return (
     <div
       ref={toolbarRef}
-      className="note-toolbar sticky top-0 z-20 w-full print:hidden"
+      className="note-toolbar sticky top-[var(--app-header-offset)] z-20 w-full print:hidden"
       data-note-toolbar
     >
       <div className="note-toolbar-surface flex w-full items-center">

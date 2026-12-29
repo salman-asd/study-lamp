@@ -5,6 +5,7 @@ import { Page } from "@/components/layout/PageHeader";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { HideBottomNav } from "@/components/layout/AppChromeContext";
 import { AiLanguagePicker } from "@/components/ai/AiLanguagePicker";
 import { useAiLanguage } from "@/hooks/useAiLanguage";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -299,6 +300,7 @@ export default function OnboardingPage() {
 
   return (
     <AppShell>
+      <HideBottomNav />
       <MobileMenuButton className="mb-1" />
       <Page width="content" className="py-8">
         <div className="space-y-2">

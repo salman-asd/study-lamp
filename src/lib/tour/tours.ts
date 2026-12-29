@@ -14,7 +14,7 @@ const isWatch = (p: string) => /^\/playlists\/[^/]+\/[^/]+$/.test(p);
 export const TOURS: Record<TourId, TourDef> = {
   welcome: {
     id: "welcome",
-    version: 1,
+    version: 3,
     label: "Welcome tour",
     route: "/dashboard",
     matches: (p) => p === "/dashboard",
@@ -25,8 +25,17 @@ export const TOURS: Record<TourId, TourDef> = {
       },
       { target: "header-menu", mobileOnly: true, title: "Your menu", body: "Everything lives in this menu on a phone. We'll open it next.", side: "bottom", align: "start" },
       {
+        target: "bottom-playlists",
+        mobileOnly: true,
+        title: "Playlists = your courses",
+        body: "Group videos into playlists. Progress is tracked per video and per playlist, and Continue picks up where you left off.",
+        side: "top",
+        align: "start",
+      },
+      { target: "bottom-create", mobileOnly: true, title: "Create from anywhere", body: "The centre + button opens Add video, playlists, materials, bookmarks, goals and notes relevant to your current page.", side: "top", align: "center" },
+      {
         target: "nav-playlists",
-        needs: "sidebar",
+        desktopOnly: true,
         title: "Playlists = your courses",
         body: "Group videos into playlists. Progress is tracked per video and per playlist, and Continue picks up where you left off.",
         side: "right",
@@ -85,7 +94,7 @@ export const TOURS: Record<TourId, TourDef> = {
 
   playlists: {
     id: "playlists",
-    version: 1,
+    version: 2,
     label: "Playlists tour",
     route: "/playlists",
     matches: (p) => p === "/playlists",

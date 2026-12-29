@@ -109,7 +109,7 @@ export function WatchLayout({
             className={cn(
               // Cancel <main>'s p-4 so the video touches both screen edges on phones.
               "-mx-4 bg-background md:mx-0",
-              stickyPlayer && "max-lg:portrait:sticky max-lg:portrait:-top-3 max-lg:portrait:z-20",
+              stickyPlayer && "max-lg:portrait:sticky max-lg:portrait:top-[calc(var(--app-header-offset)-0.75rem)] max-lg:portrait:z-20",
             )}
           >
             {player}
@@ -158,7 +158,7 @@ export function WatchLayout({
           </Tabs>
         </div>
 
-        {showSidebar && <div className="min-w-0"><div className="sticky top-0">{playlist}</div></div>}
+        {showSidebar && <div className="min-w-0"><div className="sticky top-[var(--app-header-offset)]">{playlist}</div></div>}
       </div>
     </div>
   );

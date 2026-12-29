@@ -21,11 +21,9 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Combobox } from "@/components/ui/combobox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createPersonalPlaylist, deletePersonalPlaylist, listPersonalPlaylistsLocalFirst, listPersonalVideos, recomputePlaylistSummary } from "@/lib/firestore/personalPlaylists";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { OfflineGuard } from "@/components/pwa/OfflineGuard";
-import { useConnectivity } from "@/hooks/useConnectivity";
 import type { PersonalPlaylist } from "@/types";
 import { LayoutGrid, List as ListIcon, ListVideo, Plus, Search, SlidersHorizontal, Youtube } from "lucide-react";
 import { FilterChip } from "@/components/shared/FilterChip";
@@ -50,7 +48,6 @@ export default function MyPlaylistsPage() {
 
 function MyPlaylistsContent() {
   const { user } = useAuth();
-  const { isOnline } = useConnectivity();
   const confirm = useConfirm();
   const router = useRouter();
   const pathname = usePathname();
@@ -67,7 +64,7 @@ function MyPlaylistsContent() {
   const [description, setDescription] = React.useState("");
   const [categoryId, setCategoryId] = React.useState<string | null>(null);
   const [tagIds, setTagIds] = React.useState<string[]>([]);
-  const [saveVideoOpen, setSaveVideoOpen] = React.useState(false);
+  const [saveVideoOpen, setSaveVideoOpen] = React.useState(() => searchParams.get("add") === "1");
   const [sharePlaylist, setSharePlaylist] = React.useState<PersonalPlaylist | null>(null);
   const [query, setQuery] = React.useState(() => searchParams.get("q") || "");
   const [selectedCategory, setSelectedCategory] = React.useState(() => searchParams.get("category") || "all");
@@ -121,8 +118,12 @@ function MyPlaylistsContent() {
     Promise.all([listCategories(ownerId), listTags()]).then(([nextCategories, nextTags]) => { setCategories(nextCategories); setTags(nextTags); }).catch(() => {});
   }, [ownerId]);
   React.useEffect(() => {
-    if (searchParams.get("add") === "1") setSaveVideoOpen(true);
-  }, [searchParams]);
+    if (searchParams.get("add") !== "1") return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("add");
+    const nextUrl = nextParams.toString();
+    window.history.replaceState(window.history.state, "", nextUrl ? `${pathname}?${nextUrl}` : pathname);
+  }, [pathname, searchParams]);
 
   async function handleCreate() {
     if (!ownerId || !title.trim()) return;
@@ -330,26 +331,6 @@ function MyPlaylistsContent() {
         )}
       </Page>
 
-      <div className="fab-mobile fixed right-4 z-30 sm:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" className="h-9 gap-2 rounded-full px-4 text-sm shadow-lg [&_svg]:size-4" aria-label="Add">
-              <Plus /> Add
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="top" className="w-48">
-            <DropdownMenuItem onSelect={() => setSaveVideoOpen(true)}>
-              <Plus className="h-4 w-4" /> Add video
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
-              <ListVideo className="h-4 w-4" /> Add playlist
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!isOnline} onSelect={() => { if (isOnline) router.push("/playlists/import"); }}>
-              <Youtube className="h-4 w-4" /> Import playlist
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
 
       <QuickAddVideoDialog
         ownerId={ownerId}

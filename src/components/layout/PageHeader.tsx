@@ -83,7 +83,7 @@ export function PageHeader({ title, info, guideId, badge, leading, back, actions
           : [
               "flex-1 basis-40",
               // Before the bar moves out of <main> (first paint), keep it pinned in place.
-              appBar && "max-md:sticky max-md:-top-3 max-md:z-30 max-md:-mx-3 max-md:-mt-3 max-md:mb-3 max-md:h-12 max-md:bg-background max-md:px-3 print:static",
+              appBar && "max-md:sticky max-md:top-[calc(var(--app-header-offset)-0.75rem)] max-md:z-30 max-md:-mx-3 max-md:-mt-3 max-md:mb-3 max-md:h-12 max-md:bg-background max-md:px-3 print:static",
             ],
       )}
     >

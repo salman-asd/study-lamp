@@ -84,6 +84,17 @@
   --control-h: 1.75rem;
   --control-text: 0.8125rem;
 
+  /* Navigation typography: sidebar, rail, settings, admin and footer rows. */
+  --nav-text: 0.875rem;
+  --nav-line: 1.25rem;
+  --nav-row: 2.125rem;
+  --nav-icon: 1.125rem;
+
+  /* Overlay offsets: phone bottom bar space, title-bar space and sticky offset. */
+  --bottom-nav-space: 0px;
+  --app-header-space: 0px;
+  --app-header-offset: 0px;
+
   --warning: 34 90% 34%;
   --info: 205 70% 34%;
 
@@ -225,12 +236,27 @@
   :root {
     --control-h: 2.5rem;
     --control-text: 0.875rem;
+    --nav-text: 0.9375rem;
+    --nav-line: 1.25rem;
+    --nav-row: 2.75rem;
+    --nav-icon: 1.25rem;
   }
 }
 
-/* Phone "add" buttons sit a little above the bottom edge, clear of browser bars and thumbs. */
-.fab-mobile {
-  bottom: calc(env(safe-area-inset-bottom) + 2.5rem);
+/* The phone bars overlay <main>; AppShell marks them shown only while they are visible. */
+@media (max-width: 767.98px) {
+  :root[data-bottom-nav="shown"] {
+    --bottom-nav-space: 3.75rem;
+  }
+  /* A title bar keeps its space reserved while auto-hidden, so <main> does not reflow. */
+  :root[data-header-bar="shown"] {
+    --app-header-space: 3rem;
+    --app-header-offset: 3rem;
+  }
+  :root[data-header-bar="hidden"] {
+    --app-header-space: 3rem;
+    --app-header-offset: 0px;
+  }
 }
 
 /* No grey flash on tap: buttons already have their own pressed state. */

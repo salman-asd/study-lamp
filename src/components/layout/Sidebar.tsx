@@ -4,52 +4,17 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, ListVideo, Library, GraduationCap, BookOpenCheck, Share2,
-  ShieldCheck, Users, FolderKanban, Tags, Target, Compass, X, Settings, ChevronDown, Sparkles,
-  FileText, DatabaseBackup, CalendarRange, Database, SlidersHorizontal, NotebookPen, Bookmark,
-  PanelLeftClose, PanelLeftOpen, type LucideIcon,
+  ShieldCheck, X, Settings, ChevronDown, PanelLeftClose, PanelLeftOpen, type LucideIcon,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
+import {
+  adminNav, drawerStudentNav, isNavActive, settingsNav, studentNav,
+} from "@/lib/navigation/navConfig";
+import { useAppChrome } from "./AppChromeContext";
 import { SidebarFooter } from "./SidebarFooter";
-
-const studentNav = [
-  { href: "/dashboard", label: "Home", icon: LayoutDashboard, tour: "nav-home" },
-  { href: "/playlists", label: "Playlists", icon: ListVideo, tour: "nav-playlists" },
-  { href: "/library", label: "Library", icon: Library, tour: "nav-library" },
-  { href: "/bookmarks", label: "Bookmarks", icon: Bookmark, tour: "nav-saved" },
-  { href: "/study-materials", label: "Study Materials", icon: FileText },
-  { href: "/notes", label: "Note", icon: NotebookPen, tour: "nav-notes" },
-  { href: "/shared", label: "Shared", icon: Share2 },
-  { href: "/learning", label: "My Learning", icon: GraduationCap, tour: "nav-continue" },
-  { href: "/goals", label: "Goals", icon: Target, tour: "nav-goals" },
-  { href: "/roadmap", label: "Roadmap", icon: BookOpenCheck, tour: "nav-roadmap" },
-];
-
-const adminNav = [
-  {
-    section: "Admin Dashboard",
-    items: [
-      { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/admin", label: "All Users", icon: Users },
-    ],
-  },
-  {
-    section: "Content",
-    items: [
-      { href: "/admin/playlists", label: "Playlists", icon: FolderKanban },
-      { href: "/admin/categories", label: "Categories & Tags", icon: Tags },
-    ],
-  },
-  {
-    section: "Management",
-    items: [
-      { href: "/admin/ai-settings", label: "Default AI Connection", icon: Sparkles },
-    ],
-  },
-];
 
 export const SIDEBAR_SHORTCUT_LABEL = "Ctrl+\\";
 
@@ -64,6 +29,7 @@ interface SidebarProps {
 export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const pathname = usePathname();
   const { isAdmin } = useAuth();
+  const { bottomNavHidden } = useAppChrome();
   const settingsActive = pathname === "/settings" || pathname.startsWith("/settings/");
   const [settingsOpen, setSettingsOpen] = React.useState(settingsActive);
   // Width animation is switched on after the first paint so a saved "collapsed" state does not animate on load.
@@ -73,149 +39,159 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  const renderContent = (rail: boolean, showClose: boolean) => (
-    <div className="flex h-full min-h-0 flex-col">
-    <div className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden py-3", rail ? "items-stretch px-2" : "px-2")}>
-      {rail ? (
-        <div className="flex flex-col items-center gap-3">
-          <Link href="/dashboard" aria-label="Study Lamp home" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-secondary">
-            <BrandMark />
-          </Link>
-          <RailTip label={`Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`} enabled>
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              aria-label="Expand sidebar"
-              aria-expanded={false}
-              aria-controls="app-sidebar"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-          </RailTip>
-        </div>
-      ) : (
-        <div className={cn("flex items-center justify-between gap-2 px-2", showClose && "pr-10")}>
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-2" onClick={onClose}>
-            <BrandMark />
-            <span className="truncate font-display text-base font-semibold tracking-tight">Study Lamp</span>
-          </Link>
-          {onToggleCollapsed && !showClose && (
-            <RailTip label={`Collapse sidebar (${SIDEBAR_SHORTCUT_LABEL})`} enabled side="bottom">
+  const renderContent = (rail: boolean, showClose: boolean) => {
+    // The phone drawer leaves out the four bottom-bar destinations while the bar is on screen.
+    const studentItems = showClose ? drawerStudentNav(!bottomNavHidden) : studentNav;
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+      <div className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden py-3", rail ? "items-stretch px-1.5" : "px-2")}>
+        {rail ? (
+          <div className="flex flex-col items-center gap-3">
+            <Link href="/dashboard" aria-label="Study Lamp home" className="flex h-[var(--nav-row)] w-[var(--nav-row)] items-center justify-center rounded-md hover:bg-secondary">
+              <BrandMark />
+            </Link>
+            <RailTip label={`Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`} enabled>
               <button
                 type="button"
                 onClick={onToggleCollapsed}
-                aria-label="Collapse sidebar"
-                aria-expanded
+                aria-label="Expand sidebar"
+                aria-expanded={false}
                 aria-controls="app-sidebar"
-                className="hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
+                className="flex h-[var(--nav-row)] w-[var(--nav-row)] cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               >
-                <PanelLeftClose className="h-4 w-4" />
+                <PanelLeftOpen className="h-[var(--nav-icon)] w-[var(--nav-icon)]" />
               </button>
             </RailTip>
-          )}
-        </div>
-      )}
-
-      <nav className="flex flex-col gap-0.5">
-        {studentNav.map((item) => (
-          <SidebarLink
-            key={item.href}
-            {...item}
-            rail={rail}
-            active={pathname === item.href || ((item.href === "/study-materials" || item.href === "/notes" || item.href === "/learning") && pathname.startsWith(item.href + "/"))}
-            onClick={onClose}
-          />
-        ))}
-      </nav>
-
-      <div className="border-t border-border pt-3">
-        {rail ? (
-          <RailTip label="Settings" enabled>
-            <button
-              type="button"
-              onClick={() => {
-                // The submenu needs room, so open the sidebar and show it.
-                setSettingsOpen(true);
-                onToggleCollapsed?.();
-              }}
-              aria-label="Settings"
-              data-tour="nav-settings"
-              className={cn(
-                "flex h-8 w-full cursor-pointer items-center justify-center rounded-md transition-colors",
-                settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
-              )}
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-          </RailTip>
+          </div>
         ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen((open) => !open)}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 h-[1.875rem] text-(length:--control-text) font-medium transition-colors",
-                settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
-              )}
-              aria-expanded={settingsOpen}
-              aria-controls="settings-navigation"
-              data-tour="nav-settings"
-            >
-              <Settings className="h-4 w-4 shrink-0" />
-              <span className="flex-1 text-left">Settings</span>
-              <ChevronDown className={cn("h-4 w-4 transition-transform", settingsOpen && "rotate-180")} />
-            </button>
-            {settingsOpen && (
-              <div id="settings-navigation" className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-border pl-2">
-                <SidebarLink
-                  href="/settings"
-                  label="General"
-                  icon={SlidersHorizontal}
-                  active={pathname === "/settings" || pathname.startsWith("/settings/general") || pathname.startsWith("/settings/ai")}
-                  onClick={onClose}
-                />
-                <SidebarLink href="/settings/interests" label="Interests" icon={Compass} active={pathname.startsWith("/settings/interests")} onClick={onClose} />
-                <SidebarLink href="/settings/categories" label="Categories" icon={FolderKanban} active={pathname.startsWith("/settings/categories")} onClick={onClose} />
-                <SidebarLink href="/settings/google" label="Google" icon={CalendarRange} active={pathname.startsWith("/settings/google") || pathname.startsWith("/settings/drive")} onClick={onClose} />
-                <SidebarLink href="/settings/backup" label="Backups" icon={DatabaseBackup} active={pathname.startsWith("/settings/backup")} onClick={onClose} />
-                <SidebarLink href="/settings/storage" label="Storage" icon={Database} active={pathname.startsWith("/settings/storage")} onClick={onClose} />
-                {isAdmin && (
-                  <SidebarLink href="/settings/tags" label="Tags" icon={Tags} active={pathname.startsWith("/settings/tags")} onClick={onClose} />
-                )}
-              </div>
+          <div className={cn("flex items-center justify-between gap-2 px-2", showClose && "pr-10")}>
+            <Link href="/dashboard" className="flex min-w-0 items-center gap-2" onClick={onClose}>
+              <BrandMark />
+              <span className="truncate font-display text-base font-semibold tracking-tight">Study Lamp</span>
+            </Link>
+            {onToggleCollapsed && !showClose && (
+              <RailTip label={`Collapse sidebar (${SIDEBAR_SHORTCUT_LABEL})`} enabled side="bottom">
+                <button
+                  type="button"
+                  onClick={onToggleCollapsed}
+                  aria-label="Collapse sidebar"
+                  aria-expanded
+                  aria-controls="app-sidebar"
+                  className="hidden h-[var(--nav-row)] w-[var(--nav-row)] shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
+                >
+                  <PanelLeftClose className="h-[var(--nav-icon)] w-[var(--nav-icon)]" />
+                </button>
+              </RailTip>
             )}
-          </>
+          </div>
         )}
-      </div>
 
-      {isAdmin && (
-        <div className="flex flex-col gap-3 border-t border-border pt-3">
-          {!rail && (
-            <div className="flex items-center gap-2 px-2 text-xs font-semibold uppercase tracking-wide text-accent">
-              <ShieldCheck className="h-3.5 w-3.5" /> Admin
-            </div>
-          )}
-          {adminNav.map((group, index) => (
-            <div key={group.section} className="flex flex-col gap-0.5">
-              {rail ? (
-                index > 0 && <div className="mx-2 mb-1 border-t border-border/60" />
-              ) : (
-                <div className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group.section}
+        <nav aria-label="Main" className={cn("flex flex-col gap-0.5", rail && "items-center")}>
+          {studentItems.map((item) => (
+            <SidebarLink
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              icon={item.icon}
+              tour={item.tour}
+              rail={rail}
+              active={isNavActive(pathname, item.href, item.aliases)}
+              onClick={onClose}
+            />
+          ))}
+        </nav>
+
+        <div className={cn("w-full border-t border-border pt-3", rail && "flex justify-center")}>
+          {rail ? (
+            <RailTip label="Settings" enabled>
+              <button
+                type="button"
+                onClick={() => {
+                  // The submenu needs room, so open the sidebar and show it.
+                  setSettingsOpen(true);
+                  onToggleCollapsed?.();
+                }}
+                aria-label="Settings"
+                data-tour="nav-settings"
+                className={cn(
+                  "flex h-[var(--nav-row)] w-[var(--nav-row)] cursor-pointer items-center justify-center rounded-md transition-colors",
+                  settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
+                )}
+              >
+                <Settings className="h-[var(--nav-icon)] w-[var(--nav-icon)]" />
+              </button>
+            </RailTip>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((open) => !open)}
+                className={cn(
+                  "flex h-[var(--nav-row)] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--nav-text) font-medium leading-[var(--nav-line)] transition-colors",
+                  settingsActive ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
+                )}
+                aria-expanded={settingsOpen}
+                aria-controls="settings-navigation"
+                data-tour="nav-settings"
+              >
+                <Settings className="h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0" />
+                <span className="flex-1 text-left">Settings</span>
+                <ChevronDown className={cn("h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0 transition-transform", settingsOpen && "rotate-180")} />
+              </button>
+              {settingsOpen && (
+                <div id="settings-navigation" className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-border pl-2">
+                  {settingsNav.filter((item) => !item.adminOnly || isAdmin).map((item) => (
+                    <SidebarLink
+                      key={item.href}
+                      href={item.href}
+                      label={item.label}
+                      icon={item.icon}
+                      active={isNavActive(pathname, item.href, item.aliases)}
+                      onClick={onClose}
+                    />
+                  ))}
                 </div>
               )}
-              {group.items.map((item) => (
-                <SidebarLink key={item.href} {...item} rail={rail} active={pathname === item.href || pathname.startsWith(item.href + "/")} onClick={onClose} />
-              ))}
-            </div>
-          ))}
+            </>
+          )}
         </div>
-      )}
-    </div>
-    <SidebarFooter rail={rail} mobile={showClose} />
-    </div>
-  );
+
+        {isAdmin && (
+          <div className={cn("flex w-full flex-col gap-3 border-t border-border pt-3", rail && "items-center")}>
+            {!rail && (
+              <div className="flex items-center gap-2 px-2 text-xs font-semibold uppercase tracking-wide text-accent">
+                <ShieldCheck className="h-3.5 w-3.5" /> Admin
+              </div>
+            )}
+            {adminNav.map((group, index) => (
+              <div key={group.section} className={cn("flex flex-col gap-0.5", rail && "items-center")}>
+                {rail ? (
+                  index > 0 && <div className="h-px w-[var(--nav-row)] mb-1 border-t border-border/60" />
+                ) : (
+                  <div className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.section}
+                  </div>
+                )}
+                {group.items.map((item) => (
+                  <SidebarLink
+                    key={item.href}
+                    href={item.href}
+                    label={item.label}
+                    icon={item.icon}
+                    rail={rail}
+                    active={isNavActive(pathname, item.href, item.aliases)}
+                    onClick={onClose}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <SidebarFooter rail={rail} mobile={showClose} />
+      </div>
+    );
+  };
 
   // Escape closes the phone drawer.
   React.useEffect(() => {
@@ -289,13 +265,14 @@ function SidebarLink({
       data-tour={tour}
       aria-label={rail ? label : undefined}
       aria-current={active ? "page" : undefined}
+      title={rail ? undefined : label}
       className={cn(
-        "flex shrink-0 items-center rounded-md text-(length:--control-text) font-medium transition-colors",
-        rail ? "h-8 w-full justify-center" : "h-[1.875rem] gap-2.5 px-2.5",
+        "flex shrink-0 items-center rounded-md text-(length:--nav-text) font-medium leading-[var(--nav-line)] transition-colors",
+        rail ? "h-[var(--nav-row)] w-[var(--nav-row)] justify-center" : "h-[var(--nav-row)] w-full gap-2.5 px-2.5",
         active ? "bg-primary/20 text-primary" : "text-foreground/80 hover:bg-secondary"
       )}
     >
-      <Icon className={cn("shrink-0", rail ? "h-[18px] w-[18px]" : "h-4 w-4")} />
+      <Icon className="h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0" />
       {!rail && <span className="truncate">{label}</span>}
     </Link>
   );

@@ -15,7 +15,7 @@ export function OutlineRail({
 }) {
   if (headings.length === 0) return null;
   return (
-    <aside className="sticky top-3 hidden max-h-[calc(100dvh-2rem)] w-56 shrink-0 overflow-y-auto border-l border-border pl-4 xl:block" aria-label="Outline">
+    <aside className="sticky top-[calc(var(--app-header-offset)+0.75rem)] hidden max-h-[calc(100dvh-2rem)] w-56 shrink-0 overflow-y-auto border-l border-border pl-4 xl:block" aria-label="Outline">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">On this page</p>
       <nav className="space-y-0.5">
         {headings.map((heading, index) => (
