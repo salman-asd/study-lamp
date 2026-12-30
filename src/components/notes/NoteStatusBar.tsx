@@ -115,7 +115,10 @@ export function NoteStatusBar({
   const isAttention = effectiveLabel === "Needs attention";
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 text-xs text-muted-foreground">
+    <div
+      data-note-status-bar
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 text-xs text-muted-foreground"
+    >
       <AppTooltip label={storageLabel}>
         <span className="inline-flex items-center" aria-label={storageLabel}>
           {storageInDrive ? (

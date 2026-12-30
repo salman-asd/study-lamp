@@ -28,6 +28,7 @@ import {
   noteToMarkdown,
   type NoteExportFormat,
 } from "@/lib/notes/exportNote";
+import { copyWholeNoteToClipboard } from "@/lib/notes/copyNote";
 
 export interface NoteExportHandlers {
   pageId: string;
@@ -64,6 +65,28 @@ export function useNoteExportActions({
     [pageId, getTitle, getTags, getContentJson],
   );
 
+  const copyWholeNote = React.useCallback(async () => {
+    try {
+      const json = getContentJson();
+      if (!json) {
+        toast.error("This note isn't available offline yet.");
+        return;
+      }
+      const method = await copyWholeNoteToClipboard(json, {
+        pageId,
+        title: getTitle(),
+        tags: getTags(),
+      });
+      toast.success(
+        method === "clipboard-item"
+          ? "Copied whole note (rich text & Markdown)"
+          : "Copied whole note as Markdown",
+      );
+    } catch {
+      toast.error("Could not copy note to clipboard.");
+    }
+  }, [pageId, getTitle, getTags, getContentJson]);
+
   const copyMarkdown = React.useCallback(async () => {
     try {
       const json = getContentJson();
@@ -88,12 +111,12 @@ export function useNoteExportActions({
     window.print();
   }, []);
 
-  return { runExport, copyMarkdown, printNote };
+  return { runExport, copyWholeNote, copyMarkdown, printNote };
 }
 
-/** Header dropdown trigger for Export (Markdown, HTML, Word, Plain Text, JSON, Copy MD) & Print. */
+/** Header dropdown trigger for Export (Markdown, HTML, Word, Plain Text, JSON, Copy) & Print. */
 export function NoteExportMenu(props: NoteExportHandlers) {
-  const { runExport, copyMarkdown, printNote } = useNoteExportActions(props);
+  const { runExport, copyWholeNote, copyMarkdown, printNote } = useNoteExportActions(props);
 
   return (
     <DropdownMenu>
@@ -134,6 +157,9 @@ export function NoteExportMenu(props: NoteExportHandlers) {
           <FileJson className="h-4 w-4" /> Study Lamp JSON (.json)
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void copyWholeNote()}>
+          <Copy className="h-4 w-4" /> Copy whole note
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void copyMarkdown()}>
           <Copy className="h-4 w-4" /> Copy as Markdown
         </DropdownMenuItem>
@@ -144,10 +170,13 @@ export function NoteExportMenu(props: NoteExportHandlers) {
 
 /** Submenu items for the Page Actions "..." dropdown so mobile & keyboard users have the same options. */
 export function NoteExportSubMenu(props: NoteExportHandlers) {
-  const { runExport, copyMarkdown, printNote } = useNoteExportActions(props);
+  const { runExport, copyWholeNote, copyMarkdown, printNote } = useNoteExportActions(props);
 
   return (
     <>
+      <DropdownMenuItem disabled={props.disabled} onSelect={() => void copyWholeNote()}>
+        <Copy className="h-4 w-4" /> Copy whole note
+      </DropdownMenuItem>
       <DropdownMenuItem disabled={props.disabled} onSelect={printNote}>
         <Printer className="h-4 w-4" /> Print / Save as PDF
       </DropdownMenuItem>
@@ -172,6 +201,9 @@ export function NoteExportSubMenu(props: NoteExportHandlers) {
             <FileJson className="h-4 w-4" /> Study Lamp JSON (.json)
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => void copyWholeNote()}>
+            <Copy className="h-4 w-4" /> Copy whole note
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void copyMarkdown()}>
             <Copy className="h-4 w-4" /> Copy as Markdown
           </DropdownMenuItem>

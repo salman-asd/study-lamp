@@ -97,6 +97,22 @@
 .note-column-header {
   padding-inline: 1.25rem;
 }
+@media (min-width: 768px) and (pointer: fine) {
+  /* Leave room in the left gutter for the 24px "+" insert button without clipping. */
+  .note-surface:not([data-reading="true"]) .note-column,
+  .note-surface:not([data-reading="true"]) .note-column-header {
+    padding-inline: 2.75rem;
+  }
+}
+@media (max-width: 767.98px), (pointer: coarse) {
+  /* Reserve room on the right end of lines so the 32px/44px "+" button never covers text or placeholder. */
+  .note-surface:not([data-reading="true"]) .note-column {
+    padding-right: 0.5rem;
+  }
+  .note-surface:not([data-reading="true"]) .note-content {
+    padding-right: 2.5rem;
+  }
+}
 .note-surface[data-note-width="narrow"] .note-column,
 .note-surface[data-note-width="narrow"] .note-column-header { max-width: 46rem; }
 .note-surface[data-note-width="wide"] .note-column,
@@ -576,21 +592,99 @@
 
 /* ── Code block node view (N4) ────────────────────────────────────────────── */
 .note-content .sl-codeblock {
+  position: relative;
   margin: 0.9rem 0;
+  max-width: 100%;
   border: 1px solid hsl(var(--border));
   border-radius: 0.75rem;
   background: hsl(var(--muted));
   overflow: hidden;
+  transition: opacity 0.15s;
+}
+.note-content .sl-codeblock.is-dragging {
+  opacity: 0.55;
+}
+@media (max-width: 767.98px) {
+  .note-content .sl-codeblock {
+    width: 100% !important;
+  }
+}
+.note-content .sl-codeblock-drag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.35rem;
+  padding: 0.2rem;
+  color: hsl(var(--muted-foreground));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.note-content .sl-codeblock-drag:hover {
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+.note-content .sl-codeblock-drag:active {
+  cursor: grabbing;
 }
 .note-content .sl-codeblock-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.35rem 0.5rem;
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid hsl(var(--border));
   background: hsl(var(--background) / 0.5);
   font-family: var(--font-study-sans);
+}
+.note-content .sl-codeblock-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.35rem;
+  background: hsl(var(--background));
+  padding: 1px;
+  gap: 1px;
+}
+.note-content .sl-codeblock-toggle.is-disabled {
+  opacity: 0.6;
+}
+.note-content .sl-codeblock-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+  transition: background-color 0.12s, color 0.12s;
+}
+.note-content .sl-codeblock-toggle button[aria-pressed="true"] {
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+.note-content .sl-codeblock-toggle button:disabled {
+  cursor: not-allowed;
+}
+.note-content .sl-codeblock-toggle button:not(:disabled):hover {
+  color: hsl(var(--foreground));
+}
+.note-content .sl-codeblock-format-reason {
+  font-size: 0.7rem;
+  color: hsl(var(--muted-foreground));
+  line-height: 1.2;
+}
+.note-content .sl-codeblock-error {
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid hsl(var(--destructive) / 0.35);
+  background: hsl(var(--destructive) / 0.08);
+  color: hsl(var(--destructive));
+  font-family: var(--font-study-sans);
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 .note-content .sl-codeblock-bar select {
   border: 1px solid hsl(var(--border));
@@ -600,7 +694,9 @@
   font-size: 0.72rem;
   padding: 0.15rem 0.3rem;
 }
-.note-content .sl-codeblock-copy {
+.note-content .sl-codeblock-wrap,
+.note-content .sl-codeblock-copy,
+.note-content .sl-codeblock-menu {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -610,9 +706,175 @@
   font-weight: 600;
   color: hsl(var(--muted-foreground));
 }
-.note-content .sl-codeblock-copy:hover { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
-.note-content .sl-codeblock pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
-.note-content .sl-codeblock pre code { display: block; }
+.note-content .sl-codeblock-menu {
+  padding: 0.2rem 0.35rem;
+}
+.note-content .sl-codeblock-wrap:hover,
+.note-content .sl-codeblock-copy:hover,
+.note-content .sl-codeblock-menu:hover {
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+.note-content .sl-codeblock-wrap[aria-pressed="true"] {
+  background: hsl(var(--secondary));
+  color: hsl(var(--foreground));
+}
+@media (pointer: coarse) {
+  .note-content .sl-codeblock-bar select,
+  .note-content .sl-codeblock-wrap,
+  .note-content .sl-codeblock-copy,
+  .note-content .sl-codeblock-menu,
+  .note-content .sl-codeblock-drag,
+  .note-content .sl-codeblock-toggle button {
+    min-height: 2.25rem;
+  }
+  .note-content .sl-codeblock-menu,
+  .note-content .sl-codeblock-drag {
+    min-width: 2.25rem;
+    justify-content: center;
+  }
+}
+.note-content .sl-codeblock pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: pre;
+  overflow: auto;
+}
+/* Follow the app's thin pill scrollbar design (globals.css + ScrollbarHover),
+   staying hidden until the pointer is on the code block (or on small/touch devices). */
+.note-content .sl-codeblock pre[data-sb-hover]::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.38));
+}
+.note-content .sl-codeblock:hover pre[data-sb-hover]::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.58);
+}
+.note-content .sl-codeblock pre::-webkit-scrollbar-thumb:active {
+  background-color: hsl(var(--primary) / 0.72);
+}
+@supports (-moz-appearance: none) {
+  .note-content .sl-codeblock pre[data-sb-hover] {
+    scrollbar-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.42)) transparent;
+  }
+}
+@media (max-width: 767.98px), (pointer: coarse) {
+  .note-content .sl-codeblock pre::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground) / 0.34);
+  }
+  @supports (-moz-appearance: none) {
+    .note-content .sl-codeblock pre {
+      scrollbar-color: hsl(var(--muted-foreground) / 0.34) transparent;
+    }
+  }
+}
+.note-content .sl-codeblock pre code {
+  display: block;
+  white-space: pre;
+}
+.note-content .sl-codeblock[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.note-content .sl-codeblock[data-wrap="true"] pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.note-content .sl-codeblock-resize-h {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  border-top: 1px solid hsl(var(--border) / 0.6);
+  background: hsl(var(--background) / 0.35);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.note-content .sl-codeblock-resize-pill {
+  width: 2rem;
+  height: 3px;
+  border-radius: 9999px;
+  background: hsl(var(--muted-foreground) / 0.45);
+  transition: background-color 0.15s;
+}
+.note-content .sl-codeblock-resize-h:hover .sl-codeblock-resize-pill,
+.note-content .sl-codeblock-resize-h:active .sl-codeblock-resize-pill {
+  background: hsl(var(--primary));
+}
+@media (pointer: coarse) {
+  .note-content .sl-codeblock-resize-h {
+    height: 16px;
+  }
+}
+.note-content .sl-codeblock-resize-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: none;
+  width: 16px;
+  height: 12px;
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (min-width: 768px) {
+  .note-content .sl-codeblock-resize-corner {
+    display: block;
+  }
+}
+.note-content .sl-codeblock-resize-corner::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid hsl(var(--muted-foreground) / 0.6);
+  border-bottom: 2px solid hsl(var(--muted-foreground) / 0.6);
+  border-bottom-right-radius: 2px;
+  transition: border-color 0.15s;
+}
+.note-content .sl-codeblock-resize-corner:hover::after,
+.note-content .sl-codeblock-resize-corner:active::after {
+  border-color: hsl(var(--primary));
+}
+.sl-codeblock-drop-line {
+  position: fixed;
+  height: 3px;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.18);
+  pointer-events: none;
+  z-index: 60;
+  transform: translateY(-50%);
+}
+.sl-codeblock-drop-line::before,
+.sl-codeblock-drop-line::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  transform: translateY(-50%);
+}
+.sl-codeblock-drop-line::before {
+  left: -3px;
+}
+.sl-codeblock-drop-line::after {
+  right: -3px;
+}
+html.note-code-resizing,
+html.note-code-resizing * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
 
 /* Syntax tokens (lowlight) follow the palette in both themes. */
 .note-content .hljs-comment,
@@ -637,6 +899,7 @@
   color: hsl(var(--muted-foreground) / 0.7);
   float: left;
   height: 0;
+  max-width: 100%;
   pointer-events: none;
 }
 

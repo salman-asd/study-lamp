@@ -173,6 +173,15 @@ function renderBlocksMarkdown(nodes: TiptapNode[] | undefined, indent = ""): str
         blocks.push(`<details>\n<summary>${escapeHtml(summary)}</summary>\n\n${body}\n\n</details>`);
         break;
       }
+      case "details": {
+        const children = node.content ?? [];
+        const summaryNode = children.find((c) => c.type === "detailsSummary");
+        const contentNodes = children.filter((c) => c.type === "detailsContent");
+        const summaryText = summaryNode ? renderInlineMarkdown(summaryNode.content).trim() || "Toggle" : "Toggle";
+        const body = renderBlocksMarkdown(contentNodes, indent).join("\n\n");
+        blocks.push(`<details>\n<summary>${escapeHtml(summaryText)}</summary>\n\n${body}\n\n</details>`);
+        break;
+      }
       case "table": {
         const rows = node.content ?? [];
         const matrix = rows.map((row) =>
@@ -339,7 +348,7 @@ function renderInlineHtml(nodes: TiptapNode[] | undefined): string {
     .join("");
 }
 
-function renderBlocksHtml(nodes: TiptapNode[] | undefined): string {
+function renderBlocksHtml(nodes: TiptapNode[] | undefined, clipboard = false): string {
   if (!Array.isArray(nodes)) return "";
   return nodes
     .map((node) => {
@@ -353,14 +362,20 @@ function renderBlocksHtml(nodes: TiptapNode[] | undefined): string {
           return inner ? `<p>${inner}</p>` : "<p><br /></p>";
         }
         case "blockquote":
-          return `<blockquote>${renderBlocksHtml(node.content)}</blockquote>`;
+          return `<blockquote>${renderBlocksHtml(node.content, clipboard)}</blockquote>`;
         case "callout": {
           const tone = typeof node.attrs?.tone === "string" ? node.attrs.tone : "info";
-          return `<div class="callout" data-tone="${escapeHtml(tone)}">${renderBlocksHtml(node.content)}</div>`;
+          return `<div class="callout" data-tone="${escapeHtml(tone)}">${renderBlocksHtml(node.content, clipboard)}</div>`;
         }
         case "codeBlock": {
+          const lang = typeof node.attrs?.language === "string" && node.attrs.language.trim() ? node.attrs.language.trim() : "";
           const code = (node.content ?? []).map((c) => c.text ?? "").join("");
-          return `<pre><code>${escapeHtml(code)}</code></pre>`;
+          const langAttr =
+            clipboard && lang && lang !== "plaintext" ? ` class="language-${escapeHtml(lang)}"` : "";
+          const preStyle = clipboard
+            ? ' style="background:#f4f6f5;border:1px solid #dce3df;border-radius:6px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;"'
+            : "";
+          return `<pre${preStyle}><code${langAttr}>${escapeHtml(code)}</code></pre>`;
         }
         case "horizontalRule":
           return "<hr />";
@@ -370,34 +385,72 @@ function renderBlocksHtml(nodes: TiptapNode[] | undefined): string {
           return src ? `<p><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" /></p>` : "";
         }
         case "bulletList":
-          return `<ul>${renderBlocksHtml(node.content)}</ul>`;
+          return `<ul>${renderBlocksHtml(node.content, clipboard)}</ul>`;
         case "orderedList":
-          return `<ol>${renderBlocksHtml(node.content)}</ol>`;
+          return `<ol>${renderBlocksHtml(node.content, clipboard)}</ol>`;
         case "taskList":
-          return `<ul class="task-list">${renderBlocksHtml(node.content)}</ul>`;
+          return clipboard
+            ? `<ul style="list-style:none;padding-left:0.25rem;">${renderBlocksHtml(node.content, clipboard)}</ul>`
+            : `<ul class="task-list">${renderBlocksHtml(node.content, clipboard)}</ul>`;
         case "listItem":
-          return `<li>${renderBlocksHtml(node.content)}</li>`;
+          return `<li>${renderBlocksHtml(node.content, clipboard)}</li>`;
         case "taskItem": {
           const checked = Boolean(node.attrs?.checked);
-          return `<li class="task-item"><span class="box">${checked ? "☑" : "☐"}</span> ${renderBlocksHtml(node.content)}</li>`;
+          return clipboard
+            ? `<li><span>${checked ? "☑" : "☐"}</span> ${renderBlocksHtml(node.content, clipboard)}</li>`
+            : `<li class="task-item"><span class="box">${checked ? "☑" : "☐"}</span> ${renderBlocksHtml(node.content, clipboard)}</li>`;
         }
         case "toggle": {
           const summary = typeof node.attrs?.summary === "string" ? node.attrs.summary : "Toggle";
-          return `<details open><summary>${escapeHtml(summary)}</summary>${renderBlocksHtml(node.content)}</details>`;
+          return `<details open><summary>${escapeHtml(summary)}</summary>${renderBlocksHtml(node.content, clipboard)}</details>`;
         }
+        case "details": {
+          const children = node.content ?? [];
+          const summaryNode = children.find((c) => c.type === "detailsSummary");
+          const contentNodes = children.filter((c) => c.type === "detailsContent");
+          const summaryHtml = summaryNode ? renderInlineHtml(summaryNode.content) || "Toggle" : "Toggle";
+          return `<details open><summary>${summaryHtml}</summary>${renderBlocksHtml(contentNodes, clipboard)}</details>`;
+        }
+        case "detailsSummary":
+          return `<summary>${renderInlineHtml(node.content)}</summary>`;
+        case "detailsContent":
+          return renderBlocksHtml(node.content, clipboard);
         case "table":
-          return `<table>${renderBlocksHtml(node.content)}</table>`;
+          return clipboard
+            ? `<table style="border-collapse:collapse;width:100%;">${renderBlocksHtml(node.content, clipboard)}</table>`
+            : `<table>${renderBlocksHtml(node.content, clipboard)}</table>`;
         case "tableRow":
-          return `<tr>${renderBlocksHtml(node.content)}</tr>`;
+          return `<tr>${renderBlocksHtml(node.content, clipboard)}</tr>`;
         case "tableHeader":
-          return `<th>${renderBlocksHtml(node.content)}</th>`;
+          return clipboard
+            ? `<th style="border:1px solid #cfd8d3;padding:6px 10px;text-align:left;background:#f2f5f3;font-weight:600;">${renderBlocksHtml(node.content, clipboard)}</th>`
+            : `<th>${renderBlocksHtml(node.content, clipboard)}</th>`;
         case "tableCell":
-          return `<td>${renderBlocksHtml(node.content)}</td>`;
+          return clipboard
+            ? `<td style="border:1px solid #cfd8d3;padding:6px 10px;text-align:left;">${renderBlocksHtml(node.content, clipboard)}</td>`
+            : `<td>${renderBlocksHtml(node.content, clipboard)}</td>`;
         default:
-          return node.content ? renderBlocksHtml(node.content) : "";
+          return node.content ? renderBlocksHtml(node.content, clipboard) : "";
       }
     })
     .join("\n");
+}
+
+/**
+ * Renders a self-contained semantic HTML fragment for clipboard rich-text (`text/html`) paste.
+ */
+export function noteToClipboardHtml(
+  doc: unknown,
+  options: NoteExportOptions = {},
+): string {
+  const root = (doc && typeof doc === "object" ? doc : {}) as TiptapNode;
+  const title = options.title?.trim() || "Untitled";
+  const tagsMarkup =
+    options.tags && options.tags.length > 0
+      ? `<p>${options.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join(" ")}</p>`
+      : "";
+  const bodyHtml = renderBlocksHtml(root.content, true);
+  return `<div><h1>${escapeHtml(title)}</h1>${tagsMarkup}${bodyHtml}</div>`;
 }
 
 export function noteToHtmlDocument(

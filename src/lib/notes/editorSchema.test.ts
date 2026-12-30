@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import { getSchema } from "@tiptap/core";
 
 import { createNoteExtensions } from "./editorExtensions";
+import { decodeBody, encodeBody } from "./crypto";
+import { noteToHtmlDocument, noteToJson, noteToMarkdown } from "./exportNote";
 import { NOTE_TEMPLATES } from "./templates";
 
 describe("note editor schema (B3)", () => {
@@ -53,5 +55,84 @@ describe("note editor schema (B3)", () => {
     assert.equal(parsed.firstChild?.attrs.emoji, "🚫");
     assert.equal(parsed.child(1).firstChild?.firstChild?.attrs.backgroundColor, "var(--note-h-blue)");
     assert.equal(parsed.child(2).attrs.align, "center");
+  });
+
+  it("opens old-note code blocks without new attributes unchanged and round-trips formatted code block attributes", () => {
+    const oldDocJson = {
+      type: "doc",
+      content: [
+        { type: "codeBlock", content: [{ type: "text", text: "plain old block" }] },
+        { type: "codeBlock", attrs: { language: "sql" }, content: [{ type: "text", text: "SELECT 1;" }] },
+      ],
+    };
+    const oldDoc = schema.nodeFromJSON(oldDocJson);
+    assert.equal(oldDoc.firstChild?.attrs.language, null);
+    assert.equal(oldDoc.firstChild?.attrs.originalCode, null);
+    assert.equal(oldDoc.firstChild?.attrs.formattedHash, null);
+    assert.equal(oldDoc.firstChild?.attrs.languageLocked, false);
+    assert.equal(oldDoc.firstChild?.attrs.width, null);
+    assert.equal(oldDoc.firstChild?.attrs.height, null);
+    assert.equal(oldDoc.firstChild?.attrs.wrap, false);
+    assert.equal(oldDoc.child(1).attrs.language, "sql");
+    assert.equal(oldDoc.child(1).textContent, "SELECT 1;");
+
+    const formattedDoc = schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        {
+          type: "codeBlock",
+          attrs: {
+            language: "javascript",
+            originalCode: "const x={a:1}",
+            formattedHash: "0123456789abcdef",
+            languageLocked: true,
+            width: 520,
+            height: 220,
+            wrap: true,
+          },
+          content: [{ type: "text", text: "const x = { a: 1 };" }],
+        },
+      ],
+    });
+    const roundTripped = schema.nodeFromJSON(formattedDoc.toJSON());
+    assert.equal(roundTripped.firstChild?.attrs.language, "javascript");
+    assert.equal(roundTripped.firstChild?.attrs.originalCode, "const x={a:1}");
+    assert.equal(roundTripped.firstChild?.attrs.formattedHash, "0123456789abcdef");
+    assert.equal(roundTripped.firstChild?.attrs.languageLocked, true);
+    assert.equal(roundTripped.firstChild?.attrs.width, 520);
+    assert.equal(roundTripped.firstChild?.attrs.height, 220);
+    assert.equal(roundTripped.firstChild?.attrs.wrap, true);
+  });
+
+  it("preserves formatted codeBlock attributes across encodeBody/decodeBody and exports displayed code", async () => {
+    const doc = schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        {
+          type: "codeBlock",
+          attrs: {
+            language: "sql",
+            originalCode: "select a,b from t",
+            formattedHash: "fedcba9876543210",
+            languageLocked: true,
+            wrap: true,
+          },
+          content: [{ type: "text", text: "select\n  a,\n  b\nfrom\n  t" }],
+        },
+      ],
+    });
+    const json = doc.toJSON();
+    const encoded = await encodeBody(json);
+    const decoded = await decodeBody(encoded);
+    const reparsed = schema.nodeFromJSON(decoded);
+    assert.equal(reparsed.firstChild?.attrs.originalCode, "select a,b from t");
+    assert.equal(reparsed.firstChild?.attrs.formattedHash, "fedcba9876543210");
+    assert.equal(reparsed.firstChild?.attrs.languageLocked, true);
+    assert.equal(reparsed.firstChild?.attrs.wrap, true);
+    assert.equal(reparsed.firstChild?.textContent, "select\n  a,\n  b\nfrom\n  t");
+
+    assert.match(noteToMarkdown(json), /```sql\nselect\n  a,\n  b\nfrom\n  t\n```/);
+    assert.match(noteToHtmlDocument(json), /<pre><code>select\n  a,\n  b\nfrom\n  t<\/code><\/pre>/);
+    assert.match(noteToJson(json), /"originalCode": "select a,b from t"/);
   });
 });

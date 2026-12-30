@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createNoteExtensions } from "@/lib/notes/editorExtensions";
+import { TouchLinkBar } from "@/components/notes/TouchLinkBar";
 import {
   decryptNoteShare,
   getNoteShare,
@@ -37,7 +38,12 @@ function ReadOnlyNote({ content }: { content: unknown }) {
     immediatelyRender: false,
     editorProps: { attributes: { class: "note-content focus:outline-none" } },
   });
-  return <EditorContent editor={editor} />;
+  return (
+    <>
+      <EditorContent editor={editor} />
+      <TouchLinkBar editor={editor} editable={false} />
+    </>
+  );
 }
 
 /** Adds a page-level meta tag while the shared note is shown. */

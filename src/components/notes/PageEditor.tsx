@@ -33,7 +33,9 @@ import { conflictCopyTitle, resolveNoteConflict } from "@/lib/notes/offlineNotes
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
 import { NoteExportMenu, NoteExportSubMenu } from "./NoteExportMenu";
+import { TouchLinkBar } from "./TouchLinkBar";
 import { EditorSkeleton } from "./NoteSkeletons";
+import { copyWholeNoteToClipboard } from "@/lib/notes/copyNote";
 import { markNotePerf, NOTE_PERF_MARKS } from "@/lib/notes/perf";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { EditorToolbar } from "./EditorToolbar";
@@ -995,6 +997,28 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     (status === "dirty" || status === "offline" || status === "error" || status === "device");
   const breadcrumb = breadcrumbOf(page, pages, meta);
 
+  const handleCopyWholeNote = async () => {
+    try {
+      const json = editor?.getJSON();
+      if (!json) {
+        toast.error("This note isn't available offline yet.");
+        return;
+      }
+      const method = await copyWholeNoteToClipboard(json, {
+        pageId,
+        title,
+        tags,
+      });
+      toast.success(
+        method === "clipboard-item"
+          ? "Copied whole note (rich text & Markdown)"
+          : "Copied whole note as Markdown",
+      );
+    } catch {
+      toast.error("Could not copy note to clipboard.");
+    }
+  };
+
   return (
     <div
       className="note-surface flex h-full min-w-0 flex-col"
@@ -1012,6 +1036,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             progress={progress}
             fontScale={fontScale}
             onFontScale={setFontScale}
+            onCopyWholeNote={() => void handleCopyWholeNote()}
+            copyDisabled={loadState.kind !== "ready"}
             onExit={() => applyReading(false)}
           />
         </div>
@@ -1376,6 +1402,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
       {!reading && readOnlyReason === null && <div className="print:hidden"><SelectionToolbar editor={editor} /></div>}
+      <div className="print:hidden">
+        <TouchLinkBar editor={editor} editable={!reading && readOnlyReason === null} />
+      </div>
 
       <LargePageDialog
         open={askOpen}

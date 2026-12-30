@@ -144,6 +144,7 @@ export function BlockToolbar({ editor }: { editor: Editor }) {
   return (
     <div
       ref={setFloatingEl}
+      data-note-block-toolbar
       style={floatingStyles}
       className="note-toolbar-scroll z-40 flex max-w-[calc(100vw-16px)] items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
       role="toolbar"

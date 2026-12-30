@@ -87,6 +87,10 @@ export function ScrollbarHover() {
       let el = target instanceof Element ? target : null;
       while (el) {
         if (isScrollable(el)) next.add(el);
+        if (el.classList.contains("sl-codeblock")) {
+          const pre = el.querySelector(":scope > pre");
+          if (pre && isScrollable(pre)) next.add(pre);
+        }
         el = el.parentElement;
       }
       const root = document.documentElement;

@@ -1,8 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Minus, Pencil, Plus } from "lucide-react";
+import { Copy, Minus, MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { AppTooltip } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { NotePaletteDots } from "./NoteAppearanceMenu";
 
 /** Slim top bar shown while reading (v11.3 N5). Never writes to Firestore. */
@@ -11,12 +17,16 @@ export function ReadingBar({
   progress,
   fontScale,
   onFontScale,
+  onCopyWholeNote,
+  copyDisabled,
   onExit,
 }: {
   title: string;
   progress: number;
   fontScale: number;
   onFontScale: (value: number) => void;
+  onCopyWholeNote?: () => void;
+  copyDisabled?: boolean;
   onExit: () => void;
 }) {
   return (
@@ -51,6 +61,26 @@ export function ReadingBar({
         <div className="hidden items-center gap-2 sm:flex">
           <NotePaletteDots compact />
         </div>
+        {onCopyWholeNote && (
+          <DropdownMenu>
+            <AppTooltip label="Note menu">
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Note menu"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+            </AppTooltip>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem disabled={copyDisabled} onSelect={onCopyWholeNote}>
+                <Copy className="h-4 w-4" /> Copy whole note
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <button
           type="button"
           onClick={onExit}
