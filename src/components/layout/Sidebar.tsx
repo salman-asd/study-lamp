@@ -34,10 +34,47 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
   const [settingsOpen, setSettingsOpen] = React.useState(settingsActive);
   // Width animation is switched on after the first paint so a saved "collapsed" state does not animate on load.
   const [animate, setAnimate] = React.useState(false);
+  const [drawerMounted, setDrawerMounted] = React.useState(Boolean(mobileOpen));
+  const [drawerVisible, setDrawerVisible] = React.useState(Boolean(mobileOpen));
+  const drawerPanelRef = React.useRef<HTMLDivElement | null>(null);
+
+  if (mobileOpen && !drawerMounted) {
+    setDrawerMounted(true);
+  }
+  if (!mobileOpen && drawerVisible) {
+    setDrawerVisible(false);
+  }
+
   React.useEffect(() => {
     const frame = requestAnimationFrame(() => setAnimate(true));
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  React.useEffect(() => {
+    if (!drawerMounted) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (mobileOpen) {
+      if (reduced) {
+        const id = requestAnimationFrame(() => setDrawerVisible(true));
+        return () => cancelAnimationFrame(id);
+      }
+      let frame2 = 0;
+      const frame1 = requestAnimationFrame(() => {
+        frame2 = requestAnimationFrame(() => setDrawerVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(frame1);
+        if (frame2) cancelAnimationFrame(frame2);
+      };
+    }
+
+    const delay = reduced ? 0 : 300;
+    const timer = window.setTimeout(() => setDrawerMounted(false), delay);
+    return () => window.clearTimeout(timer);
+  }, [mobileOpen, drawerMounted]);
 
   const renderContent = (rail: boolean, showClose: boolean) => {
     // The phone drawer leaves out the four bottom-bar destinations while the bar is on screen.
@@ -209,7 +246,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
         data-collapsed={collapsed ? "true" : "false"}
         className={cn(
           "hidden shrink-0 overflow-hidden border-r border-border bg-card/60 md:block",
-          animate && "transition-[width] duration-200 ease-out motion-reduce:transition-none",
+          animate && "transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           collapsed ? "w-14" : "w-56"
         )}
       >
@@ -217,10 +254,38 @@ export function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollap
       </aside>
 
       {/* Mobile drawer: always expanded */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 cursor-pointer bg-black/50 motion-safe:animate-in motion-safe:fade-in" onClick={onClose} />
-          <div className="absolute left-0 top-0 flex h-dvh w-72 max-w-[85vw] flex-col overflow-hidden rounded-r-2xl border-r border-border bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl motion-safe:animate-in motion-safe:slide-in-from-left motion-safe:duration-200">
+      {drawerMounted && (
+        <div
+          aria-hidden={!drawerVisible}
+          inert={!drawerVisible}
+          className={cn(
+            "fixed inset-0 z-40 md:hidden",
+            !drawerVisible && "pointer-events-none",
+          )}
+        >
+          <div
+            onClick={onClose}
+            className={cn(
+              "absolute inset-0 cursor-pointer bg-black/50 backdrop-blur-[1px] transition-opacity duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              drawerVisible ? "opacity-100" : "opacity-0",
+            )}
+          />
+          <div
+            ref={drawerPanelRef}
+            onTransitionEnd={(event) => {
+              if (
+                !mobileOpen &&
+                event.target === drawerPanelRef.current &&
+                event.propertyName === "transform"
+              ) {
+                setDrawerMounted(false);
+              }
+            }}
+            className={cn(
+              "absolute left-0 top-0 flex h-dvh w-72 max-w-[85vw] flex-col overflow-hidden rounded-r-2xl border-r border-border bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl will-change-transform transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              drawerVisible ? "translate-x-0" : "-translate-x-full",
+            )}
+          >
             <button className="absolute right-3 top-[calc(env(safe-area-inset-top)+1rem)] z-10 cursor-pointer p-1" onClick={onClose} aria-label="Close menu">
               <X className="h-5 w-5" />
             </button>
