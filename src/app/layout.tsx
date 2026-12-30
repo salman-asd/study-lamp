@@ -14,6 +14,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { ScrollbarHover } from "@/components/layout/ScrollbarHover";
+import { PersistentBottomNav } from "@/components/layout/PersistentBottomNav";
 import { PwaManager } from "@/components/pwa/PwaManager";
 import { DraftSyncManager } from "@/components/notes/DraftSyncManager";
 import { OfflineNotesManager } from "@/components/notes/OfflineNotesManager";
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <TourProvider>
                           <ShortcutsProvider>
                             {children}
+                            <PersistentBottomNav />
                           </ShortcutsProvider>
                           <Toaster />
                         </TourProvider>

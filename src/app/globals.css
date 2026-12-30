@@ -382,6 +382,61 @@
   }
 }
 
+/* Fluid bottom navigation pill: leading edge arrives ahead of trailing edge for a liquid stretch. */
+@property --sl-ind-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sl-ind-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.sl-nav-indicator {
+  position: absolute;
+  top: 50%;
+  height: 3rem;
+  translate: 0 -50%;
+  left: var(--sl-ind-l);
+  width: calc(var(--sl-ind-r) - var(--sl-ind-l));
+  border-radius: 999px;
+  background: hsl(var(--primary) / 0.14);
+  pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+.sl-nav-indicator[data-animate="true"][data-direction="right"] {
+  transition:
+    --sl-ind-r 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sl-ind-l 420ms cubic-bezier(0.34, 1.2, 0.64, 1),
+    opacity 160ms ease-out;
+}
+.sl-nav-indicator[data-animate="true"][data-direction="left"] {
+  transition:
+    --sl-ind-l 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sl-ind-r 420ms cubic-bezier(0.34, 1.2, 0.64, 1),
+    opacity 160ms ease-out;
+}
+@keyframes sl-nav-icon-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.sl-nav-icon-pop {
+  animation: sl-nav-icon-pop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-nav-indicator,
+  .sl-nav-indicator[data-animate="true"][data-direction="right"],
+  .sl-nav-indicator[data-animate="true"][data-direction="left"] {
+    transition: none;
+  }
+  .sl-nav-icon-pop {
+    animation: none;
+  }
+}
+
 /* No grey flash on tap: buttons already have their own pressed state. */
 a, button, [role="button"], summary {
   -webkit-tap-highlight-color: transparent;

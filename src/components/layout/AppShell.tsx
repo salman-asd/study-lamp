@@ -8,7 +8,12 @@ import { QuickActions } from "./QuickActions";
 import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
-import { BottomNav } from "./BottomNav";
+import { BottomFab } from "./BottomNav";
+import {
+  publishBottomNavState,
+  unpublishBottomNavState,
+  useBottomNavState,
+} from "@/lib/navigation/bottomNavStore";
 import { useAutoHideChrome, useKeyboardOpen } from "./useAutoHideChrome";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { VerifyEmailBanner } from "@/components/auth/VerifyEmailBanner";
@@ -84,6 +89,8 @@ function AppShellInner({
     bottomNavHidden,
     scrollElement,
     noteNavElement,
+    menuAttention,
+    openMenu,
   } = useAppChrome();
   const chromeHidden = focusMode || requestedFocus;
   const bottomNavVisible = !chromeHidden && !bottomNavHidden;
@@ -91,9 +98,10 @@ function AppShellInner({
   const phone = useMediaQuery("(max-width: 767.98px)");
   const keyboardOpen = useKeyboardOpen();
   const { openState: plusMenuOpen } = useCreateSheet();
-  const [navEl, setNavEl] = React.useState<HTMLElement | null>(null);
+  const { navElement: navEl } = useBottomNavState();
   const [fabEl, setFabEl] = React.useState<HTMLButtonElement | null>(null);
   const [toolbarMenuOpen, setToolbarMenuOpen] = React.useState(false);
+  const ownerToken = React.useState(() => Symbol("app-shell-bottom-nav"))[0];
   React.useEffect(() => {
     if (!flush) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- non-flush pages have no note toolbar
@@ -188,6 +196,21 @@ function AppShellInner({
 
   const closeMenu = React.useCallback(() => setMobileOpen(false), [setMobileOpen]);
 
+  React.useLayoutEffect(() => {
+    publishBottomNavState(ownerToken, {
+      visible: bottomNavVisible,
+      hidden: bottomBarShifted,
+      menuAttention,
+      openMenu,
+    });
+  }, [ownerToken, bottomNavVisible, bottomBarShifted, menuAttention, openMenu]);
+
+  React.useLayoutEffect(() => {
+    return () => {
+      unpublishBottomNavState(ownerToken);
+    };
+  }, [ownerToken]);
+
   return (
     // h-screen + overflow-hidden turns this into a fixed "app shell": the
     // sidebar stays in place, and only <main> scrolls. Previously
@@ -230,7 +253,7 @@ function AppShellInner({
           </main>
         </div>
         {bottomNavVisible && (
-          <BottomNav hidden={bottomBarShifted} navRef={setNavEl} fabRef={setFabEl} />
+          <BottomFab hidden={bottomBarShifted} fabRef={setFabEl} />
         )}
       </div>
     </div>
