@@ -13,6 +13,7 @@ import {
   Replace,
   type LucideIcon,
 } from "lucide-react";
+import { computeNewMenuCenterX } from "@/lib/notes/noteBottomBarLayout";
 import { cn } from "@/lib/utils";
 
 const NEW_MENU_ID = "note-new-menu";
@@ -32,7 +33,7 @@ export interface NoteBottomBarProps {
   onNewPage: () => void;
   onNewSubpage: () => void;
   onFromTemplate: () => void;
-  onReplace: () => void;
+  onReplace?: () => void;
   onRead: () => void;
 }
 
@@ -70,6 +71,7 @@ export function NoteBottomBar({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [rendered, setRendered] = React.useState(false);
+  const [menuCenterX, setMenuCenterX] = React.useState<number | null>(null);
 
   const newButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -77,8 +79,31 @@ export function NoteBottomBar({
   const wasOpenRef = React.useRef(false);
   const openFocusIndexRef = React.useRef<"first" | "last">("first");
 
+  const hasReplace = Boolean(onReplace);
   const mounted = menuOpen || rendered;
   const state = menuOpen ? "open" : "closing";
+
+  const updateMenuPosition = React.useCallback(() => {
+    const button = newButtonRef.current;
+    const menu = menuRef.current;
+    if (!button || !menu || typeof window === "undefined") return;
+    const rect = button.getBoundingClientRect();
+    setMenuCenterX(
+      computeNewMenuCenterX({
+        buttonLeft: rect.left,
+        buttonWidth: rect.width,
+        menuWidth: menu.offsetWidth,
+        viewportWidth: window.innerWidth,
+      }),
+    );
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!mounted) return;
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition, { passive: true });
+    return () => window.removeEventListener("resize", updateMenuPosition);
+  }, [mounted, hasReplace, updateMenuPosition]);
 
   const openNewMenu = React.useCallback(
     (focusTarget: "first" | "last" = "first") => {
@@ -248,6 +273,7 @@ export function NoteBottomBar({
             aria-label="New note options"
             data-state={state}
             onKeyDown={handleMenuKeyDown}
+            style={menuCenterX !== null ? { left: `${menuCenterX}px` } : undefined}
             className={cn(
               "sl-fab-menu fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-stretch gap-2 md:hidden print:hidden",
               state === "closing" && "pointer-events-none",
@@ -305,41 +331,18 @@ export function NoteBottomBar({
         inert={hidden || undefined}
         aria-hidden={hidden || undefined}
         className={cn(
-          "sl-note-nav fixed inset-x-0 bottom-0 z-30 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden",
+          "sl-note-nav fixed inset-x-0 bottom-0 z-30 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] border-t border-border bg-card px-4 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden",
+          hasReplace ? "grid-cols-5" : "grid-cols-4",
           hidden && "pointer-events-none",
         )}
       >
-        <button
-          type="button"
-          onClick={onMenu}
-          aria-label={menuAttention ? "Menu, new notifications" : "Menu"}
-          className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <span className="relative flex h-6 w-11 items-center justify-center">
-            <span
-              aria-hidden="true"
-              className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
-            />
-            <span className="sl-note-nav-icon relative flex items-center justify-center">
-              <Menu className="h-5 w-5" aria-hidden="true" />
-              {menuAttention && (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-accent"
-                />
-              )}
-            </span>
-          </span>
-          <span>Menu</span>
-        </button>
-
         <button
           type="button"
           onClick={onNotes}
           aria-label="Notes"
           className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="relative flex h-6 w-11 items-center justify-center">
+          <span className="relative flex h-[26px] w-11 items-center justify-center">
             <span
               aria-hidden="true"
               className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
@@ -350,6 +353,26 @@ export function NoteBottomBar({
           </span>
           <span>Notes</span>
         </button>
+
+        {onReplace && (
+          <button
+            type="button"
+            onClick={onReplace}
+            aria-label="Replace"
+            className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <span className="relative flex h-[26px] w-11 items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
+              />
+              <span className="sl-note-nav-icon relative flex items-center justify-center">
+                <Replace className="h-5 w-5" aria-hidden="true" />
+              </span>
+            </span>
+            <span>Replace</span>
+          </button>
+        )}
 
         <button
           ref={newButtonRef}
@@ -373,7 +396,7 @@ export function NoteBottomBar({
           }}
           className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="relative flex h-6 w-12 items-center justify-center">
+          <span className="relative flex h-[26px] w-12 items-center justify-center">
             <span
               aria-hidden="true"
               className="sl-note-nav-pill pointer-events-none absolute -top-2.5 h-10 w-12 rounded-full bg-primary/20"
@@ -394,29 +417,11 @@ export function NoteBottomBar({
 
         <button
           type="button"
-          onClick={onReplace}
-          aria-label="Replace"
-          className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <span className="relative flex h-6 w-11 items-center justify-center">
-            <span
-              aria-hidden="true"
-              className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
-            />
-            <span className="sl-note-nav-icon relative flex items-center justify-center">
-              <Replace className="h-5 w-5" aria-hidden="true" />
-            </span>
-          </span>
-          <span>Replace</span>
-        </button>
-
-        <button
-          type="button"
           onClick={onRead}
           aria-label="Read"
           className="sl-note-nav-btn relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="relative flex h-6 w-11 items-center justify-center">
+          <span className="relative flex h-[26px] w-11 items-center justify-center">
             <span
               aria-hidden="true"
               className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
@@ -426,6 +431,30 @@ export function NoteBottomBar({
             </span>
           </span>
           <span>Read</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onMenu}
+          aria-label={menuAttention ? "Menu, new notifications" : "Menu"}
+          className="sl-note-nav-btn relative flex h-16 w-10 min-[360px]:w-11 min-[390px]:w-12 justify-self-end cursor-pointer flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span className="relative flex h-[26px] w-full max-w-11 items-center justify-center">
+            <span
+              aria-hidden="true"
+              className="sl-note-nav-pill pointer-events-none absolute inset-0 rounded-full bg-primary/14"
+            />
+            <span className="sl-note-nav-icon relative flex items-center justify-center">
+              <Menu className="h-[26px] w-[26px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              {menuAttention && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-px -top-px h-2 w-2 rounded-full bg-accent"
+                />
+              )}
+            </span>
+          </span>
+          <span>Menu</span>
         </button>
       </nav>
     </>

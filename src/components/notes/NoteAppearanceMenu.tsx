@@ -8,13 +8,27 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AppTooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { NOTE_BG_DEFAULT, NOTE_PALETTES, type NoteBg, type NoteFont, type NoteWidth } from "@/lib/notes/noteThemes";
+import { NOTE_BG_DEFAULT, NOTE_PALETTES, type NoteBg, type NoteFont, type NotePalette, type NoteWidth } from "@/lib/notes/noteThemes";
 
 const WIDTHS: Array<{ key: NoteWidth; label: string }> = [
   { key: "narrow", label: "Narrow" },
   { key: "normal", label: "Normal" },
   { key: "wide", label: "Wide" },
 ];
+
+/** CSS variables and theme-aware classes for a note palette swatch dot. */
+export function notePaletteSwatchProps(palette: NotePalette, active = false) {
+  return {
+    style: {
+      "--swatch-light": `hsl(${palette.swatchLight})`,
+      "--swatch-dark": `hsl(${palette.swatchDark})`,
+    } as React.CSSProperties,
+    className: cn(
+      "bg-[var(--swatch-light)] dark:bg-[var(--swatch-dark)] border",
+      active ? "border-primary ring-2 ring-primary/40" : "border-foreground/25 dark:border-foreground/30"
+    ),
+  };
+}
 
 /** Palette dots, reused by the toolbar and the reading bar. */
 export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
@@ -23,6 +37,7 @@ export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
     <div className={cn("flex items-center gap-1.5", compact && "gap-1")}>
       {NOTE_PALETTES.map((palette) => {
         const active = prefs.noteBg === palette.key;
+        const swatch = notePaletteSwatchProps(palette, active);
         return (
           <AppTooltip key={palette.key} label={palette.name}>
             <button
@@ -31,12 +46,12 @@ export function NotePaletteDots({ compact = false }: { compact?: boolean }) {
               aria-label={`${palette.name} background`}
               aria-pressed={active}
               className={cn(
-                "relative grid h-6 w-6 place-items-center rounded-full border transition-transform hover:scale-110",
-                active ? "border-primary ring-2 ring-primary/40" : "border-border"
+                "relative grid h-6 w-6 place-items-center rounded-full transition-transform hover:scale-110",
+                swatch.className
               )}
-              style={{ backgroundColor: `hsl(${palette.light})` }}
+              style={swatch.style}
             >
-              {active && <Check className="h-3 w-3 text-primary" />}
+              {active && <Check className="h-3 w-3 stroke-[2.5] text-foreground" aria-hidden />}
             </button>
           </AppTooltip>
         );

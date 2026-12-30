@@ -15,16 +15,20 @@ export interface NotePalette {
   light: string;
   /** HSL channel string used as `--note-bg` in dark mode. */
   dark: string;
+  /** HSL channel string used for the palette dot in light mode. */
+  swatchLight: string;
+  /** HSL channel string used for the palette dot in dark mode. */
+  swatchDark: string;
 }
 
 export const NOTE_PALETTES: NotePalette[] = [
-  { key: "paper", name: "Paper", light: "40 33% 98%", dark: "160 16% 12%" },
-  { key: "sage", name: "Sage", light: "140 25% 95%", dark: "150 16% 12%" },
-  { key: "sky", name: "Sky", light: "205 60% 96%", dark: "210 22% 13%" },
-  { key: "blush", name: "Blush", light: "350 60% 97%", dark: "345 14% 13%" },
-  { key: "sand", name: "Sand", light: "38 45% 93%", dark: "35 14% 13%" },
-  { key: "slate", name: "Slate", light: "215 18% 95%", dark: "220 14% 12%" },
-  { key: "plain", name: "Plain", light: "0 0% 100%", dark: "0 0% 9%" },
+  { key: "paper", name: "Paper", light: "40 33% 98%", dark: "160 16% 12%", swatchLight: "40 55% 85%", swatchDark: "40 25% 34%" },
+  { key: "sage", name: "Sage", light: "140 25% 95%", dark: "150 16% 12%", swatchLight: "140 35% 78%", swatchDark: "145 35% 30%" },
+  { key: "sky", name: "Sky", light: "205 60% 96%", dark: "210 22% 13%", swatchLight: "205 70% 80%", swatchDark: "208 55% 34%" },
+  { key: "blush", name: "Blush", light: "350 60% 97%", dark: "345 14% 13%", swatchLight: "350 70% 85%", swatchDark: "345 40% 36%" },
+  { key: "sand", name: "Sand", light: "38 45% 93%", dark: "35 14% 13%", swatchLight: "35 65% 74%", swatchDark: "30 50% 32%" },
+  { key: "slate", name: "Slate", light: "215 18% 95%", dark: "220 14% 12%", swatchLight: "215 22% 74%", swatchDark: "218 18% 38%" },
+  { key: "plain", name: "Plain", light: "0 0% 100%", dark: "0 0% 9%", swatchLight: "0 0% 100%", swatchDark: "0 0% 6%" },
 ];
 
 export const NOTE_BG_KEYS = NOTE_PALETTES.map((palette) => palette.key);
