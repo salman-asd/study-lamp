@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/react";
 import { HardDrive, Lock } from "lucide-react";
 import { AppTooltip } from "@/components/ui/tooltip";
 import type { SaveStatus } from "@/lib/notes/saveController";
+import { cn } from "@/lib/utils";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
   saved: "Saved",
@@ -117,10 +118,10 @@ export function NoteStatusBar({
   return (
     <div
       data-note-status-bar
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 text-xs text-muted-foreground"
+      className="flex shrink-0 flex-nowrap items-center gap-x-2 overflow-hidden whitespace-nowrap border-t border-border px-2.5 py-1 text-xs text-muted-foreground sm:gap-x-3 sm:px-3"
     >
       <AppTooltip label={storageLabel}>
-        <span className="inline-flex items-center" aria-label={storageLabel}>
+        <span className="inline-flex shrink-0 items-center" aria-label={storageLabel}>
           {storageInDrive ? (
             <HardDrive className="h-3.5 w-3.5" aria-hidden />
           ) : (
@@ -128,27 +129,31 @@ export function NoteStatusBar({
           )}
         </span>
       </AppTooltip>
-      <span>
+      <span className="shrink-0">
         {words} {words === 1 ? "word" : "words"}
       </span>
-      <span>
-        {characters} {characters === 1 ? "character" : "characters"}
+      <span className="shrink-0">
+        {characters}{" "}
+        <span className="sm:hidden">{characters === 1 ? "char" : "chars"}</span>
+        <span className="hidden sm:inline">{characters === 1 ? "character" : "characters"}</span>
       </span>
-      <AppTooltip label={effectiveDetail}>
-        <span
-          className={isAttention ? "ml-auto font-medium text-destructive" : "ml-auto"}
-          role="status"
-        >
-          {effectiveLabel}
-        </span>
-      </AppTooltip>
-      {lastEditedAt !== null && (
-        <AppTooltip label={editedTitle}>
-          <span>
-            {now === null ? "Edited" : formatEditedRelative(lastEditedAt, now)}
+      <div className="ml-auto flex min-w-0 items-center gap-x-2 sm:gap-x-3">
+        <AppTooltip label={effectiveDetail}>
+          <span
+            className={cn("min-w-0 truncate", isAttention && "font-medium text-destructive")}
+            role="status"
+          >
+            {effectiveLabel}
           </span>
         </AppTooltip>
-      )}
+        {lastEditedAt !== null && (
+          <AppTooltip label={editedTitle}>
+            <span className="shrink-0">
+              {now === null ? "Edited" : formatEditedRelative(lastEditedAt, now)}
+            </span>
+          </AppTooltip>
+        )}
+      </div>
     </div>
   );
 }

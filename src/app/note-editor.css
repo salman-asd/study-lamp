@@ -709,8 +709,11 @@
 
 /* ── Code block node view (N4) ────────────────────────────────────────────── */
 .note-content .sl-codeblock {
+  container: codeblock / inline-size;
   position: relative;
   margin: 0.9rem 0;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   border: 1px solid hsl(var(--border));
   border-radius: 0.75rem;
@@ -726,73 +729,137 @@
     width: 100% !important;
   }
 }
-.note-content .sl-codeblock-drag {
+.note-content .sl-codeblock-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  border-bottom: 1px solid hsl(var(--border));
+  background: hsl(var(--background) / 0.55);
+  font-family: var(--font-study-sans);
+}
+.note-content .sl-codeblock-lang {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+.note-content .sl-codeblock-lang select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 1.45rem 0 0.5rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: hsl(var(--foreground));
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.note-content .sl-codeblock-lang select option {
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+}
+.note-content .sl-codeblock-lang select:hover:not(:disabled) {
+  background: hsl(var(--secondary));
+}
+.note-content .sl-codeblock-lang select:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.note-content .sl-codeblock-lang select:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+.note-content .sl-codeblock-lang-chevron {
+  position: absolute;
+  right: 0.35rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  pointer-events: none;
+  color: hsl(var(--muted-foreground));
+}
+.note-content .sl-codeblock-drag,
+.note-content .sl-codeblock-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 0.35rem;
-  padding: 0.2rem;
+  flex-shrink: 0;
+  min-width: 36px;
+  height: 40px;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
   color: hsl(var(--muted-foreground));
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+.note-content .sl-codeblock-drag {
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
-.note-content .sl-codeblock-drag:hover {
-  background: hsl(var(--secondary));
-  color: hsl(var(--foreground));
-}
 .note-content .sl-codeblock-drag:active {
   cursor: grabbing;
 }
-.note-content .sl-codeblock-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.35rem 0.5rem;
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid hsl(var(--border));
-  background: hsl(var(--background) / 0.5);
-  font-family: var(--font-study-sans);
-}
-.note-content .sl-codeblock-toggle {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.35rem;
-  background: hsl(var(--background));
-  padding: 1px;
-  gap: 1px;
-}
-.note-content .sl-codeblock-toggle.is-disabled {
-  opacity: 0.6;
-}
-.note-content .sl-codeblock-toggle button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  border-radius: 0.25rem;
-  padding: 0.12rem 0.45rem;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: hsl(var(--muted-foreground));
-  transition: background-color 0.12s, color 0.12s;
-}
-.note-content .sl-codeblock-toggle button[aria-pressed="true"] {
+.note-content .sl-codeblock-drag:hover,
+.note-content .sl-codeblock-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: hsl(var(--secondary));
   color: hsl(var(--foreground));
 }
-.note-content .sl-codeblock-toggle button:disabled {
+.note-content .sl-codeblock-btn[aria-pressed="true"] {
+  background: hsl(var(--primary) / 0.14);
+  color: hsl(var(--primary));
+}
+.note-content .sl-codeblock-btn[aria-pressed="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: hsl(var(--primary) / 0.2);
+  color: hsl(var(--primary));
+}
+.note-content .sl-codeblock-drag:focus-visible,
+.note-content .sl-codeblock-btn:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.note-content .sl-codeblock-btn:disabled,
+.note-content .sl-codeblock-btn[aria-disabled="true"] {
+  opacity: 0.45;
   cursor: not-allowed;
 }
-.note-content .sl-codeblock-toggle button:not(:disabled):hover {
-  color: hsl(var(--foreground));
+.note-content .sl-codeblock-wrap-btn {
+  display: none;
 }
-.note-content .sl-codeblock-format-reason {
-  font-size: 0.7rem;
-  color: hsl(var(--muted-foreground));
-  line-height: 1.2;
+.note-content .sl-codeblock-zoom-group {
+  display: none;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+@container codeblock (min-width: 340px) {
+  .note-content .sl-codeblock-wrap-btn {
+    display: inline-flex;
+  }
+}
+@container codeblock (min-width: 480px) {
+  .note-content .sl-codeblock-zoom-group {
+    display: inline-flex;
+  }
 }
 .note-content .sl-codeblock-error {
   display: flex;
@@ -807,55 +874,8 @@
   font-size: 0.75rem;
   line-height: 1.35;
 }
-.note-content .sl-codeblock-bar select {
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.35rem;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-size: 0.72rem;
-  padding: 0.15rem 0.3rem;
-}
-.note-content .sl-codeblock-wrap,
-.note-content .sl-codeblock-copy,
-.note-content .sl-codeblock-menu {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  border-radius: 0.35rem;
-  padding: 0.2rem 0.5rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: hsl(var(--muted-foreground));
-}
-.note-content .sl-codeblock-menu {
-  padding: 0.2rem 0.35rem;
-}
-.note-content .sl-codeblock-wrap:hover,
-.note-content .sl-codeblock-copy:hover,
-.note-content .sl-codeblock-menu:hover {
-  background: hsl(var(--secondary));
-  color: hsl(var(--foreground));
-}
-.note-content .sl-codeblock-wrap[aria-pressed="true"] {
-  background: hsl(var(--secondary));
-  color: hsl(var(--foreground));
-}
-@media (pointer: coarse) {
-  .note-content .sl-codeblock-bar select,
-  .note-content .sl-codeblock-wrap,
-  .note-content .sl-codeblock-copy,
-  .note-content .sl-codeblock-menu,
-  .note-content .sl-codeblock-drag,
-  .note-content .sl-codeblock-toggle button {
-    min-height: 2.25rem;
-  }
-  .note-content .sl-codeblock-menu,
-  .note-content .sl-codeblock-drag {
-    min-width: 2.25rem;
-    justify-content: center;
-  }
-}
 .note-content .sl-codeblock pre {
+  font-size: var(--sl-code-size, 0.88rem);
   margin: 0;
   padding: 0;
   border: 0;
@@ -1116,5 +1136,8 @@ html.note-col-resizing * {
   .note-content tr,
   .note-content img {
     break-inside: avoid;
+  }
+  .note-content .sl-codeblock pre {
+    font-size: 0.88rem !important;
   }
 }

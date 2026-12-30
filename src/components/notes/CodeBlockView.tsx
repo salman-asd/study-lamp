@@ -6,12 +6,16 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Copy,
   GripVertical,
   Loader2,
+  Minus,
   MoreHorizontal,
+  Plus,
   Trash2,
   Type,
+  WandSparkles,
   WrapText,
   X,
 } from "lucide-react";
@@ -55,6 +59,18 @@ import {
   hashCodeText,
   isFormattedCodeEdited,
 } from "@/lib/notes/codeFormatter";
+import {
+  CODE_ZOOM_STEPS,
+  DEFAULT_CODE_FONT_SIZE,
+  DEFAULT_TAB_WIDTH,
+  MIN_CODE_FIT_SIZE,
+  countLongestLineChars,
+  doesCodeSizeFit,
+  fitSize,
+  nextSize,
+  previousSize,
+  zoomPercent,
+} from "@/lib/notes/codeBlockZoom";
 import { cn } from "@/lib/utils";
 
 const AUTO_SCROLL_EDGE_PX = 56;
@@ -68,6 +84,53 @@ function findScrollContainer(editorDom: HTMLElement): HTMLElement {
     cur = cur.parentElement;
   }
   return editorDom.parentElement ?? document.documentElement;
+}
+
+function measureCodeMetrics(pre: HTMLPreElement): {
+  charWidthPerPx: number;
+  availableWidth: number;
+  tabWidth: number;
+} | null {
+  const codeEl = pre.querySelector("code") ?? pre;
+  const style = getComputedStyle(codeEl);
+  const fontPx = Number.parseFloat(style.fontSize) || DEFAULT_CODE_FONT_SIZE;
+  const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
+  const paddingRight = Number.parseFloat(style.paddingRight) || 0;
+  const availableWidth = Math.max(0, pre.clientWidth - paddingLeft - paddingRight);
+  const parsedTab = Number.parseInt(style.tabSize, 10);
+  const tabWidth = Number.isFinite(parsedTab) && parsedTab > 0 ? parsedTab : DEFAULT_TAB_WIDTH;
+
+  const sample = "MMMMMMMMMM0123456789abcdefghijABCDEFGHIJ";
+  let sampleWidth = 0;
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.font = `${style.fontStyle} ${style.fontWeight} ${fontPx}px ${style.fontFamily}`;
+    sampleWidth = ctx.measureText(sample).width;
+  }
+
+  if (sampleWidth <= 0) {
+    const probe = document.createElement("span");
+    probe.textContent = sample;
+    probe.style.position = "fixed";
+    probe.style.visibility = "hidden";
+    probe.style.whiteSpace = "pre";
+    probe.style.fontFamily = style.fontFamily;
+    probe.style.fontSize = `${fontPx}px`;
+    probe.style.fontWeight = style.fontWeight;
+    probe.style.fontStyle = style.fontStyle;
+    document.body.appendChild(probe);
+    sampleWidth = probe.getBoundingClientRect().width;
+    probe.remove();
+  }
+
+  if (sampleWidth <= 0) return null;
+  return {
+    charWidthPerPx: sampleWidth / sample.length / fontPx,
+    availableWidth,
+    tabWidth,
+  };
 }
 
 class CodeDropGuide {
@@ -112,7 +175,10 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
   const [copied, setCopied] = React.useState(false);
   const [formatting, setFormatting] = React.useState(false);
   const [dragging, setDragging] = React.useState(false);
-  const [readOnlyWrap, setReadOnlyWrap] = React.useState<boolean | null>(null);
+  const [viewWrapOverride, setViewWrapOverride] = React.useState<boolean | null>(null);
+  const [codeFontSize, setCodeFontSize] = React.useState<number>(DEFAULT_CODE_FONT_SIZE);
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [containerBands, setContainerBands] = React.useState({ narrowWrap: false, narrowZoom: false });
   const [moveAvailability, setMoveAvailability] = React.useState({ up: true, down: true });
   const errorKey = `${language}:${node.textContent}`;
   const [formatErrorState, setFormatErrorState] = React.useState<{
@@ -133,16 +199,67 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
     };
   }, []);
 
+  React.useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const syncBands = (width: number) => {
+      const narrowWrap = width < 340;
+      const narrowZoom = width < 480;
+      setContainerBands((prev) =>
+        prev.narrowWrap === narrowWrap && prev.narrowZoom === narrowZoom
+          ? prev
+          : { narrowWrap, narrowZoom },
+      );
+    };
+    syncBands(wrapper.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      syncBands(entry.contentRect.width);
+    });
+    observer.observe(wrapper);
+    return () => observer.disconnect();
+  }, []);
+
   const formatSupport = getFormatSupport(language);
   const editable = editor.isEditable;
-  const wrap = editable ? storedWrap : (readOnlyWrap ?? storedWrap);
+  const wrap = viewWrapOverride ?? storedWrap;
 
   const toggleWrap = () => {
     const next = !wrap;
     if (editable) {
-      updateAttributes({ wrap: next });
+      setViewWrapOverride(null);
+      if (next !== storedWrap) {
+        updateAttributes({ wrap: next });
+      }
     } else {
-      setReadOnlyWrap(next);
+      setViewWrapOverride(next);
+    }
+  };
+
+  const fitToWidth = () => {
+    const pre = preRef.current;
+    if (!pre) return;
+    const metrics = measureCodeMetrics(pre);
+    if (!metrics) return;
+    const longestLineChars = countLongestLineChars(node.textContent, metrics.tabWidth);
+    const next = fitSize({
+      longestLineChars,
+      charWidthPerPx: metrics.charWidthPerPx,
+      availableWidth: metrics.availableWidth,
+    });
+    setCodeFontSize(next);
+    setViewWrapOverride(false);
+    if (
+      !doesCodeSizeFit({
+        longestLineChars,
+        charWidthPerPx: metrics.charWidthPerPx,
+        availableWidth: metrics.availableWidth,
+        fontSize: MIN_CODE_FIT_SIZE,
+      })
+    ) {
+      toast("Some lines are still wider than the screen. Turn on wrap to read them.");
     }
   };
 
@@ -270,8 +387,15 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
     editor.view.focus();
   };
 
-  const syncMoveAvailability = (nextOpen: boolean) => {
+  const syncMenuState = (nextOpen: boolean) => {
+    setMenuOpen(nextOpen);
     if (!nextOpen) return;
+    const wrapper = wrapperRef.current;
+    if (wrapper) {
+      const width = wrapper.getBoundingClientRect().width;
+      setContainerBands({ narrowWrap: width < 340, narrowZoom: width < 480 });
+    }
+    if (!editable) return;
     const pos = getPos();
     if (typeof pos !== "number") {
       setMoveAvailability({ up: false, down: false });
@@ -608,11 +732,16 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
     rafId = window.requestAnimationFrame(tickAutoScroll);
   };
 
-  const switchDisabledReason = !editable
-    ? "Read-only view"
-    : !formatSupport.supported && !isFormattedView
-      ? formatSupport.reason
-      : null;
+  const formatUnsupported = editable && !formatSupport.supported && !isFormattedView;
+  const formatTooltip = formatUnsupported
+    ? formatSupport.reason
+    : isFormattedView
+      ? "Show original"
+      : "Format code";
+  const showMenu = editable || containerBands.narrowZoom || containerBands.narrowWrap;
+  const minZoom = CODE_ZOOM_STEPS[0];
+  const maxZoom = CODE_ZOOM_STEPS[CODE_ZOOM_STEPS.length - 1];
+  const percent = zoomPercent(codeFontSize);
 
   return (
     <NodeViewWrapper
@@ -622,10 +751,13 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
       style={{
         maxWidth: "100%",
         width: storedWidth && !isPhone ? `${storedWidth}px` : undefined,
-      }}
+        ...(codeFontSize !== DEFAULT_CODE_FONT_SIZE
+          ? { "--sl-code-size": `${codeFontSize}px` }
+          : {}),
+      } as React.CSSProperties}
     >
       <div className="sl-codeblock-bar" contentEditable={false}>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
           {editable && (
             <AppTooltip label="Drag to move code block">
               <button
@@ -635,100 +767,142 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
                 onMouseDown={(event) => event.preventDefault()}
                 aria-label="Drag to move code block"
               >
-                <GripVertical className="h-3.5 w-3.5" aria-hidden />
+                <GripVertical className="h-4 w-4" aria-hidden />
               </button>
             </AppTooltip>
           )}
-          <select
-            value={language}
-            disabled={!editable}
-            onChange={handleLanguageChange}
-            aria-label="Code language"
-          >
-            <option value="">Plain text</option>
-            {NOTE_LANGUAGES.map((item) => (
-              <option key={item} value={item}>
-                {LANGUAGE_LABELS[item] ?? item}
-              </option>
-            ))}
-          </select>
-
-          <AppTooltip label={switchDisabledReason}>
-            <div
-              role="group"
-              aria-label="Code formatting mode"
-              title={switchDisabledReason ?? undefined}
-              className={cn(
-                "sl-codeblock-toggle",
-                Boolean(switchDisabledReason) && "is-disabled",
-              )}
+          <div className="sl-codeblock-lang">
+            <select
+              value={language}
+              disabled={!editable}
+              onChange={handleLanguageChange}
+              aria-label="Code language"
             >
-              <button
-                type="button"
-                aria-pressed={!isFormattedView}
-                disabled={!editable || !isFormattedView || formatting}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void switchToOriginal()}
-              >
-                Original
-              </button>
-              <button
-                type="button"
-                aria-pressed={isFormattedView}
-                disabled={!editable || isFormattedView || !formatSupport.supported || formatting}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void switchToFormatted()}
-              >
-                {formatting && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
-                Formatted
-              </button>
-            </div>
-          </AppTooltip>
-
-          {!formatSupport.supported && !isFormattedView && (
-            <span className="sl-codeblock-format-reason">{formatSupport.reason}</span>
-          )}
+              <option value="">Plain text</option>
+              {NOTE_LANGUAGES.map((item) => (
+                <option key={item} value={item}>
+                  {LANGUAGE_LABELS[item] ?? item}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="sl-codeblock-lang-chevron" aria-hidden />
+          </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="sl-codeblock-zoom-group" role="group" aria-label="Code text size">
+          <AppTooltip label="Decrease text size">
+            <button
+              type="button"
+              className="sl-codeblock-btn"
+              disabled={codeFontSize <= minZoom}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setCodeFontSize((prev) => previousSize(prev))}
+              aria-label="Decrease text size"
+            >
+              <Minus className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </AppTooltip>
+          <AppTooltip label="Reset text size">
+            <button
+              type="button"
+              className="sl-codeblock-btn min-w-[2.75rem] tabular-nums"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setCodeFontSize(DEFAULT_CODE_FONT_SIZE)}
+              aria-label={`Reset text size (${percent}%)`}
+            >
+              {percent}%
+            </button>
+          </AppTooltip>
+          <AppTooltip label="Increase text size">
+            <button
+              type="button"
+              className="sl-codeblock-btn"
+              disabled={codeFontSize >= maxZoom}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setCodeFontSize((prev) => nextSize(prev))}
+              aria-label="Increase text size"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </AppTooltip>
+          <AppTooltip label="Fit to width">
+            <button
+              type="button"
+              className="sl-codeblock-btn px-2"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={fitToWidth}
+              aria-label="Fit code to width"
+            >
+              Fit
+            </button>
+          </AppTooltip>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          {editable && (
+            <AppTooltip label={formatTooltip}>
+              <button
+                type="button"
+                className="sl-codeblock-btn"
+                aria-label="Format code"
+                aria-pressed={isFormattedView}
+                aria-disabled={formatUnsupported || formatting ? "true" : undefined}
+                disabled={formatting}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (formatUnsupported || formatting) return;
+                  if (isFormattedView) void switchToOriginal();
+                  else void switchToFormatted();
+                }}
+              >
+                {formatting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <WandSparkles className="h-4 w-4" aria-hidden />
+                )}
+              </button>
+            </AppTooltip>
+          )}
           <AppTooltip label={wrap ? "Disable line wrap" : "Wrap long lines"}>
             <button
               type="button"
-              className="sl-codeblock-wrap"
+              className="sl-codeblock-btn sl-codeblock-wrap-btn"
               aria-pressed={wrap}
               onMouseDown={(event) => event.preventDefault()}
               onClick={toggleWrap}
               aria-label={wrap ? "Disable line wrap" : "Wrap long lines"}
             >
-              <WrapText className="h-3.5 w-3.5" aria-hidden />
-              <span className="hidden min-[460px]:inline">Wrap</span>
+              <WrapText className="h-4 w-4" aria-hidden />
             </button>
           </AppTooltip>
-          <button
-            type="button"
-            className="sl-codeblock-copy"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void copy()}
-            aria-label="Copy code"
-          >
-            {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
-            <span className="hidden min-[380px]:inline">{copied ? "Copied" : "Copy"}</span>
-          </button>
-          {editable && (
-            <DropdownMenu onOpenChange={syncMoveAvailability}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="sl-codeblock-menu"
-                  onMouseDown={(event) => event.preventDefault()}
-                  aria-label="Code block actions"
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
+          <AppTooltip label={copied ? "Copied" : "Copy code"}>
+            <button
+              type="button"
+              className="sl-codeblock-btn"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void copy()}
+              aria-label="Copy code"
+            >
+              {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+            </button>
+          </AppTooltip>
+          {showMenu && (
+            <DropdownMenu open={menuOpen} onOpenChange={syncMenuState}>
+              <AppTooltip label="Code block actions" disabled={menuOpen}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="sl-codeblock-btn"
+                    onMouseDown={(event) => event.preventDefault()}
+                    aria-label="Code block actions"
+                  >
+                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                  </button>
+                </DropdownMenuTrigger>
+              </AppTooltip>
               <DropdownMenuContent
                 align="end"
-                className="w-48"
+                className="w-56"
                 onCloseAutoFocus={(event) => {
                   if (actedRef.current) {
                     actedRef.current = false;
@@ -737,34 +911,91 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
                   }
                 }}
               >
-                <DropdownMenuItem onSelect={toggleWrap}>
-                  <WrapText className="h-4 w-4" aria-hidden />
-                  <span className="flex-1">Wrap long lines</span>
-                  {wrap && <Check className="h-3.5 w-3.5" aria-hidden />}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!moveAvailability.up}
-                  onSelect={() => moveStep("up")}
-                >
-                  <ArrowUp className="h-4 w-4" aria-hidden /> Move up
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!moveAvailability.down}
-                  onSelect={() => moveStep("down")}
-                >
-                  <ArrowDown className="h-4 w-4" aria-hidden /> Move down
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={turnIntoText}>
-                  <Type className="h-4 w-4" aria-hidden /> Turn into text
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={deleteBlock}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden /> Delete code block
-                </DropdownMenuItem>
+                {containerBands.narrowZoom && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 px-2 py-1">
+                      <span className="text-(length:--control-text) text-muted-foreground">Text size</span>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={codeFontSize <= minZoom}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => setCodeFontSize((prev) => previousSize(prev))}
+                          aria-label="Decrease text size"
+                          className="inline-flex h-10 min-w-9 cursor-pointer items-center justify-center rounded-md text-sm text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Minus className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => setCodeFontSize(DEFAULT_CODE_FONT_SIZE)}
+                          aria-label={`Reset text size (${percent}%)`}
+                          className="inline-flex h-10 min-w-11 cursor-pointer items-center justify-center rounded-md px-1 text-xs font-medium tabular-nums text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {percent}%
+                        </button>
+                        <button
+                          type="button"
+                          disabled={codeFontSize >= maxZoom}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => setCodeFontSize((prev) => nextSize(prev))}
+                          aria-label="Increase text size"
+                          className="inline-flex h-10 min-w-9 cursor-pointer items-center justify-center rounded-md text-sm text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </div>
+                    </div>
+                    <DropdownMenuItem onSelect={fitToWidth} className="min-h-10">
+                      <span className="flex-1">Fit to width</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+                {containerBands.narrowWrap && (
+                  <DropdownMenuItem onSelect={toggleWrap} className="min-h-10">
+                    <WrapText className="h-4 w-4" aria-hidden />
+                    <span className="flex-1">Wrap long lines</span>
+                    {wrap && <Check className="h-3.5 w-3.5" aria-hidden />}
+                  </DropdownMenuItem>
+                )}
+                {formatUnsupported && (
+                  <DropdownMenuItem disabled className="min-h-10 text-xs">
+                    <WandSparkles className="h-4 w-4" aria-hidden />
+                    <span className="flex-1">{formatSupport.reason}</span>
+                  </DropdownMenuItem>
+                )}
+                {editable && (containerBands.narrowZoom || containerBands.narrowWrap || formatUnsupported) && (
+                  <DropdownMenuSeparator />
+                )}
+                {editable && (
+                  <>
+                    <DropdownMenuItem
+                      disabled={!moveAvailability.up}
+                      onSelect={() => moveStep("up")}
+                      className="min-h-10"
+                    >
+                      <ArrowUp className="h-4 w-4" aria-hidden /> Move up
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!moveAvailability.down}
+                      onSelect={() => moveStep("down")}
+                      className="min-h-10"
+                    >
+                      <ArrowDown className="h-4 w-4" aria-hidden /> Move down
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={turnIntoText} className="min-h-10">
+                      <Type className="h-4 w-4" aria-hidden /> Turn into text
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={deleteBlock}
+                      className="min-h-10 text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden /> Delete code block
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
