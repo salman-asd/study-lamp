@@ -92,32 +92,56 @@
   margin-inline: auto;
 }
 .note-column {
+  position: relative;
   padding: 1.5rem 1.25rem 6rem;
 }
 .end-of-note-mark {
   position: absolute;
   left: 50%;
-  bottom: 0.75rem;
-  height: max(1.25rem, var(--end-note-stretch, 0px));
-  max-height: 40px;
-  padding-inline: 0.75rem;
-  display: grid;
+  bottom: 1rem;
+  display: inline-grid;
   place-items: center;
+  min-height: 1.5rem;
+  padding: 0.2rem 0.75rem;
   border: 1px solid hsl(var(--border));
   border-radius: 9999px;
   background: hsl(var(--card) / 0.92);
   color: hsl(var(--muted-foreground));
   font-size: 0.6875rem;
-  transform: translateX(-50%);
+  white-space: nowrap;
+  transform: translate3d(-50%, calc(-1 * var(--end-note-stretch, 0px)), 0);
   pointer-events: none;
-  transition: height 180ms ease-out, opacity 180ms ease-out;
+  will-change: transform, opacity;
+  transition: transform 180ms ease-out, opacity 180ms ease-out;
+}
+.end-of-note-mark::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 2px;
+  height: 40px;
+  border-radius: 9999px;
+  background: hsl(var(--border));
+  transform-origin: top center;
+  transform: translateX(-50%) scaleY(var(--end-note-ratio, 0));
+  transition: transform 180ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .end-of-note-mark { transition: none; }
+  .end-of-note-mark {
+    transform: translateX(-50%);
+    transition: none;
+  }
+  .end-of-note-mark::after {
+    display: none;
+  }
 }
 @media (max-width: 767.98px) {
   .note-surface:not([data-reading="true"]) .note-column {
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+  .note-surface:not([data-reading="true"]) .end-of-note-mark {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
 .note-column-header {
@@ -154,6 +178,9 @@
     transform: translateY(calc(-100% * var(--chrome-progress, 0)));
     opacity: calc(1 - var(--chrome-progress, 0));
     will-change: transform, opacity;
+  }
+  .note-toolbar[data-chrome-inert="true"] {
+    pointer-events: none;
   }
 }
 @supports (container-type: scroll-state) {
@@ -711,6 +738,10 @@
   line-height: 1.2;
 }
 .note-content .sl-codeblock-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   padding: 0.3rem 0.6rem;
   border-bottom: 1px solid hsl(var(--destructive) / 0.35);
   background: hsl(var(--destructive) / 0.08);
@@ -779,6 +810,12 @@
 }
 /* Follow the app's thin pill scrollbar design (globals.css + ScrollbarHover),
    staying hidden until the pointer is on the code block (or on small/touch devices). */
+.note-content .sl-codeblock pre[data-sb-hover]::-webkit-scrollbar-track {
+  background-color: hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.06));
+}
+.note-content .sl-codeblock pre[data-sb-hover]::-webkit-scrollbar-track:hover {
+  background-color: hsl(var(--foreground) / 0.09);
+}
 .note-content .sl-codeblock pre[data-sb-hover]::-webkit-scrollbar-thumb {
   background-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.38));
 }
@@ -790,7 +827,7 @@
 }
 @supports (-moz-appearance: none) {
   .note-content .sl-codeblock pre[data-sb-hover] {
-    scrollbar-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.42)) transparent;
+    scrollbar-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.42)) hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.06));
   }
 }
 @media (max-width: 767.98px), (pointer: coarse) {
@@ -807,6 +844,7 @@
   display: block;
   width: max-content;
   min-width: 100%;
+  min-height: 100%;
   padding: 0.75rem;
   white-space: pre;
   cursor: text;
@@ -950,6 +988,20 @@ html.note-code-resizing * {
 }
 
 /* ── Reading mode (N5) ────────────────────────────────────────────────────── */
+@keyframes sl-note-read-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sl-note-edit-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.note-surface[data-reading="true"] .note-content {
+  animation: sl-note-read-fade 200ms ease-out;
+}
+.note-surface[data-reading="false"] .note-content {
+  animation: sl-note-edit-fade 200ms ease-out;
+}
 .note-surface[data-reading="true"] .note-column {
   max-width: 50rem;
   padding-top: 3rem;

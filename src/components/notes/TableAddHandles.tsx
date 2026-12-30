@@ -141,7 +141,7 @@ export function TableAddHandles({ editor }: { editor: Editor }) {
           style={{ top: handle.top, left: handle.left, height: Math.max(24, handle.height) }}
           className="fixed z-30 flex w-5 cursor-pointer items-center justify-center rounded border border-border bg-popover/95 text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden />
+          <Plus className="pointer-events-none h-3.5 w-3.5" aria-hidden />
         </button>
       </AppTooltip>
     );

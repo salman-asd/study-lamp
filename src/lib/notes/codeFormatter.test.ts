@@ -30,6 +30,10 @@ describe("codeFormatter", () => {
     const py = getFormatSupport("python");
     assert.equal(py.supported, false);
     if (!py.supported) assert.match(py.reason, /Python/);
+
+    const cs = getFormatSupport("csharp");
+    assert.equal(cs.supported, false);
+    if (!cs.supported) assert.match(cs.reason, /C#/);
   });
 
   it("formats JS, TS, JSON, CSS, HTML, YAML, Markdown, GraphQL with Prettier and SQL with sql-formatter", async () => {
@@ -56,10 +60,36 @@ describe("codeFormatter", () => {
     );
   });
 
-  it("rejects invalid syntax on failure without modifying caller text", async () => {
+  it("formats T-SQL procedures with @params and bracketed identifiers, and preserves XML declarations/comments/CDATA", async () => {
+    const proc = "CREATE PROCEDURE dbo.GetUser @id INT AS BEGIN SELECT [Emp Name] FROM dbo.Employees WHERE Id = @id; END";
+    const formattedProc = await formatCodeBlockText(proc, "sql");
+    assert.match(formattedProc, /@id/);
+    assert.match(formattedProc, /\[Emp Name\]/);
+
+    const selectBrackets = await formatCodeBlockText("SELECT [Emp Name], [Hire Date] FROM [HR].[Staff] WHERE [Active]=1", "sql");
+    assert.match(selectBrackets, /\[Emp Name\]/);
+    assert.match(selectBrackets, /\[Hire Date\]/);
+
+    const xmlDoc = '<?xml version="1.0" encoding="utf-8"?><!-- cfg --><Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><Raw><![CDATA[<keep>1</keep>]]></Raw></PropertyGroup></Project>';
+    assert.equal(
+      await formatCodeBlockText(xmlDoc, "xml"),
+      '<?xml version="1.0" encoding="utf-8"?>\n<!-- cfg -->\n<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <Raw>\n      <![CDATA[<keep>1</keep>]]>\n    </Raw>\n  </PropertyGroup>\n</Project>',
+    );
+
+    await assert.rejects(() => formatCodeBlockText("<Project><Unclosed></Project>", "xml"), /Invalid XML/);
+    await assert.rejects(() => formatCodeBlockText("<Project></Project><dangling", "xml"), /Invalid XML/);
+    await assert.rejects(() => formatCodeBlockText("plain text not xml", "xml"), /Invalid XML/);
+  });
+
+  it("rejects invalid syntax on failure without modifying caller text and identifies TypeScript in JS blocks", async () => {
     const broken = "const x = {";
     await assert.rejects(() => formatCodeBlockText(broken, "javascript"));
     assert.equal(broken, "const x = {");
+
+    const tsInJs =
+      'async function createSystemConnection(idToken: string, input: { provider: string }): Promise<void> { await fetch("/api", { headers: { Authorization: idToken } }); }';
+    await assert.rejects(() => formatCodeBlockText(tsInJs, "javascript"), /TypeScript/);
+    assert.match(await formatCodeBlockText(tsInJs, "typescript"), /idToken: string/);
   });
 
   it("tracks edits to formatted code and round-trips originalCode through apply/restore transactions", async () => {
@@ -88,5 +118,14 @@ describe("codeFormatter", () => {
     assert.equal(restoredState.doc.firstChild?.textContent, raw);
     assert.equal(restoredState.doc.firstChild?.attrs.originalCode, null);
     assert.equal(restoredState.doc.firstChild?.attrs.formattedHash, null);
+
+    // Switching back to Formatted preserves the exact formatted text again.
+    const reApplyTr = buildApplyFormattedCodeTr(restoredState, 0, formatted, raw, hash);
+    assert.ok(reApplyTr);
+    const reFormattedState = restoredState.apply(reApplyTr);
+    assert.equal(reFormattedState.doc.firstChild?.textContent, formatted);
+    const secondRestoreTr = buildRestoreOriginalCodeTr(reFormattedState, 0);
+    assert.ok(secondRestoreTr);
+    assert.equal(reFormattedState.apply(secondRestoreTr).doc.firstChild?.textContent, raw);
   });
 });

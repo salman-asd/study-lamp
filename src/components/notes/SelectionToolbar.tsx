@@ -54,6 +54,16 @@ const POSITION_ICONS: Record<NoteToolbarPosition, React.ComponentType<{ classNam
   top: PanelTop,
 };
 
+function visiblePhoneNoteBarHeight(viewportTop: number, viewportHeight: number): number {
+  if (typeof document === "undefined") return 0;
+  const navEl = document.querySelector<HTMLElement>('[data-chrome-bar="note-nav"]');
+  if (!navEl || navEl.getAttribute("data-chrome-inert") === "true") return 0;
+  const rect = navEl.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return 0;
+  const viewportBottom = viewportTop + viewportHeight;
+  return Math.max(0, Math.round(viewportBottom - rect.top));
+}
+
 export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   const { preference, resolved, coarsePointer, setPreference } = useNoteToolbarLayout();
   const docked = resolved !== "floating";
@@ -104,11 +114,13 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     vv?.addEventListener("scroll", sync);
     window.addEventListener("resize", sync);
     window.addEventListener("orientationchange", sync);
+    window.addEventListener("animationend", sync);
     return () => {
       vv?.removeEventListener("resize", sync);
       vv?.removeEventListener("scroll", sync);
       window.removeEventListener("resize", sync);
       window.removeEventListener("orientationchange", sync);
+      window.removeEventListener("animationend", sync);
     };
   }, [visible]);
 
@@ -126,13 +138,16 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   React.useEffect(() => {
     if (!visible || resolved !== "bottom") return;
     const height = Math.max(barSize.height, barRef.current?.offsetHeight ?? 0);
-    document.documentElement.style.setProperty("--note-dock-height", `${height}px`);
+    const vvTop = viewport.width > 0 ? viewport.top : (window.visualViewport?.offsetTop ?? 0);
+    const vvHeight = viewport.height > 0 ? viewport.height : (window.visualViewport?.height ?? window.innerHeight);
+    const bottomInset = visiblePhoneNoteBarHeight(vvTop, vvHeight);
+    document.documentElement.style.setProperty("--note-dock-height", `${height + bottomInset}px`);
     window.dispatchEvent(new Event(TOOLBAR_DOCK_CHANGED_EVENT));
     return () => {
       document.documentElement.style.removeProperty("--note-dock-height");
       window.dispatchEvent(new Event(TOOLBAR_DOCK_CHANGED_EVENT));
     };
-  }, [visible, resolved, barSize.height]);
+  }, [visible, resolved, barSize.height, viewport.top, viewport.height, viewport.width]);
 
   const currentViewport = React.useCallback((): ViewportBox => {
     if (viewport.width > 0 && viewport.height > 0) return viewport;
@@ -146,14 +161,13 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     const el = barRef.current;
     if (!visible || !el) return;
     if (docked) {
-      const phoneBarHeight = Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue("--note-phone-bar-height"),
-      );
-      const bottomInset = Number.isFinite(phoneBarHeight) && phoneBarHeight > 0 ? phoneBarHeight : 0;
+      const vvTop = viewport.width > 0 ? viewport.top : 0;
+      const vvHeight = viewport.height > 0 ? viewport.height : window.innerHeight;
+      const bottomInset = resolved === "bottom" ? visiblePhoneNoteBarHeight(vvTop, vvHeight) : 0;
       el.style.top =
         resolved === "top"
-          ? `${Math.max(0, viewport.top)}px`
-          : `${Math.max(viewport.top, viewport.top + viewport.height - (barSize.height || el.offsetHeight) - bottomInset)}px`;
+          ? `${Math.max(0, vvTop)}px`
+          : `${Math.max(vvTop, vvTop + vvHeight - (barSize.height || el.offsetHeight) - bottomInset)}px`;
       el.style.left = `${Math.max(0, viewport.left)}px`;
       el.style.width = `${viewport.width || window.innerWidth}px`;
       return;

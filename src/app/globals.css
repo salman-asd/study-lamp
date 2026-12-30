@@ -404,22 +404,35 @@ body {
   from { opacity: 0; transform: translateX(-12px); }
   to { opacity: 1; transform: translateX(0); }
 }
+@keyframes sl-page-enter-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes sl-page-enter-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 .page-enter-from-right,
 .page-enter-from-left,
+.page-enter-rise,
 .page-enter-fade {
   animation-duration: 200ms;
   animation-timing-function: ease-out;
 }
 .page-enter-from-right { animation-name: sl-page-enter-right; }
 .page-enter-from-left { animation-name: sl-page-enter-left; }
+.page-enter-rise { animation-name: sl-page-enter-rise; }
 .page-enter-fade { animation-name: sl-page-enter-fade; }
+@media (max-width: 767.98px) {
+  .page-enter-from-left-phone {
+    animation: sl-page-enter-left 200ms ease-out;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .page-enter-from-right,
   .page-enter-from-left,
+  .page-enter-from-left-phone,
+  .page-enter-rise,
   .page-enter-fade {
     animation-name: sl-page-enter-fade;
   }
@@ -439,10 +452,14 @@ body {
    --sb-a (0..1) in JS, because browsers do not run CSS transitions on scrollbar
    parts. Chromium / Safari: custom 6px bar. Firefox: native thin bar. */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track { background: transparent; border-radius: 9999px; }
 ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 9999px; }
-[data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--border) / var(--sb-a, 0)); }
+[data-sb-hover]::-webkit-scrollbar-track { background-color: hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.05)); }
+[data-sb-hover]::-webkit-scrollbar-track:hover { background-color: hsl(var(--foreground) / 0.08); }
+[data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.36)); }
+[data-sb-hover]::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--muted-foreground) / 0.62); }
+::-webkit-scrollbar-thumb:active { background-color: hsl(var(--primary) / 0.72); }
 
 /* YouTube player: the iframe always fills its 16:9 box, from the moment the API creates it. */
 .yt-frame > .yt-host,
@@ -464,7 +481,7 @@ body {
 
 @supports (-moz-appearance: none) {
   * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-  [data-sb-hover] { scrollbar-color: hsl(var(--border) / var(--sb-a, 0)) transparent; }
+  [data-sb-hover] { scrollbar-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.42)) hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.05)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

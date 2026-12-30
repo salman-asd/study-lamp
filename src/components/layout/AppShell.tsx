@@ -95,6 +95,11 @@ function AppShellInner({
   const [fabEl, setFabEl] = React.useState<HTMLButtonElement | null>(null);
   const [toolbarMenuOpen, setToolbarMenuOpen] = React.useState(false);
   React.useEffect(() => {
+    if (!flush) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- non-flush pages have no note toolbar
+      setToolbarMenuOpen(false);
+      return;
+    }
     const sync = () => {
       const open = Array.from(
         document.querySelectorAll<HTMLElement>("[data-note-toolbar] [aria-expanded='true']"),
@@ -102,10 +107,14 @@ function AppShellInner({
       setToolbarMenuOpen(open);
     };
     sync();
-    const observer = new MutationObserver(sync);
+    const observer = new MutationObserver((mutations) => {
+      if (mutations.some((m) => m.target instanceof Element && Boolean(m.target.closest("[data-note-toolbar]")))) {
+        sync();
+      }
+    });
     observer.observe(document.body, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
     return () => observer.disconnect();
-  }, []);
+  }, [flush]);
   const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden, {
     headerEl: headerSlot,
     navEl,

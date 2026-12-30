@@ -188,7 +188,9 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
         ? statusEl.getBoundingClientRect().top
         : Infinity;
 
-      const navEl = document.querySelector<HTMLElement>('[data-chrome-bar="nav"]');
+      const navEl =
+        document.querySelector<HTMLElement>('[data-chrome-bar="note-nav"]') ??
+        document.querySelector<HTMLElement>('[data-chrome-bar="nav"]');
       const navTop = isElementVisible(navEl) ? navEl.getBoundingClientRect().top : Infinity;
 
       const dockRaw = Number.parseFloat(
@@ -310,6 +312,7 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
     window.visualViewport?.addEventListener("resize", scheduleUpdate);
     window.visualViewport?.addEventListener("scroll", scheduleUpdate);
     window.addEventListener(TOOLBAR_DOCK_CHANGED_EVENT, scheduleUpdate);
+    window.addEventListener("animationend", scheduleUpdate);
 
     const scrollContainer = findScrollContainer(editor.view.dom);
     const resizeObserver =
@@ -328,6 +331,7 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
       window.visualViewport?.removeEventListener("resize", scheduleUpdate);
       window.visualViewport?.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener(TOOLBAR_DOCK_CHANGED_EVENT, scheduleUpdate);
+      window.removeEventListener("animationend", scheduleUpdate);
       resizeObserver?.disconnect();
     };
   }, [editor, computeAndApply, scheduleUpdate]);
@@ -436,11 +440,11 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
       )}
     >
       {isCompact ? (
-        <span className="grid h-8 w-8 place-items-center rounded-md border border-border bg-popover text-muted-foreground shadow-sm hover:bg-secondary hover:text-foreground">
-          <Plus className="h-4 w-4" aria-hidden />
+        <span className="pointer-events-none grid h-8 w-8 place-items-center rounded-md border border-border bg-popover text-muted-foreground shadow-sm hover:bg-secondary hover:text-foreground">
+          <Plus className="pointer-events-none h-4 w-4" aria-hidden />
         </span>
       ) : (
-        <Plus className="h-3.5 w-3.5" aria-hidden />
+        <Plus className="pointer-events-none h-3.5 w-3.5" aria-hidden />
       )}
     </button>
   );

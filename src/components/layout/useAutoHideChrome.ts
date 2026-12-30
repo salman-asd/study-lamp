@@ -48,6 +48,11 @@ function applyBarElement(el: HTMLElement | null, progress: number) {
 function applyMainElement(el: HTMLElement | null, progress: number) {
   if (!el) return;
   el.style.setProperty("--chrome-progress", String(progress));
+  const noteToolbar = el.querySelector<HTMLElement>("[data-note-toolbar]");
+  if (noteToolbar) {
+    if (progress > 0.5) noteToolbar.setAttribute("data-chrome-inert", "true");
+    else noteToolbar.removeAttribute("data-chrome-inert");
+  }
 }
 
 function readClampedScrollSample(element: HTMLElement): { scrollTop: number; maxScroll: number } {
@@ -148,10 +153,19 @@ export function useAutoHideChrome(
 
   // Keep latest refs and sync newly mounted bar elements or special-case flags.
   React.useEffect(() => {
+    const wasBottomHidden = bottomHiddenRef.current;
     elementsRef.current = { headerEl, navEl, fabEl, extraBarEl };
     bottomHiddenRef.current = bottomHidden;
+    if (bottomHidden && !wasBottomHidden) {
+      cancelTimers();
+      const element = scrollElement ?? mainRef.current;
+      const scrollTop = element ? readClampedScrollSample(element).scrollTop : 0;
+      stateRef.current = initialChromeScrollState(scrollTop);
+      syncDOM(0);
+      return;
+    }
     syncDOM(displayProgressRef.current);
-  }, [headerEl, navEl, fabEl, extraBarEl, bottomHidden, syncDOM]);
+  }, [headerEl, navEl, fabEl, extraBarEl, bottomHidden, scrollElement, mainRef, cancelTimers, syncDOM]);
 
   // Plus menu open freezes progress at 0; closing re-syncs lastScrollTop so scrolling restarts cleanly.
   React.useEffect(() => {
@@ -356,7 +370,7 @@ export function useAutoHideChrome(
     // Focus entering any chrome bar brings it back so keyboard and screen-reader users can use it.
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest("[data-chrome-bar]")) {
+      if (target instanceof Element && target.closest("[data-chrome-bar], [data-note-toolbar]")) {
         cancelTimers();
         stateRef.current = initialChromeScrollState(readClampedScrollSample(element).scrollTop);
         syncProgress(0);
@@ -426,6 +440,7 @@ export function useKeyboardOpen(): boolean {
     };
     const onFocusOut = (event: FocusEvent) => {
       if (!isTextEntry(event.target)) return;
+      if (isTextEntry(event.relatedTarget)) return;
       editing = false;
       update();
     };

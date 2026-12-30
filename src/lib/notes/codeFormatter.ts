@@ -24,26 +24,45 @@ const PRETTIER_LANGUAGES = new Set([
 ]);
 
 function formatXml(xml: string): string {
-  const tokens = xml.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[^>]+>|[^<>]+/g);
-  if (!tokens) throw new Error("Invalid XML");
+  const tokenPattern =
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[^>]+>|[^<>]+/g;
 
   const stack: string[] = [];
   const lines: string[] = [];
-  for (const raw of tokens) {
+  let sawElement = false;
+  let lastTokenKind: "open" | "text" | "close" | "other" = "other";
+  let lastIndex = 0;
+
+  for (const match of xml.matchAll(tokenPattern)) {
+    if (match.index !== lastIndex) {
+      throw new Error("Invalid XML");
+    }
+    lastIndex += match[0].length;
+
+    const raw = match[0];
     if (raw.trim().length === 0) continue;
     const token = raw.trim();
+
     if (token.startsWith("</")) {
-      const name = token.match(/^<\/([\w.:_-]+)/)?.[1];
-      if (!name || stack.pop() !== name) throw new Error("Invalid XML");
+      const closingMatch = token.match(/^<\/([A-Za-z_:][\w.:_-]*)\s*>$/);
+      if (!closingMatch || stack.pop() !== closingMatch[1]) {
+        throw new Error("Invalid XML");
+      }
       const indent = "  ".repeat(stack.length);
       const last = lines.at(-1);
-      if (last?.startsWith(indent + "<") && !last.trimStart().startsWith("</")) {
+      if (
+        (lastTokenKind === "open" || lastTokenKind === "text") &&
+        last?.startsWith(`${indent}<`) &&
+        !last.trimStart().startsWith("</")
+      ) {
         lines[lines.length - 1] = `${last}${token}`;
       } else {
         lines.push(`${indent}${token}`);
       }
+      lastTokenKind = "close";
       continue;
     }
+
     if (
       token.startsWith("<?") ||
       token.startsWith("<!") ||
@@ -51,23 +70,41 @@ function formatXml(xml: string): string {
       token.startsWith("<![CDATA[")
     ) {
       lines.push(`${"  ".repeat(stack.length)}${token}`);
+      lastTokenKind = "other";
       continue;
     }
+
     if (token.startsWith("<")) {
-      const name = token.match(/^<([\w.:_-]+)/)?.[1];
-      if (!name) throw new Error("Invalid XML");
+      const openMatch = token.match(/^<([A-Za-z_:][\w.:_-]*)(?=[\s/>])/);
+      if (!openMatch || !token.endsWith(">")) {
+        throw new Error("Invalid XML");
+      }
+      sawElement = true;
       lines.push(`${"  ".repeat(stack.length)}${token}`);
-      if (!/\/>$/.test(token)) stack.push(name);
+      if (/\/>$/.test(token)) {
+        lastTokenKind = "close";
+      } else {
+        stack.push(openMatch[1]);
+        lastTokenKind = "open";
+      }
       continue;
     }
-    const last = lines.at(-1);
-    if (last && stack.length > 0 && last.trimStart().startsWith("<") && !last.trimStart().startsWith("</")) {
-      lines[lines.length - 1] = `${last}${raw}`;
-    } else {
-      lines.push(`${"  ".repeat(stack.length)}${raw}`);
+
+    if (stack.length === 0) {
+      throw new Error("Invalid XML");
     }
+
+    if (lastTokenKind === "open") {
+      lines[lines.length - 1] = `${lines[lines.length - 1]}${raw}`;
+    } else {
+      lines.push(`${"  ".repeat(stack.length)}${token}`);
+    }
+    lastTokenKind = "text";
   }
-  if (stack.length > 0) throw new Error("Invalid XML");
+
+  if (lastIndex !== xml.length || stack.length > 0 || !sawElement) {
+    throw new Error("Invalid XML");
+  }
   return lines.join("\n");
 }
 
@@ -155,10 +192,29 @@ export async function formatCodeBlockText(
         import("prettier/plugins/babel"),
         import("prettier/plugins/estree"),
       ]);
-      formatted = await prettier.format(normalized, {
-        parser: "babel",
-        plugins: [babel.default ?? babel, estree.default ?? estree],
-      });
+      try {
+        formatted = await prettier.format(normalized, {
+          parser: "babel",
+          plugins: [babel.default ?? babel, estree.default ?? estree],
+        });
+      } catch (jsError) {
+        try {
+          const typescript = await import("prettier/plugins/typescript");
+          await prettier.format(normalized, {
+            parser: "typescript",
+            plugins: [typescript.default ?? typescript, estree.default ?? estree],
+          });
+          throw new Error("TypeScript syntax detected; switch language to TypeScript");
+        } catch (tsCheckError) {
+          if (
+            tsCheckError instanceof Error &&
+            tsCheckError.message.startsWith("TypeScript syntax detected")
+          ) {
+            throw tsCheckError;
+          }
+          throw jsError;
+        }
+      }
       break;
     }
     case "typescript": {

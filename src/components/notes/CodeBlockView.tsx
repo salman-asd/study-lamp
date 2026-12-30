@@ -13,6 +13,7 @@ import {
   Trash2,
   Type,
   WrapText,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -200,6 +201,44 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
         ? `Couldn't format: ${detail.slice(0, 72)}`
         : "Couldn't format this code";
       setFormatErrorState({ key: errorKey, message: shortMsg });
+      toast.error(shortMsg);
+    } finally {
+      setFormatting(false);
+    }
+  };
+
+  const switchToTypeScriptAndFormat = async () => {
+    if (!editable || isFormattedView || formatting) return;
+    setFormatErrorState(null);
+    updateAttributes({ language: "typescript", languageLocked: true });
+    setFormatting(true);
+    try {
+      const sourceText = node.textContent;
+      const formatted = await formatCodeBlockText(sourceText, "typescript");
+      if (editor.isDestroyed) return;
+      const latestPos = getPos();
+      if (typeof latestPos !== "number") return;
+      const latestNode = editor.state.doc.nodeAt(latestPos);
+      if (!latestNode || latestNode.type.name !== "codeBlock" || latestNode.textContent !== sourceText) {
+        return;
+      }
+      const nextHash = hashCodeText(formatted);
+      const tr = buildApplyFormattedCodeTr(
+        editor.state,
+        latestPos,
+        formatted,
+        sourceText,
+        nextHash,
+      );
+      if (!tr) return;
+      editor.view.dispatch(tr);
+      editor.view.focus();
+    } catch (error) {
+      const detail = error instanceof Error && error.message ? error.message.split("\n")[0] : "";
+      const shortMsg = detail
+        ? `Couldn't format: ${detail.slice(0, 72)}`
+        : "Couldn't format this code";
+      setFormatErrorState({ key: `typescript:${node.textContent}`, message: shortMsg });
       toast.error(shortMsg);
     } finally {
       setFormatting(false);
@@ -733,7 +772,29 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeVi
       </div>
       {formatError && (
         <div role="alert" contentEditable={false} className="sl-codeblock-error">
-          {formatError}
+          <span className="min-w-0 flex-1">{formatError}</span>
+          {editable &&
+            language === "javascript" &&
+            !isFormattedView &&
+            formatError.includes("TypeScript") && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void switchToTypeScriptAndFormat()}
+                className="shrink-0 cursor-pointer rounded border border-destructive/40 bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                Use TypeScript
+              </button>
+            )}
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setFormatErrorState(null)}
+            aria-label="Dismiss format error"
+            className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded text-destructive/80 hover:bg-destructive/15 hover:text-destructive"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
         </div>
       )}
       <pre

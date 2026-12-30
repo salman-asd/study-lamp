@@ -23,6 +23,7 @@ import { AppTooltip } from "@/components/ui/tooltip";
 import { useAppChrome, useHideBottomNav } from "@/components/layout/AppChromeContext";
 import { useKeyboardOpen } from "@/components/layout/useAutoHideChrome";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
+import { parseDynamicRouteFromUrl } from "@/lib/offline/offlineRouter";
 import { cn } from "@/lib/utils";
 import {
   Archive,
@@ -31,6 +32,7 @@ import {
   Clock,
   LayoutTemplate,
   Menu,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -88,8 +90,6 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     setSearchQuery,
     sidebarCollapsed,
     setSidebarCollapsed,
-    sidebarOpen,
-    setSidebarOpen,
     pages,
     pagesFromCache,
     meta,
@@ -104,7 +104,17 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const [templatesOpen, setTemplatesOpen] = React.useState(false);
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
-  const [reading, setReading] = React.useState(false);
+  const [readingState, setReadingState] = React.useState(false);
+  const reading = Boolean(selectedPageId) && readingState;
+  const listScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+  const pendingSearchFocusRef = React.useRef(false);
+  const [returnPageId, setReturnPageId] = React.useState<string | null>(null);
+  const noteHistoryDepthRef = React.useRef(0);
+  const isPopStateRef = React.useRef(false);
+  const deepLinkNormalizedRef = React.useRef(false);
+  const [entryDirection, setEntryDirection] = React.useState<"from-list" | "from-note" | "note-to-note" | null>(null);
+  const previousPageIdRef = React.useRef<string | null>(selectedPageId);
   const storedSidebarWidth = React.useSyncExternalStore(
     subscribeSidebarWidth,
     readStoredSidebarWidth,
@@ -113,34 +123,45 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const [liveSidebarWidth, setLiveSidebarWidth] = React.useState<number | null>(null);
   const effectiveSidebarWidth = liveSidebarWidth ?? storedSidebarWidth;
   const isCompactActions = !sidebarCollapsed && effectiveSidebarWidth < 224;
-  const { focusMode, openMenu, menuAttention, setNoteNavElement } = useAppChrome();
+  const { focusMode, openMenu, menuAttention, setNoteNavElement, setScrollElement } = useAppChrome();
   // The note list keeps the phone bar; the editor and empty-page notice do not.
   useHideBottomNav(Boolean(selectedPageId));
   const { prefs } = useGeneralPrefs();
 
   React.useEffect(() => {
     const syncReading = (event: Event) => {
-      setReading((event as CustomEvent<boolean>).detail);
+      setReadingState((event as CustomEvent<boolean>).detail);
     };
     window.addEventListener("sl:note-reading-state", syncReading);
     return () => window.removeEventListener("sl:note-reading-state", syncReading);
   }, []);
 
+  React.useLayoutEffect(() => {
+    const prev = previousPageIdRef.current;
+    previousPageIdRef.current = selectedPageId;
+    if (prev === selectedPageId) return;
+    if (!prev && selectedPageId) setEntryDirection("from-list");
+    else if (prev && !selectedPageId) setEntryDirection("from-note");
+    else if (prev && selectedPageId) setEntryDirection("note-to-note");
+  }, [selectedPageId]);
+
   React.useEffect(() => {
-    const root = document.documentElement;
-    if (selectedPageId && !keyboardOpen && !reading) {
-      root.style.setProperty("--note-phone-bar-height", "68px");
-    } else {
-      root.style.removeProperty("--note-phone-bar-height");
+    if (selectedPageId || (loading && pages.length === 0)) return;
+    setScrollElement(listScrollRef.current);
+    return () => setScrollElement(null);
+  }, [selectedPageId, loading, pages.length, setScrollElement]);
+
+  React.useLayoutEffect(() => {
+    if (!selectedPageId && pendingSearchFocusRef.current) {
+      pendingSearchFocusRef.current = false;
+      searchInputRef.current?.focus();
     }
-    return () => {
-      root.style.removeProperty("--note-phone-bar-height");
-    };
-  }, [selectedPageId, keyboardOpen, reading]);
+  }, [selectedPageId]);
 
   const handleCreateNewPage = async () => {
     const pageId = await createNewPage(uid);
     if (pageId) {
+      setReturnPageId(null);
       setSelectedPageId(pageId);
       setView("tree");
     }
@@ -191,13 +212,78 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     });
   }, [newParam, loading, uid, createNewPage, setSelectedPageId, setView]);
 
+  // Sync phone/browser Back button with note <-> list navigation.
+  React.useEffect(() => {
+    const initialDepth =
+      typeof window.history.state?.slNoteDepth === "number" ? window.history.state.slNoteDepth : 0;
+    noteHistoryDepthRef.current = initialDepth;
+    const onPopState = (event: PopStateEvent) => {
+      const parsed = parseDynamicRouteFromUrl(window.location.pathname, window.location.search);
+      const nextId = parsed?.section === "notes" ? parsed.id : null;
+      noteHistoryDepthRef.current =
+        typeof event.state?.slNoteDepth === "number" ? event.state.slNoteDepth : 0;
+      setReturnPageId(null);
+      isPopStateRef.current = true;
+      setSelectedPageId(nextId);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [setSelectedPageId]);
+
   React.useEffect(() => {
     if (newParam === "1" && !newHandledRef.current) return;
+    if (isPopStateRef.current) {
+      isPopStateRef.current = false;
+      return;
+    }
     const target = selectedPageId ? `/notes/${selectedPageId}` : "/notes";
+    const isPhone = window.matchMedia("(max-width: 767.98px)").matches;
+    if (
+      isPhone &&
+      selectedPageId &&
+      !deepLinkNormalizedRef.current &&
+      window.location.pathname === target &&
+      window.history.state?.slNotePageId !== selectedPageId
+    ) {
+      deepLinkNormalizedRef.current = true;
+      window.history.replaceState({ ...window.history.state, slNoteDepth: 0 }, "", "/notes");
+      noteHistoryDepthRef.current = 1;
+      window.history.pushState(
+        { slNotePageId: selectedPageId, slNoteDepth: 1 },
+        "",
+        target,
+      );
+      return;
+    }
+    deepLinkNormalizedRef.current = true;
     if (window.location.pathname !== target || window.location.search) {
-      window.history.replaceState(null, "", target);
+      if (selectedPageId) {
+        const nextDepth = noteHistoryDepthRef.current + 1;
+        noteHistoryDepthRef.current = nextDepth;
+        window.history.pushState(
+          { slNotePageId: selectedPageId, slNoteDepth: nextDepth },
+          "",
+          target,
+        );
+      } else {
+        noteHistoryDepthRef.current = 0;
+        window.history.replaceState({ ...window.history.state, slNoteDepth: 0 }, "", target);
+      }
     }
   }, [selectedPageId, newParam]);
+
+  const returnToList = React.useCallback(
+    (fromPageId?: string | null) => {
+      setView("tree");
+      setReturnPageId(fromPageId ?? null);
+      if (noteHistoryDepthRef.current > 0) {
+        window.history.go(-noteHistoryDepthRef.current);
+      } else {
+        setSelectedPageId(null);
+      }
+    },
+    [setSelectedPageId, setView],
+  );
 
   const selectedExists = selectedPageId
     ? pages.some((page) => page.id === selectedPageId && !isEffectivelyHidden(pages, selectedPageId, ["trashed"]))
@@ -209,6 +295,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   };
 
   const openPage = (page: NotePageMeta) => {
+    setReturnPageId(null);
     setSelectedPageId(page.id);
     setView("tree");
   };
@@ -227,11 +314,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
       <aside
         style={{ "--notes-sidebar-width": `${effectiveSidebarWidth}px` } as React.CSSProperties}
         className={cn(
-          "relative z-40 flex w-72 shrink-0 flex-col border-r border-border bg-card transition-transform duration-200 print:hidden",
-          "fixed inset-0 left-0 md:static md:w-[var(--notes-sidebar-width)] md:translate-x-0",
-          "max-md:z-20 max-md:overflow-hidden",
-          selectedPageId && "max-md:hidden",
-          (sidebarOpen || !selectedPageId) ? "translate-x-0" : "-translate-x-full md:translate-x-0",
+          "flex w-full shrink-0 flex-col bg-card transition-transform duration-200 print:hidden",
+          "fixed inset-0 z-20 overflow-hidden md:relative md:inset-auto md:z-auto md:w-[var(--notes-sidebar-width)] md:overflow-visible md:border-r md:border-border md:translate-x-0",
+          selectedPageId ? "max-md:hidden" : entryDirection === "from-note" && "page-enter-from-left-phone",
+          !selectedPageId ? "translate-x-0" : "-translate-x-full md:translate-x-0",
           sidebarCollapsed && "md:w-12"
         )}
       >
@@ -315,15 +401,16 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <button
                 type="button"
                 onClick={openMenu}
-                aria-label="Open app menu"
+                aria-label={menuAttention ? "Open app menu, new notifications" : "Open app menu"}
                 className="relative grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-secondary md:hidden"
               >
-                <PanelLeftOpen className="h-5 w-5" />
-                {menuAttention && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary" />}
+                <Menu className="h-5 w-5" />
+                {menuAttention && <span aria-hidden className="absolute right-2 top-2 h-2 w-2 rounded-full bg-accent" />}
               </button>
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
+                  ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
@@ -332,12 +419,19 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                   className="w-full min-w-0 rounded-md border border-input bg-background py-1.5 pl-8 pr-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="hidden shrink-0 cursor-pointer rounded p-1.5 hover:bg-secondary md:hidden"
-                aria-label="Close page list"
-              />
+              {returnPageId && !selectedPageId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = returnPageId;
+                    setReturnPageId(null);
+                    setSelectedPageId(target);
+                  }}
+                  className="inline-flex h-11 shrink-0 cursor-pointer items-center rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground md:hidden"
+                >
+                  Cancel
+                </button>
+              )}
               <AppTooltip label="Collapse page list">
                 <button
                   type="button"
@@ -383,7 +477,10 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               })}
             </nav>
 
-            <div className="flex-1 overflow-y-auto pb-[calc(var(--bottom-nav-space)+var(--bottom-nav-extra))] md:pb-0">
+            <div
+              ref={listScrollRef}
+              className="flex-1 overflow-y-auto pb-[calc(var(--bottom-nav-space)+var(--bottom-nav-extra))] md:pb-0"
+            >
               {loadError && (
                 <div className="m-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs">
                   <p className="font-medium text-destructive">{loadError}</p>
@@ -403,7 +500,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               )}
 
               {view === "tree" && (
-                <div key="tree" className="page-enter-fade">
+                <div key="tree" className="page-enter-rise">
                   <div className="flex items-center gap-1.5 border-b border-border p-2">
                     <AppTooltip label={isCompactActions ? "New page" : undefined}>
                       <button
@@ -494,9 +591,9 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                   )}
                 </div>
               )}
-              {view === "archive" && <div key="archive" className="page-enter-fade"><PageTree uid={uid} mode="archive" /></div>}
-              {view === "trash" && <div key="trash" className="page-enter-fade"><TrashView uid={uid} /></div>}
-              {view === "search" && <div key="search" className="page-enter-fade"><SearchResults uid={uid} query={searchQuery} /></div>}
+              {view === "archive" && <div key="archive" className="page-enter-rise"><PageTree uid={uid} mode="archive" /></div>}
+              {view === "trash" && <div key="trash" className="page-enter-rise"><TrashView uid={uid} /></div>}
+              {view === "search" && <div key="search" className="page-enter-rise"><SearchResults uid={uid} query={searchQuery} /></div>}
             </div>
         </div>
         {!sidebarCollapsed && (
@@ -543,19 +640,11 @@ export function NotesWorkspace({ uid }: { uid: string }) {
       </aside>
       )}
 
-      {!focusMode && sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close page list"
-          className="fixed inset-0 z-30 cursor-pointer bg-black/40 md:hidden print:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
       <main
         className={cn(
           "flex min-w-0 flex-1 flex-col print:block print:overflow-visible",
-          selectedPageId ? "page-enter-from-right" : "page-enter-from-left",
+          !selectedPageId && "max-md:hidden",
+          selectedPageId && entryDirection === "from-list" && "page-enter-from-right",
         )}
       >
 
@@ -582,13 +671,13 @@ export function NotesWorkspace({ uid }: { uid: string }) {
             {!focusMode && !keyboardOpen && !reading && (
               <PhoneNoteBottomBar
                 navRef={setNoteNavElement}
+                menuAttention={menuAttention}
                 onMenu={openMenu}
-                onNotes={() => { setSelectedPageId(null); setView("tree"); }}
+                onNotes={() => returnToList(null)}
                 onNew={() => void handleCreateNewPage()}
                 onFind={() => {
-                  setSelectedPageId(null);
-                  setView("tree");
-                  window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Search notes"]')?.focus(), 0);
+                  pendingSearchFocusRef.current = true;
+                  returnToList(selectedPageId);
                 }}
                 onRead={() => window.dispatchEvent(new Event("sl:note-reading"))}
               />
@@ -636,6 +725,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
 
 function PhoneNoteBottomBar({
   navRef,
+  menuAttention,
   onMenu,
   onNotes,
   onNew,
@@ -643,6 +733,7 @@ function PhoneNoteBottomBar({
   onRead,
 }: {
   navRef: React.RefCallback<HTMLElement>;
+  menuAttention?: boolean;
   onMenu: () => void;
   onNotes: () => void;
   onNew: () => void;
@@ -651,7 +742,7 @@ function PhoneNoteBottomBar({
 }) {
   const items = [
     { label: "Menu", icon: Menu, onClick: onMenu },
-    { label: "Notes", icon: BookOpen, onClick: onNotes },
+    { label: "Notes", icon: NotebookPen, onClick: onNotes },
     { label: "New", icon: Plus, onClick: onNew },
     { label: "Find", icon: Search, onClick: onFind },
     { label: "Read", icon: BookOpen, onClick: onRead },
@@ -661,17 +752,22 @@ function PhoneNoteBottomBar({
       ref={navRef}
       aria-label="Note"
       data-chrome-bar="note-nav"
-      className="fixed inset-x-0 bottom-0 z-[70] grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
     >
       {items.map(({ label, icon: Icon, onClick }) => (
         <button
           key={label}
           type="button"
           onClick={onClick}
-          aria-label={label}
-          className="flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          aria-label={label === "Menu" && menuAttention ? "Menu, new notifications" : label}
+          className="relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
-          <Icon className="h-5 w-5" aria-hidden />
+          <span className="relative">
+            <Icon className="h-5 w-5" aria-hidden />
+            {label === "Menu" && menuAttention && (
+              <span aria-hidden className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-accent" />
+            )}
+          </span>
           <span>{label}</span>
         </button>
       ))}

@@ -66,14 +66,41 @@ export function detectCodeLanguage(code: string): string | null {
   const trimmed = code.trim();
   if (trimmed.length < MIN_DETECTION_CHARS) return null;
 
+  const looksLikeJava =
+    /\bSystem\.out\b|\bString\s*\[\s*\]|\bboolean\b|\b(?:extends|implements)\s+[A-Za-z_$]/.test(code);
+  if (looksLikeJava && /\b(?:class|public\s+static\s+void\s+main|import\s+java\.)\b/.test(code)) {
+    return "java";
+  }
   if (
-    /\b(namespace\s+\w|using\s+System\b|public\s+class\s+\w)/i.test(code) ||
-    /\b(private|public|protected|internal)\s+(static\s+)?(void|string|int|bool|class)\b/.test(code)
+    !looksLikeJava &&
+    (/\b(?:namespace\s+[A-Za-z_][\w.]*|using\s+System(?:\.\w+)*\s*;)/.test(code) ||
+      /\bpublic\s+class\s+[A-Za-z_]\w*/.test(code) ||
+      /\b(?:private|public|protected|internal)\s+(?:static\s+)?(?:void|string|int|bool|Task|async)\b/.test(
+        code,
+      ))
   ) {
     return "csharp";
   }
-  if (/^\s*(SELECT\b[\s\S]+\bFROM\b|CREATE\s+PROCEDURE\b)/i.test(code)) return "sql";
-  if (/^\s*interface\s+[A-Za-z_$][\w$]*\s*\{/m.test(code) || /\bconst\s+\w+\s*:\s*[A-Za-z_$][\w$]*(\[\])?\s*=/.test(code)) {
+  if (
+    /^\s*(?:--.*\n|\s)*(?:SELECT\b[\s\S]+\bFROM\b|CREATE\s+(?:OR\s+ALTER\s+)?PROC(?:EDURE)?\b)/i.test(
+      code,
+    )
+  ) {
+    return "sql";
+  }
+  if (
+    /^\s*(?:export\s+)?interface\s+[A-Za-z_$][\w$]*(?:<[^>]+>)?(?:\s+extends\s+[^{]+)?\s*\{/m.test(
+      code,
+    ) ||
+    /^\s*(?:export\s+)?type\s+[A-Za-z_$][\w$]*(?:<[^>]+>)?\s*=/m.test(code) ||
+    /\b(?:const|let)\s+[A-Za-z_$][\w$]*\s*:\s*[A-Za-z_$][\w$<>\[\]|&\s]*=/.test(code) ||
+    /\b(?:function|async\s+function)\s+[A-Za-z_$][\w$]*\s*(?:<[^>]+>)?\([^)]*:\s*[A-Za-z_${[][\s\S]*?\)(?:\s*:\s*[A-Za-z_$][\w$<>\[\]|&\s]*)?\s*\{/.test(
+      code,
+    ) ||
+    /\)\s*:\s*(?:Promise|Record|Partial|Required|Readonly|Array|string|number|boolean|void|never|unknown|any)\b/.test(
+      code,
+    )
+  ) {
     return "typescript";
   }
 

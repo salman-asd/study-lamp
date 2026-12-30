@@ -20,14 +20,32 @@ describe("codeDetection", () => {
     assert.ok(DETECTABLE_LANGUAGES.includes("csharp"));
 
     assert.equal(detectCodeLanguage("using System;\nnamespace Demo;\npublic class Person {}"), "csharp");
+    assert.equal(
+      detectCodeLanguage('public class Main {\n  public static void main(String[] args) {\n    System.out.println("hi");\n  }\n}'),
+      "java",
+    );
 
     assert.equal(
       detectCodeLanguage("SELECT id, name\nFROM users\nWHERE active = 1\nORDER BY created_at DESC;"),
       "sql",
     );
     assert.equal(
+      detectCodeLanguage("CREATE PROCEDURE dbo.GetEmp @id INT AS SELECT [Emp Name] FROM dbo.Emp WHERE Id = @id;"),
+      "sql",
+    );
+    assert.equal(
       detectCodeLanguage("const greet = (name) => {\n  console.log(`Hello ${name}`);\n};"),
       "javascript",
+    );
+    assert.equal(
+      detectCodeLanguage("interface User {\n  id: string;\n  age?: number;\n}"),
+      "typescript",
+    );
+    assert.equal(
+      detectCodeLanguage(
+        'async function createSystemConnection(idToken: string, input: { provider: string; apiKey: string }): Promise<AiConnectionSummary> {\n  const res = await fetch("/api/ai/system-connections");\n  return res.json() as Promise<AiConnectionSummary>;\n}',
+      ),
+      "typescript",
     );
     assert.equal(
       detectCodeLanguage("interface User {\n  id: string;\n  age?: number;\n}\nconst u: User = { id: '1' };"),
