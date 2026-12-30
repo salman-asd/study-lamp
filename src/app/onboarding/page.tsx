@@ -1,6 +1,5 @@
 "use client";
 
-import { MobileMenuButton } from "@/components/layout/MobileMenuButton";
 import { Page } from "@/components/layout/PageHeader";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -301,7 +300,6 @@ export default function OnboardingPage() {
   return (
     <AppShell>
       <HideBottomNav />
-      <MobileMenuButton className="mb-1" />
       <Page width="content" className="py-8">
         <div className="space-y-2">
           <p className="text-sm font-medium uppercase tracking-[0.2em] text-accent">Welcome</p>

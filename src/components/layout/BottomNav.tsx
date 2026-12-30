@@ -11,10 +11,12 @@ import {
   House,
   Library,
   ListVideo,
+  Menu,
   NotebookPen,
   Plus,
   type LucideIcon,
 } from "lucide-react";
+import { useAppChrome } from "./AppChromeContext";
 import { useCreateSheet } from "./CreateSheet";
 
 const BAR_ICONS: Record<string, LucideIcon> = {
@@ -27,9 +29,9 @@ const BAR_ICONS: Record<string, LucideIcon> = {
 };
 
 /**
- * Phone bottom bar: six destinations in a floating pill plus the floating + button.
- * Hidden from 768px up and in print. It adds no safe-area padding:
- * body already pads for the home indicator.
+ * Phone bottom bar: six destinations plus a sidebar menu button in a floating pill,
+ * alongside the floating + button. Hidden from 768px up and in print. It adds no
+ * safe-area padding: body already pads for the home indicator.
  */
 export function BottomNav({
   hidden = false,
@@ -41,6 +43,7 @@ export function BottomNav({
   fabRef?: React.RefCallback<HTMLButtonElement>;
 }) {
   const pathname = usePathname();
+  const { openMenu, menuAttention } = useAppChrome();
   const { open, close, openState } = useCreateSheet();
   const navRef = React.useRef<HTMLElement>(null);
   const setNavNode = React.useCallback(
@@ -106,10 +109,10 @@ export function BottomNav({
                   aria-label={label}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex h-12 min-w-11 items-center justify-center rounded-full transition-[background-color,color,padding] duration-[220ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none",
+                    "flex h-12 min-w-10 items-center justify-center rounded-full px-1.5 transition-[background-color,color] duration-[220ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none min-[360px]:min-w-11",
                     active
-                      ? "bg-primary/12 px-1 text-primary min-[360px]:px-1.5"
-                      : "px-[9px] text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                      ? "bg-primary/12 text-primary"
+                      : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
                   )}
                 >
                   <Icon
@@ -117,18 +120,24 @@ export function BottomNav({
                     strokeWidth={active ? 2.4 : 1.8}
                     aria-hidden="true"
                   />
-                  <span
-                    className={cn(
-                      "overflow-hidden whitespace-nowrap text-[13px] font-semibold leading-none transition-[max-width,opacity,margin] duration-[220ms] ease-out motion-reduce:transition-none",
-                      active ? "ml-1 max-w-[5rem] opacity-100" : "ml-0 max-w-0 opacity-0",
-                    )}
-                  >
-                    {label}
-                  </span>
                 </Link>
               </li>
             );
           })}
+          <li className="flex shrink-0 items-center justify-center">
+            <button
+              type="button"
+              onClick={openMenu}
+              aria-label={menuAttention ? "Open menu, new notifications" : "Open menu"}
+              data-tour="bottom-menu"
+              className="relative flex h-12 min-w-10 cursor-pointer items-center justify-center rounded-full px-1.5 text-muted-foreground transition-[background-color,color] duration-[220ms] ease-out hover:bg-secondary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none min-[360px]:min-w-11"
+            >
+              <Menu className="h-[26px] w-[26px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              {menuAttention && (
+                <span aria-hidden="true" className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-accent" />
+              )}
+            </button>
+          </li>
         </ul>
       </nav>
 

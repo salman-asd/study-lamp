@@ -7,7 +7,6 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageInfo } from "@/components/shared/PageInfo";
 import { cn } from "@/lib/utils";
-import { MobileMenuButton } from "./MobileMenuButton";
 import { useAppChrome } from "./AppChromeContext";
 
 const WIDTHS = { narrow: "max-w-xl", form: "max-w-3xl", content: "max-w-6xl", full: "max-w-[87.5rem]" } as const;
@@ -87,7 +86,6 @@ export function PageHeader({ title, info, guideId, badge, leading, back, actions
             ],
       )}
     >
-      <MobileMenuButton className="-ml-2" />
       {leading}
       {back && (
         <Button asChild variant="ghost" size="icon">

@@ -398,15 +398,6 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         {/* The list itself. No title bar: the app sidebar already says you are in Notes. */}
         <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", sidebarCollapsed && "md:hidden")}>
             <form onSubmit={handleSearch} className="flex items-center gap-1 border-b border-border p-2">
-              <button
-                type="button"
-                onClick={openMenu}
-                aria-label={menuAttention ? "Open app menu, new notifications" : "Open app menu"}
-                className="relative grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-secondary md:hidden"
-              >
-                <Menu className="h-5 w-5" />
-                {menuAttention && <span aria-hidden className="absolute right-2 top-2 h-2 w-2 rounded-full bg-accent" />}
-              </button>
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input

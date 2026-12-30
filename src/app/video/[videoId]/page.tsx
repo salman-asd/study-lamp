@@ -1,6 +1,5 @@
 "use client";
 
-import { MobileMenuButton } from "@/components/layout/MobileMenuButton";
 import { Page } from "@/components/layout/PageHeader";
 import * as React from "react";
 import Link from "next/link";
@@ -391,7 +390,6 @@ function VideoPageContent() {
   if (!mounted || loading) {
     return (
       <AppShell>
-      <MobileMenuButton className="mb-1" />
         <Page width="content">
           <Skeleton className="aspect-video w-full rounded-lg" />
           <Skeleton className="h-6 w-1/2" />
@@ -404,7 +402,6 @@ function VideoPageContent() {
   if (!video) {
     return (
       <AppShell>
-      <MobileMenuButton className="mb-1" />
         <Page width="narrow" className="py-12 text-center">
           <p className="font-display text-lg font-medium">
             {isOnline ? "Video not found." : "This video is not available offline yet"}
@@ -436,7 +433,6 @@ function VideoPageContent() {
 
   return (
     <AppShell>
-      <MobileMenuButton className="mb-1" />
       <PlanSuggestions max={1} className="mx-auto mb-2 max-w-4xl" />
       <WatchLayout
         backHref={backToPlaylistHref}

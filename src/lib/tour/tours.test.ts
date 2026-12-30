@@ -100,8 +100,8 @@ describe("availableSteps", () => {
   });
 
   it("on mobile: includes the menu step, bottom-bar Playlists step and drawer steps", () => {
-    const mobile = availableSteps(TOURS.welcome, true, found(["header-menu", "bottom-playlists", "bottom-create"]));
-    assert.ok(mobile.some((s) => s.target === "header-menu"));
+    const mobile = availableSteps(TOURS.welcome, true, found(["bottom-menu", "bottom-playlists", "bottom-create"]));
+    assert.ok(mobile.some((s) => s.target === "bottom-menu"));
     assert.ok(mobile.some((s) => s.target === "bottom-playlists"));
     assert.ok(mobile.some((s) => s.target === "bottom-create"));
     assert.ok(mobile.some((s) => s.target === "nav-roadmap"));
@@ -116,8 +116,8 @@ describe("availableSteps", () => {
   });
 
   it("on desktop: skips the mobile-only menu step", () => {
-    const desktop = availableSteps(TOURS.welcome, false, found(["header-menu", "nav-playlists"]));
-    assert.ok(!desktop.some((s) => s.target === "header-menu"));
+    const desktop = availableSteps(TOURS.welcome, false, found(["bottom-menu", "nav-playlists"]));
+    assert.ok(!desktop.some((s) => s.target === "bottom-menu"));
   });
 
   it("offers a tour only when two anchored steps remain", () => {
