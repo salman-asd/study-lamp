@@ -19,6 +19,10 @@ interface AppChromeValue {
   /** True while at least one mounted caller has asked to hide the phone bottom bar. */
   bottomNavHidden: boolean;
   setBottomNavHidden: (key: string, hidden: boolean) => void;
+  scrollElement: HTMLElement | null;
+  setScrollElement: (element: HTMLElement | null) => void;
+  noteNavElement: HTMLElement | null;
+  setNoteNavElement: (element: HTMLElement | null) => void;
 }
 
 const AppChromeContext = React.createContext<AppChromeValue>({
@@ -31,6 +35,10 @@ const AppChromeContext = React.createContext<AppChromeValue>({
   setHeaderSlot: () => undefined,
   bottomNavHidden: false,
   setBottomNavHidden: () => undefined,
+  scrollElement: null,
+  setScrollElement: () => undefined,
+  noteNavElement: null,
+  setNoteNavElement: () => undefined,
 });
 
 export function AppChromeProvider({
@@ -45,6 +53,8 @@ export function AppChromeProvider({
   const [focusMode, setFocusMode] = React.useState(initialFocus);
   const [menuAttention, setMenuAttention] = React.useState(false);
   const [headerSlot, setHeaderSlot] = React.useState<HTMLElement | null>(null);
+  const [scrollElement, setScrollElement] = React.useState<HTMLElement | null>(null);
+  const [noteNavElement, setNoteNavElement] = React.useState<HTMLElement | null>(null);
   // Each caller gets its own key, so two components hiding the bar never release each other's request.
   const [bottomNavHiders, setBottomNavHiders] = React.useState<ReadonlySet<string>>(() => new Set());
   const setBottomNavHidden = React.useCallback((key: string, hidden: boolean) => {
@@ -70,8 +80,21 @@ export function AppChromeProvider({
       setHeaderSlot,
       bottomNavHidden,
       setBottomNavHidden,
+      scrollElement,
+      setScrollElement,
+      noteNavElement,
+      setNoteNavElement,
     }),
-    [focusMode, openMenu, menuAttention, headerSlot, bottomNavHidden, setBottomNavHidden],
+    [
+      focusMode,
+      openMenu,
+      menuAttention,
+      headerSlot,
+      bottomNavHidden,
+      setBottomNavHidden,
+      scrollElement,
+      noteNavElement,
+    ],
   );
   return <AppChromeContext.Provider value={value}>{children}</AppChromeContext.Provider>;
 }

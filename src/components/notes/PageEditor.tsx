@@ -82,6 +82,7 @@ import {
   type SaveStatus,
 } from "@/lib/notes/saveController";
 import { plainTextOf } from "@/lib/notes/excerpt";
+import { overscrollStretch } from "@/lib/notes/overscroll";
 import { askForUrl } from "@/lib/notes/urlPrompt";
 import { listDriveConnections } from "@/lib/driveClient";
 import { driveStatus } from "@/lib/googleSettings";
@@ -144,7 +145,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     togglePinOffline,
   } = useNotesStore();
   const { prefs, setPref } = useGeneralPrefs();
-  const { focusMode, setFocusMode } = useAppChrome();
+  const { focusMode, setFocusMode, setScrollElement } = useAppChrome();
   const page = pages.find((item) => item.id === pageId);
   const info = meta.get(pageId);
 
@@ -187,6 +188,13 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   });
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const progressFrameRef = React.useRef<number | null>(null);
+  const overscrollDistanceRef = React.useRef(0);
+  const overscrollTimerRef = React.useRef<number | null>(null);
+  const touchPullStartRef = React.useRef<number | null>(null);
+  const touchPullTriggeredRef = React.useRef(false);
+  const wheelPullTriggeredRef = React.useRef(false);
+  const [endStretch, setEndStretch] = React.useState(0);
+  const focusBeforeReadingRef = React.useRef(false);
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
   const lockHandleRef = React.useRef<EditorLockHandle | null>(null);
@@ -203,6 +211,12 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const lastTouchRef = React.useRef(0);
   const pageStatusRef = React.useRef<DraftPageStatus>("active");
   const titleRef = React.useRef(title);
+
+  React.useEffect(() => {
+    const element = scrollRef.current;
+    setScrollElement(element);
+    return () => setScrollElement(null);
+  }, [setScrollElement, loadState.kind]);
 
   // Keep the refs that the persister reads in sync after render (never during it).
   React.useEffect(() => {
@@ -602,16 +616,24 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const applyReading = React.useCallback(
     (next: boolean) => {
       if (next) void controllerRef.current?.flush();
+      if (next) focusBeforeReadingRef.current = focusMode;
       setReading(next);
-      setFocusMode(next);
+      setFocusMode(next ? true : focusBeforeReadingRef.current);
+      window.dispatchEvent(new CustomEvent("sl:note-reading-state", { detail: next }));
       try {
         window.localStorage.setItem("sl:note-reading", next ? "1" : "0");
       } catch {
         // storage can be blocked: the choice just is not remembered
       }
     },
-    [setFocusMode, setReading]
+    [focusMode, setFocusMode, setReading]
   );
+
+  React.useEffect(() => {
+    const enterReading = () => applyReading(true);
+    window.addEventListener("sl:note-reading", enterReading);
+    return () => window.removeEventListener("sl:note-reading", enterReading);
+  }, [applyReading]);
 
   // The editor is only editable when the page is ready, we are not reading, and this tab owns the lock.
   React.useEffect(() => {
@@ -682,6 +704,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore after hydration
     setReading(true);
     setFocusMode(true);
+    window.dispatchEvent(new CustomEvent("sl:note-reading-state", { detail: true }));
   }, [setFocusMode]);
 
   // Always restore the app chrome when this editor unmounts.
@@ -690,6 +713,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   // Alt+R toggles reading; Escape leaves it.
   React.useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (
+        document.querySelector('[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]')
+      ) return;
       if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "r" || event.key === "R")) {
         event.preventDefault();
         applyReading(!reading);
@@ -715,7 +741,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [setEndStretch]);
 
   // Build the reading-mode outline from the document headings, debounced.
   React.useEffect(() => {
@@ -745,6 +771,34 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       setProgress(max <= 0 ? 100 : Math.min(100, Math.max(0, (element.scrollTop / max) * 100)));
     });
   }, [setProgress]);
+
+  const springBackEndMark = React.useCallback(() => {
+    if (overscrollTimerRef.current !== null) window.clearTimeout(overscrollTimerRef.current);
+    overscrollTimerRef.current = window.setTimeout(() => {
+      overscrollDistanceRef.current = 0;
+      setEndStretch(0);
+    }, 120);
+  }, [setEndStretch]);
+
+  const stretchEndMark = React.useCallback((distance: number) => {
+    const element = scrollRef.current;
+    if (!element || element.scrollHeight <= element.clientHeight) return;
+    if (window.getSelection()?.toString()) return;
+    overscrollDistanceRef.current = Math.min(240, overscrollDistanceRef.current + distance);
+    setEndStretch(
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 40
+        : overscrollStretch(overscrollDistanceRef.current),
+    );
+    springBackEndMark();
+  }, [setEndStretch, springBackEndMark]);
+
+  React.useEffect(() => {
+    if (endStretch === 0) {
+      touchPullTriggeredRef.current = false;
+      wheelPullTriggeredRef.current = false;
+    }
+  }, [endStretch]);
 
   const scrollToHeading = React.useCallback(
     (index: number) => {
@@ -1021,7 +1075,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 
   return (
     <div
-      className="note-surface flex h-full min-w-0 flex-col"
+      className="note-surface page-enter-fade flex h-full min-w-0 flex-col"
       data-note-bg={prefs.noteBg}
       data-note-width={prefs.noteWidth}
       data-note-font={prefs.noteFont}
@@ -1042,6 +1096,16 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           />
         </div>
       )}
+      {focusMode && !reading && (
+        <button
+          type="button"
+          onClick={() => setFocusMode(false)}
+          className="fixed right-3 top-3 z-[80] hidden min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-background/95 px-4 text-sm font-medium shadow-lg backdrop-blur md:inline-flex print:hidden"
+        >
+          <Minimize2 className="h-4 w-4" />
+          Exit focus (Esc)
+        </button>
+      )}
 
       {/* Printable title & tags header (only rendered when printing) */}
       <div className="hidden print:block print:mb-4 print:border-b print:border-border print:pb-3">
@@ -1058,7 +1122,35 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="min-w-0 flex-1 overflow-auto [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
+          onWheel={(event) => {
+            const element = scrollRef.current;
+            if (!element || event.deltaY <= 0 || element.scrollHeight <= element.clientHeight) return;
+            if (element.scrollTop + element.clientHeight >= element.scrollHeight - 2) {
+              if (wheelPullTriggeredRef.current) return;
+              wheelPullTriggeredRef.current = true;
+              stretchEndMark(event.deltaY);
+            }
+          }}
+          onTouchStart={(event) => {
+            touchPullStartRef.current = event.touches[0]?.clientY ?? null;
+            touchPullTriggeredRef.current = false;
+          }}
+          onTouchMove={(event) => {
+            const element = scrollRef.current;
+            const start = touchPullStartRef.current;
+            const current = event.touches[0]?.clientY;
+            if (!element || start === null || current === undefined) return;
+            if (element.scrollTop + element.clientHeight >= element.scrollHeight - 2 && current > start) {
+              if (touchPullTriggeredRef.current) return;
+              touchPullTriggeredRef.current = true;
+              stretchEndMark(current - start);
+            }
+          }}
+          onTouchEnd={() => {
+            touchPullStartRef.current = null;
+            springBackEndMark();
+          }}
+          className="relative min-w-0 flex-1 overflow-auto [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
         >
       {!reading && (
       <div className="border-b border-border print:hidden">
@@ -1173,7 +1265,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               onClick={() => setFocusMode(!focusMode)}
               aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
               aria-pressed={focusMode}
-              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground max-md:hidden"
             >
               {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               <span className="hidden lg:inline">{focusMode ? "Exit focus" : "Focus"}</span>
@@ -1377,6 +1469,16 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
 
           <div className="note-column">
             <EditorContent editor={editor} />
+          </div>
+          <div
+            aria-hidden
+            className="end-of-note-mark"
+            style={{
+              "--end-note-stretch": `${endStretch}px`,
+              opacity: endStretch > 0 ? Math.min(1, endStretch / 40) : 0,
+            } as React.CSSProperties}
+          >
+            End of note
           </div>
         </div>
         {reading && (

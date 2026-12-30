@@ -94,6 +94,32 @@
 .note-column {
   padding: 1.5rem 1.25rem 6rem;
 }
+.end-of-note-mark {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  height: max(1.25rem, var(--end-note-stretch, 0px));
+  max-height: 40px;
+  padding-inline: 0.75rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid hsl(var(--border));
+  border-radius: 9999px;
+  background: hsl(var(--card) / 0.92);
+  color: hsl(var(--muted-foreground));
+  font-size: 0.6875rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: height 180ms ease-out, opacity 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .end-of-note-mark { transition: none; }
+}
+@media (max-width: 767.98px) {
+  .note-surface:not([data-reading="true"]) .note-column {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}
 .note-column-header {
   padding-inline: 1.25rem;
 }
@@ -122,6 +148,13 @@
    with a smooth visual dock transition when stuck at the top of the scroll container. */
 .note-toolbar {
   background-color: hsl(var(--note-bg, var(--card)));
+}
+@media (max-width: 767.98px) {
+  .note-toolbar {
+    transform: translateY(calc(-100% * var(--chrome-progress, 0)));
+    opacity: calc(1 - var(--chrome-progress, 0));
+    will-change: transform, opacity;
+  }
 }
 @supports (container-type: scroll-state) {
   .note-toolbar {
@@ -736,11 +769,13 @@
 }
 .note-content .sl-codeblock pre {
   margin: 0;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   white-space: pre;
   overflow: auto;
+  cursor: default;
 }
 /* Follow the app's thin pill scrollbar design (globals.css + ScrollbarHover),
    staying hidden until the pointer is on the code block (or on small/touch devices). */
@@ -770,7 +805,11 @@
 }
 .note-content .sl-codeblock pre code {
   display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0.75rem;
   white-space: pre;
+  cursor: text;
 }
 .note-content .sl-codeblock[data-wrap="true"] pre {
   white-space: pre-wrap;
@@ -778,6 +817,8 @@
   overflow-y: auto;
 }
 .note-content .sl-codeblock[data-wrap="true"] pre code {
+  width: auto;
+  min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;

@@ -372,6 +372,11 @@
     opacity: calc(1 - var(--chrome-progress, 0));
     will-change: transform, opacity;
   }
+  [data-chrome-bar="note-nav"] {
+    transform: translateY(calc((100% + 1rem) * var(--chrome-progress, 0)));
+    opacity: calc(1 - var(--chrome-progress, 0));
+    will-change: transform, opacity;
+  }
   [data-chrome-bar][data-chrome-inert="true"] {
     pointer-events: none;
   }
@@ -389,6 +394,35 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
   /* Inter has no Bengali glyphs; the browser falls through per glyph to Noto Sans Bengali (--font-bn). */
   font-family: var(--font-study-sans), var(--font-bn), ui-sans-serif, system-ui, sans-serif;
+}
+
+@keyframes sl-page-enter-right {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes sl-page-enter-left {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes sl-page-enter-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.page-enter-from-right,
+.page-enter-from-left,
+.page-enter-fade {
+  animation-duration: 200ms;
+  animation-timing-function: ease-out;
+}
+.page-enter-from-right { animation-name: sl-page-enter-right; }
+.page-enter-from-left { animation-name: sl-page-enter-left; }
+.page-enter-fade { animation-name: sl-page-enter-fade; }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-from-right,
+  .page-enter-from-left,
+  .page-enter-fade {
+    animation-name: sl-page-enter-fade;
+  }
 }
 
 /* Explicit Bengali text (lang="bn"): prefer the Bengali font and a little more line height for conjuncts. */

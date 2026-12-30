@@ -17,6 +17,9 @@ describe("codeDetection", () => {
   it("limits auto-detection to likely languages and detects SQL, JS, TS, JSON, CSS, HTML, YAML, Markdown, Python, Bash", () => {
     assert.ok(!DETECTABLE_LANGUAGES.includes("ini" as never));
     assert.ok(!DETECTABLE_LANGUAGES.includes("diff" as never));
+    assert.ok(DETECTABLE_LANGUAGES.includes("csharp"));
+
+    assert.equal(detectCodeLanguage("using System;\nnamespace Demo;\npublic class Person {}"), "csharp");
 
     assert.equal(
       detectCodeLanguage("SELECT id, name\nFROM users\nWHERE active = 1\nORDER BY created_at DESC;"),

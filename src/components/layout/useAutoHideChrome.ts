@@ -34,6 +34,8 @@ export interface UseAutoHideChromeOptions {
   freezeOpen?: boolean;
   /** Forces the bottom bar and + button fully hidden while true (e.g. software keyboard open). */
   bottomHidden?: boolean;
+  scrollElement?: HTMLElement | null;
+  extraBarEl?: HTMLElement | null;
 }
 
 function applyBarElement(el: HTMLElement | null, progress: number) {
@@ -65,6 +67,7 @@ export function useAutoHideChrome(
   options: UseAutoHideChromeOptions,
 ): { hidden: boolean; reveal: () => void } {
   const { headerEl, navEl, fabEl, freezeOpen = false, bottomHidden = false } = options;
+  const { scrollElement, extraBarEl } = options;
   const pathname = usePathname();
   const [visibility, setVisibility] = React.useState({ hidden: false, path: pathname });
 
@@ -76,7 +79,7 @@ export function useAutoHideChrome(
   const snapFrameRef = React.useRef(0);
   const idleTimerRef = React.useRef(0);
 
-  const elementsRef = React.useRef({ headerEl, navEl, fabEl });
+  const elementsRef = React.useRef({ headerEl, navEl, fabEl, extraBarEl });
   const freezeRef = React.useRef(freezeOpen);
   const bottomHiddenRef = React.useRef(bottomHidden);
   const reducedMotionRef = React.useRef(false);
@@ -98,16 +101,18 @@ export function useAutoHideChrome(
 
   const syncDOM = React.useCallback(
     (progress: number) => {
-      const effectiveHeader = enabled && !freezeRef.current ? progress : 0;
+      const effectiveHeader =
+        enabled && !freezeRef.current && !bottomHiddenRef.current ? progress : 0;
       const effectiveBottom = enabled && bottomHiddenRef.current ? 1 : effectiveHeader;
       displayProgressRef.current = effectiveHeader;
       const { headerEl: header, navEl: nav, fabEl: fab } = elementsRef.current;
-      applyMainElement(mainRef.current, effectiveHeader);
+      applyMainElement(scrollElement ?? mainRef.current, effectiveHeader);
       applyBarElement(header, effectiveHeader);
       applyBarElement(nav, effectiveBottom);
       applyBarElement(fab, effectiveBottom);
+      applyBarElement(extraBarEl ?? null, effectiveBottom);
     },
-    [enabled, mainRef],
+    [enabled, mainRef, scrollElement, extraBarEl],
   );
 
   const commitVisibility = React.useCallback(
@@ -135,24 +140,24 @@ export function useAutoHideChrome(
 
   const reveal = React.useCallback(() => {
     cancelTimers();
-    const element = mainRef.current;
+    const element = scrollElement ?? mainRef.current;
     const scrollTop = element ? readClampedScrollSample(element).scrollTop : 0;
     stateRef.current = initialChromeScrollState(scrollTop);
     syncProgress(0);
-  }, [cancelTimers, mainRef, syncProgress]);
+  }, [cancelTimers, mainRef, scrollElement, syncProgress]);
 
   // Keep latest refs and sync newly mounted bar elements or special-case flags.
   React.useEffect(() => {
-    elementsRef.current = { headerEl, navEl, fabEl };
+    elementsRef.current = { headerEl, navEl, fabEl, extraBarEl };
     bottomHiddenRef.current = bottomHidden;
     syncDOM(displayProgressRef.current);
-  }, [headerEl, navEl, fabEl, bottomHidden, syncDOM]);
+  }, [headerEl, navEl, fabEl, extraBarEl, bottomHidden, syncDOM]);
 
   // Plus menu open freezes progress at 0; closing re-syncs lastScrollTop so scrolling restarts cleanly.
   React.useEffect(() => {
     freezeRef.current = freezeOpen;
     if (!enabled) return;
-    const element = mainRef.current;
+    const element = scrollElement ?? mainRef.current;
     const scrollTop = element ? readClampedScrollSample(element).scrollTop : 0;
     if (freezeOpen) {
       cancelTimers();
@@ -163,7 +168,7 @@ export function useAutoHideChrome(
       stateRef.current = { ...stateRef.current, lastScrollTop: scrollTop };
       syncDOM(displayProgressRef.current);
     }
-  }, [enabled, freezeOpen, mainRef, cancelTimers, syncDOM, syncProgress]);
+  }, [enabled, freezeOpen, mainRef, scrollElement, cancelTimers, syncDOM, syncProgress]);
 
   // Track prefers-reduced-motion dynamically and snap instantly to 0 or 1 when enabled.
   React.useEffect(() => {
@@ -176,7 +181,7 @@ export function useAutoHideChrome(
           cancelAnimationFrame(snapFrameRef.current);
           snapFrameRef.current = 0;
         }
-        const element = mainRef.current;
+        const element = scrollElement ?? mainRef.current;
         const sample = element ? readClampedScrollSample(element) : { scrollTop: 0, maxScroll: 0 };
         const target = chromeSnapTarget(stateRef.current, sample);
         stateRef.current = { ...stateRef.current, progress: target };
@@ -186,14 +191,14 @@ export function useAutoHideChrome(
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, [enabled, mainRef, syncProgress]);
+  }, [enabled, mainRef, scrollElement, syncProgress]);
 
   // Route changes and viewport eligibility always start with the bars shown (progress 0).
   React.useEffect(() => {
     cancelTimers();
     armedRef.current = false;
     touchingRef.current = false;
-    const element = mainRef.current;
+    const element = scrollElement ?? mainRef.current;
     const scrollTop = element ? readClampedScrollSample(element).scrollTop : 0;
     stateRef.current = initialChromeScrollState(scrollTop);
     syncDOM(0);
@@ -201,10 +206,10 @@ export function useAutoHideChrome(
     setVisibility((current) =>
       !current.hidden && current.path === pathname ? current : { hidden: false, path: pathname },
     );
-  }, [enabled, mainRef, pathname, cancelTimers, syncDOM]);
+  }, [enabled, mainRef, scrollElement, pathname, cancelTimers, syncDOM]);
 
   React.useEffect(() => {
-    const element = mainRef.current;
+    const element = scrollElement ?? mainRef.current;
     if (!element || !enabled) return;
 
     const cancelSnap = () => {
@@ -387,7 +392,7 @@ export function useAutoHideChrome(
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
     };
-  }, [enabled, mainRef, pathname, cancelTimers, syncProgress]);
+  }, [enabled, mainRef, scrollElement, pathname, cancelTimers, syncProgress]);
 
   // A route change suppresses the previous route's hidden state immediately, before effects run.
   return { hidden: visibility.hidden && visibility.path === pathname, reveal };

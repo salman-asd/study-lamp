@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Copy, Minus, MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { Copy, Minus, MoreHorizontal, Plus, X } from "lucide-react";
 import { AppTooltip } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -30,7 +30,7 @@ export function ReadingBar({
   onExit: () => void;
 }) {
   return (
-    <div className="sticky top-[var(--app-header-offset)] z-30 border-b border-border bg-background/90 backdrop-blur">
+    <div className="page-enter-fade sticky top-[var(--app-header-offset)] z-30 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-2">
         <AppTooltip label={title}>
           <p className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -84,10 +84,11 @@ export function ReadingBar({
         <button
           type="button"
           onClick={onExit}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+          aria-label="Done reading"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
-          <Pencil className="h-3.5 w-3.5" />
-          Edit
+          <X className="h-3.5 w-3.5" />
+          <span className="hidden min-[360px]:inline">Done reading</span>
         </button>
       </div>
       <div className="h-0.5 w-full bg-border" aria-hidden>

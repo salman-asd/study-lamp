@@ -23,6 +23,54 @@ const PRETTIER_LANGUAGES = new Set([
   "graphql",
 ]);
 
+function formatXml(xml: string): string {
+  const tokens = xml.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[^>]+>|[^<>]+/g);
+  if (!tokens) throw new Error("Invalid XML");
+
+  const stack: string[] = [];
+  const lines: string[] = [];
+  for (const raw of tokens) {
+    if (raw.trim().length === 0) continue;
+    const token = raw.trim();
+    if (token.startsWith("</")) {
+      const name = token.match(/^<\/([\w.:_-]+)/)?.[1];
+      if (!name || stack.pop() !== name) throw new Error("Invalid XML");
+      const indent = "  ".repeat(stack.length);
+      const last = lines.at(-1);
+      if (last?.startsWith(indent + "<") && !last.trimStart().startsWith("</")) {
+        lines[lines.length - 1] = `${last}${token}`;
+      } else {
+        lines.push(`${indent}${token}`);
+      }
+      continue;
+    }
+    if (
+      token.startsWith("<?") ||
+      token.startsWith("<!") ||
+      token.startsWith("<!--") ||
+      token.startsWith("<![CDATA[")
+    ) {
+      lines.push(`${"  ".repeat(stack.length)}${token}`);
+      continue;
+    }
+    if (token.startsWith("<")) {
+      const name = token.match(/^<([\w.:_-]+)/)?.[1];
+      if (!name) throw new Error("Invalid XML");
+      lines.push(`${"  ".repeat(stack.length)}${token}`);
+      if (!/\/>$/.test(token)) stack.push(name);
+      continue;
+    }
+    const last = lines.at(-1);
+    if (last && stack.length > 0 && last.trimStart().startsWith("<") && !last.trimStart().startsWith("</")) {
+      lines[lines.length - 1] = `${last}${raw}`;
+    } else {
+      lines.push(`${"  ".repeat(stack.length)}${raw}`);
+    }
+  }
+  if (stack.length > 0) throw new Error("Invalid XML");
+  return lines.join("\n");
+}
+
 export function getFormatSupport(language: string | null | undefined): FormatSupport {
   const normalized = (language ?? "").trim().toLowerCase();
   if (!normalized || normalized === "plaintext") {
@@ -79,7 +127,23 @@ export async function formatCodeBlockText(
 
   if (lang === "sql") {
     const { format } = await import("sql-formatter");
-    return normalizeLineEndings(format(normalized, { language: "sql" })).replace(/\n$/, "");
+    const dialects = ["transactsql", "sql", "postgresql", "mysql"] as const;
+    let firstError: unknown;
+    for (const language of dialects) {
+      try {
+        return normalizeLineEndings(format(normalized, { language })).replace(/\n$/, "");
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+    const message = firstError instanceof Error ? firstError.message : "Invalid SQL";
+    const location = message.match(/(?:line\s+(\d+).*column\s+(\d+)|at\s+line\s+(\d+)\s+column\s+(\d+))/i);
+    if (location) {
+      const line = location[1] ?? location[3];
+      const column = location[2] ?? location[4];
+      throw new Error(`Invalid SQL at line ${line}, column ${column}`);
+    }
+    throw firstError instanceof Error ? firstError : new Error(message);
   }
 
   const prettier = await import("prettier/standalone");
@@ -128,6 +192,11 @@ export async function formatCodeBlockText(
       break;
     }
     case "xml":
+      try {
+        return formatXml(normalized).replace(/\n$/, "");
+      } catch {
+        throw new Error("Invalid XML");
+      }
     case "html": {
       const html = await import("prettier/plugins/html");
       formatted = await prettier.format(normalized, {

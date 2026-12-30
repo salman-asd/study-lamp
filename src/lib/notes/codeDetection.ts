@@ -29,6 +29,7 @@ export const DETECTABLE_LANGUAGES = [
   "c",
   "go",
   "rust",
+  "csharp",
 ] as const;
 
 export const MIN_DETECTION_CHARS = 8;
@@ -64,6 +65,17 @@ export function normalizeDetectedLanguage(language: string | null | undefined): 
 export function detectCodeLanguage(code: string): string | null {
   const trimmed = code.trim();
   if (trimmed.length < MIN_DETECTION_CHARS) return null;
+
+  if (
+    /\b(namespace\s+\w|using\s+System\b|public\s+class\s+\w)/i.test(code) ||
+    /\b(private|public|protected|internal)\s+(static\s+)?(void|string|int|bool|class)\b/.test(code)
+  ) {
+    return "csharp";
+  }
+  if (/^\s*(SELECT\b[\s\S]+\bFROM\b|CREATE\s+PROCEDURE\b)/i.test(code)) return "sql";
+  if (/^\s*interface\s+[A-Za-z_$][\w$]*\s*\{/m.test(code) || /\bconst\s+\w+\s*:\s*[A-Za-z_$][\w$]*(\[\])?\s*=/.test(code)) {
+    return "typescript";
+  }
 
   const result = lowlight.highlightAuto(code, { subset: [...DETECTABLE_LANGUAGES] });
   const relevance = result.data?.relevance ?? 0;

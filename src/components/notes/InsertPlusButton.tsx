@@ -429,7 +429,7 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
           : undefined,
       }}
       className={cn(
-        "fixed top-0 left-0 z-20 grid place-items-center cursor-pointer transition-colors focus-visible:outline-none",
+        "fixed top-0 left-0 z-20 grid cursor-pointer place-items-center transition-colors focus-visible:outline-none [&_*]:cursor-pointer",
         isCompact
           ? "h-11 w-11"
           : "h-6 w-6 rounded border border-border bg-popover text-muted-foreground shadow-sm hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40",

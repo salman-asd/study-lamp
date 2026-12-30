@@ -40,7 +40,10 @@ describe("codeFormatter", () => {
       await formatCodeBlockText(".a{color:red;display:flex}", "css"),
       ".a {\n  color: red;\n  display: flex;\n}",
     );
-    assert.equal(await formatCodeBlockText("<div><p>hi</p></div>", "xml"), "<div><p>hi</p></div>");
+    assert.equal(
+      await formatCodeBlockText("<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>", "xml"),
+      "<Project>\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>",
+    );
     assert.equal(await formatCodeBlockText("a: 1\nb:\n  - c", "yaml"), "a: 1\nb:\n  - c");
     assert.equal(await formatCodeBlockText("#  Hi\n\n*   one", "markdown"), "# Hi\n\n- one");
     assert.equal(
