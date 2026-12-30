@@ -24,7 +24,8 @@ import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/types";
 import { useAppChrome } from "./AppChromeContext";
 
-const footerRow = "flex min-h-[var(--nav-row)] w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-(length:--nav-text) font-medium leading-[var(--nav-line)] text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary";
+const footerRow =
+  "flex min-h-[var(--nav-row)] w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md px-[11px] text-(length:--nav-text) font-medium leading-[var(--nav-line)] text-foreground/80 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary";
 
 /** Everything the old header held (except search and the add/import actions), pinned to the sidebar bottom. */
 export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean }) {
@@ -118,21 +119,23 @@ export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean
   const initials = (profile?.displayName || profile?.email || "?").slice(0, 2).toUpperCase();
 
   return (
-    <div className={cn("flex shrink-0 flex-col gap-1 border-t border-border p-2", rail && "items-center")}>
-      <div className={cn("flex", rail ? "justify-center" : "px-0.5")}>
+    <div className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+      <div className="flex min-w-0 overflow-hidden px-0.5">
         <SyncStatusChip compact={rail} />
       </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={cn(footerRow, rail && "w-[var(--nav-row)] justify-center px-0")} data-tour="header-bell" title={rail ? "Notifications" : undefined}
+            <button type="button" className={footerRow} data-tour="header-bell" title={rail ? "Notifications" : undefined}
               aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}>
               <span className="relative flex shrink-0">
                 <Bell className="h-[var(--nav-icon)] w-[var(--nav-icon)]" />
                 {rail && unreadCount > 0 && <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent" />}
               </span>
-              {!rail && <span className="truncate">Notifications</span>}
-              {!rail && unreadCount > 0 && (
-                <span className="ml-auto rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-foreground">{formatUnreadBadge(unreadCount)}</span>
+              <span className="sl-sidebar-label truncate whitespace-nowrap">Notifications</span>
+              {unreadCount > 0 && (
+                <span className="sl-sidebar-label ml-auto rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-foreground">
+                  {formatUnreadBadge(unreadCount)}
+                </span>
               )}
             </button>
           </DropdownMenuTrigger>
@@ -199,20 +202,16 @@ export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className={cn("flex items-center gap-1", rail ? "flex-col" : "w-full")}>
+        <ThemeToggle sidebarRow rail={rail} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={cn(footerRow, "min-w-0 flex-1 px-1.5", rail && "w-[var(--nav-row)] justify-center px-0")} data-tour="header-user" aria-label="Account menu">
+            <button type="button" className={cn(footerRow, "pl-[6px] pr-2")} data-tour="header-user" aria-label="Account menu">
               <Avatar className="h-7 w-7 shrink-0"><AvatarFallback className="text-xs">{initials}</AvatarFallback></Avatar>
-              {!rail && (
-                <>
-                  <span className="min-w-0 flex-1 text-left leading-tight">
-                    <span className="block truncate">{profile?.displayName || profile?.email}</span>
-                    {isAdmin && <span className="block text-xs font-normal text-accent">Admin</span>}
-                  </span>
-                  <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                </>
-              )}
+              <span className="sl-sidebar-label min-w-0 flex-1 text-left leading-tight">
+                <span className="block truncate whitespace-nowrap">{profile?.displayName || profile?.email}</span>
+                {isAdmin && <span className="block whitespace-nowrap text-xs font-normal text-accent">Admin</span>}
+              </span>
+              <ChevronsUpDown className="sl-sidebar-label h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side={side} align="end">
@@ -267,8 +266,6 @@ export function SidebarFooter({ rail, mobile }: { rail: boolean; mobile: boolean
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-          <ThemeToggle />
-        </div>
       {hasPasswordProvider && <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />}
     </div>
   );

@@ -8,11 +8,13 @@ import { EditorSkeleton } from "./NoteSkeletons";
 import { TrashView } from "./TrashView";
 import { SearchResults } from "./SearchResults";
 import { TemplatesDialog } from "./TemplatesDialog";
+import { NoteBottomBar } from "./NoteBottomBar";
 import { useNotesStore } from "./notesStore";
 import { OfflineCopyBadge } from "@/components/pwa/OfflineCopyBadge";
 import { relativeTimeLabel } from "@/lib/notificationUtils";
 import { shouldCreateNewNoteFromQuery } from "@/lib/notes/offlineNotes";
 import { isEffectivelyHidden } from "@/lib/notes/tree";
+import { getNewPageAvailability, getNewSubpageAvailability } from "@/lib/notes/newPageOptions";
 import {
   clampNotesSidebarWidth,
   NOTES_SIDEBAR_DEFAULT_PX,
@@ -30,8 +32,9 @@ import {
   BookOpen,
   ChevronRight,
   Clock,
+  CornerDownRight,
+  FilePlus2,
   LayoutTemplate,
-  Menu,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -97,6 +100,8 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     loadError,
     loadPages,
     createNewPage,
+    isPageExpanded,
+    togglePageExpanded,
   } = useNotesStore();
   const searchParams = useSearchParams();
   const newParam = searchParams.get("new");
@@ -107,8 +112,6 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   const [readingState, setReadingState] = React.useState(false);
   const reading = Boolean(selectedPageId) && readingState;
   const listScrollRef = React.useRef<HTMLDivElement | null>(null);
-  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
-  const pendingSearchFocusRef = React.useRef(false);
   const [returnPageId, setReturnPageId] = React.useState<string | null>(null);
   const noteHistoryDepthRef = React.useRef(0);
   const isPopStateRef = React.useRef(false);
@@ -122,7 +125,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
   );
   const [liveSidebarWidth, setLiveSidebarWidth] = React.useState<number | null>(null);
   const effectiveSidebarWidth = liveSidebarWidth ?? storedSidebarWidth;
-  const isCompactActions = !sidebarCollapsed && effectiveSidebarWidth < 224;
+  const isCompactActions = !sidebarCollapsed && effectiveSidebarWidth < 252;
   const { focusMode, openMenu, menuAttention, setNoteNavElement, setScrollElement } = useAppChrome();
   // The note list keeps the phone bar; the editor and empty-page notice do not.
   useHideBottomNav(Boolean(selectedPageId));
@@ -151,16 +154,16 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     return () => setScrollElement(null);
   }, [selectedPageId, loading, pages.length, setScrollElement]);
 
-  React.useLayoutEffect(() => {
-    if (!selectedPageId && pendingSearchFocusRef.current) {
-      pendingSearchFocusRef.current = false;
-      searchInputRef.current?.focus();
-    }
-  }, [selectedPageId]);
+  const newPageAvail = React.useMemo(() => getNewPageAvailability(pages), [pages]);
+  const subpageAvail = React.useMemo(
+    () => getNewSubpageAvailability(pages, selectedPageId),
+    [pages, selectedPageId],
+  );
 
-  const handleCreateNewPage = async () => {
-    const pageId = await createNewPage(uid);
+  const handleCreateNewPage = async (parentId: string | null = null) => {
+    const pageId = await createNewPage(uid, parentId);
     if (pageId) {
+      if (parentId && !isPageExpanded(parentId)) togglePageExpanded(parentId);
       setReturnPageId(null);
       setSelectedPageId(pageId);
       setView("tree");
@@ -373,14 +376,43 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 <Trash2 className="h-4 w-4" />
               </button>
             </AppTooltip>
-            <AppTooltip label="New page" side="right">
+            <AppTooltip label={newPageAvail.reason ?? "New page"} side="right">
               <button
                 type="button"
-                onClick={handleCreateNewPage}
-                className="cursor-pointer rounded p-2 text-foreground/70 transition-colors hover:bg-secondary hover:text-foreground"
-                aria-label="New page"
+                aria-disabled={!newPageAvail.allowed || undefined}
+                onClick={() => {
+                  if (newPageAvail.allowed) void handleCreateNewPage(null);
+                }}
+                className={cn(
+                  "rounded p-2 text-foreground/70 transition-colors",
+                  newPageAvail.allowed
+                    ? "cursor-pointer hover:bg-secondary hover:text-foreground"
+                    : "cursor-not-allowed opacity-50",
+                )}
+                aria-label={newPageAvail.reason ? `New page (${newPageAvail.reason})` : "New page"}
               >
-                <Plus className="h-4 w-4" />
+                <FilePlus2 className="h-4 w-4" />
+              </button>
+            </AppTooltip>
+            <AppTooltip
+              label={subpageAvail.reason ? `New subpage — ${subpageAvail.reason}` : "New subpage"}
+              side="right"
+            >
+              <button
+                type="button"
+                aria-disabled={!subpageAvail.allowed || undefined}
+                onClick={() => {
+                  if (subpageAvail.allowed) void handleCreateNewPage(selectedPageId);
+                }}
+                className={cn(
+                  "rounded p-2 text-foreground/70 transition-colors",
+                  subpageAvail.allowed
+                    ? "cursor-pointer hover:bg-secondary hover:text-foreground"
+                    : "cursor-not-allowed opacity-50",
+                )}
+                aria-label={subpageAvail.reason ? `New subpage (${subpageAvail.reason})` : "New subpage"}
+              >
+                <CornerDownRight className="h-4 w-4" />
               </button>
             </AppTooltip>
             <AppTooltip label="From template" side="right">
@@ -401,7 +433,6 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
-                  ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
@@ -493,15 +524,50 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               {view === "tree" && (
                 <div key="tree" className="page-enter-rise">
                   <div className="flex items-center gap-1.5 border-b border-border p-2">
-                    <AppTooltip label={isCompactActions ? "New page" : undefined}>
+                    <AppTooltip label={newPageAvail.reason ?? (isCompactActions ? "New page" : undefined)}>
                       <button
                         type="button"
-                        onClick={handleCreateNewPage}
-                        aria-label="New page"
-                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground"
+                        aria-disabled={!newPageAvail.allowed || undefined}
+                        onClick={() => {
+                          if (newPageAvail.allowed) void handleCreateNewPage(null);
+                        }}
+                        aria-label={newPageAvail.reason ? `New page (${newPageAvail.reason})` : "New page"}
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-xs font-medium text-foreground/80 transition-colors",
+                          newPageAvail.allowed
+                            ? "cursor-pointer hover:bg-secondary hover:text-foreground"
+                            : "cursor-not-allowed opacity-50",
+                        )}
                       >
-                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
                         {!isCompactActions && <span className="truncate">New page</span>}
+                      </button>
+                    </AppTooltip>
+                    <AppTooltip
+                      label={
+                        subpageAvail.reason
+                          ? `New subpage — ${subpageAvail.reason}`
+                          : isCompactActions
+                            ? "New subpage"
+                            : undefined
+                      }
+                    >
+                      <button
+                        type="button"
+                        aria-disabled={!subpageAvail.allowed || undefined}
+                        onClick={() => {
+                          if (subpageAvail.allowed) void handleCreateNewPage(selectedPageId);
+                        }}
+                        aria-label={subpageAvail.reason ? `New subpage (${subpageAvail.reason})` : "New subpage"}
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-xs font-medium text-foreground/80 transition-colors",
+                          subpageAvail.allowed
+                            ? "cursor-pointer hover:bg-secondary hover:text-foreground"
+                            : "cursor-not-allowed opacity-50",
+                        )}
+                      >
+                        <CornerDownRight className="h-3.5 w-3.5 shrink-0" />
+                        {!isCompactActions && <span className="truncate">Subpage</span>}
                       </button>
                     </AppTooltip>
                     <AppTooltip label={isCompactActions ? "From template" : undefined}>
@@ -659,20 +725,23 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         ) : selectedPageId ? (
           <>
             <PageEditor key={selectedPageId} uid={uid} pageId={selectedPageId} />
-            {!focusMode && !keyboardOpen && !reading && (
-              <PhoneNoteBottomBar
-                navRef={setNoteNavElement}
-                menuAttention={menuAttention}
-                onMenu={openMenu}
-                onNotes={() => returnToList(null)}
-                onNew={() => void handleCreateNewPage()}
-                onFind={() => {
-                  pendingSearchFocusRef.current = true;
-                  returnToList(selectedPageId);
-                }}
-                onRead={() => window.dispatchEvent(new Event("sl:note-reading"))}
-              />
-            )}
+            <NoteBottomBar
+              navRef={setNoteNavElement}
+              hidden={focusMode || keyboardOpen || reading}
+              resetKey={selectedPageId}
+              menuAttention={menuAttention}
+              newPageDisabled={!newPageAvail.allowed}
+              newPageDisabledReason={newPageAvail.reason}
+              newSubpageDisabled={!subpageAvail.allowed}
+              newSubpageDisabledReason={subpageAvail.reason}
+              onMenu={openMenu}
+              onNotes={() => returnToList(null)}
+              onNewPage={() => void handleCreateNewPage(null)}
+              onNewSubpage={() => void handleCreateNewPage(selectedPageId)}
+              onFromTemplate={() => setTemplatesOpen(true)}
+              onReplace={() => window.dispatchEvent(new Event("sl:note-find-replace"))}
+              onRead={() => window.dispatchEvent(new Event("sl:note-reading"))}
+            />
           </>
         ) : (
           <div
@@ -689,13 +758,42 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 Pick a page from the list, or start something new. Everything is encrypted on this device before it is stored.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCreateNewPage}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                >
-                  <Plus className="h-4 w-4" /> New page
-                </button>
+                <AppTooltip label={newPageAvail.reason ?? undefined}>
+                  <button
+                    type="button"
+                    aria-disabled={!newPageAvail.allowed || undefined}
+                    aria-label={newPageAvail.reason ? `New page (${newPageAvail.reason})` : undefined}
+                    onClick={() => {
+                      if (newPageAvail.allowed) void handleCreateNewPage(null);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground",
+                      newPageAvail.allowed
+                        ? "cursor-pointer hover:bg-primary/90"
+                        : "cursor-not-allowed opacity-55",
+                    )}
+                  >
+                    <Plus className="h-4 w-4" /> New page
+                  </button>
+                </AppTooltip>
+                <AppTooltip label={subpageAvail.reason ?? undefined}>
+                  <button
+                    type="button"
+                    aria-disabled={!subpageAvail.allowed || undefined}
+                    aria-label={subpageAvail.reason ? `New subpage (${subpageAvail.reason})` : undefined}
+                    onClick={() => {
+                      if (subpageAvail.allowed) void handleCreateNewPage(selectedPageId);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm font-medium",
+                      subpageAvail.allowed
+                        ? "cursor-pointer hover:bg-secondary"
+                        : "cursor-not-allowed opacity-55",
+                    )}
+                  >
+                    <CornerDownRight className="h-4 w-4" /> New subpage
+                  </button>
+                </AppTooltip>
                 <button
                   type="button"
                   onClick={() => setTemplatesOpen(true)}
@@ -711,58 +809,6 @@ export function NotesWorkspace({ uid }: { uid: string }) {
 
       <TemplatesDialog uid={uid} open={templatesOpen} onOpenChange={setTemplatesOpen} />
     </div>
-  );
-}
-
-function PhoneNoteBottomBar({
-  navRef,
-  menuAttention,
-  onMenu,
-  onNotes,
-  onNew,
-  onFind,
-  onRead,
-}: {
-  navRef: React.RefCallback<HTMLElement>;
-  menuAttention?: boolean;
-  onMenu: () => void;
-  onNotes: () => void;
-  onNew: () => void;
-  onFind: () => void;
-  onRead: () => void;
-}) {
-  const items = [
-    { label: "Menu", icon: Menu, onClick: onMenu },
-    { label: "Notes", icon: NotebookPen, onClick: onNotes },
-    { label: "New", icon: Plus, onClick: onNew },
-    { label: "Find", icon: Search, onClick: onFind },
-    { label: "Read", icon: BookOpen, onClick: onRead },
-  ];
-  return (
-    <nav
-      ref={navRef}
-      aria-label="Note"
-      data-chrome-bar="note-nav"
-      className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
-    >
-      {items.map(({ label, icon: Icon, onClick }) => (
-        <button
-          key={label}
-          type="button"
-          onClick={onClick}
-          aria-label={label === "Menu" && menuAttention ? "Menu, new notifications" : label}
-          className="relative flex h-16 min-w-11 cursor-pointer flex-col items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <span className="relative">
-            <Icon className="h-5 w-5" aria-hidden />
-            {label === "Menu" && menuAttention && (
-              <span aria-hidden className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-accent" />
-            )}
-          </span>
-          <span>{label}</span>
-        </button>
-      ))}
-    </nav>
   );
 }
 

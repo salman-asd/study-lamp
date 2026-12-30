@@ -382,6 +382,69 @@
   }
 }
 
+/* Note bottom bar: uses `translate` for keyboard/reading/focus hide so scroll-hide `transform` stays independent. */
+.sl-note-nav {
+  translate: 0 0;
+  transition: translate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, translate, opacity;
+}
+.sl-note-nav[data-chrome-hidden="true"] {
+  translate: 0 calc(100% + 1rem);
+  pointer-events: none;
+}
+.sl-note-nav-pill {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.sl-note-nav-icon {
+  transform: scale(1);
+  transition: transform 160ms ease-out;
+}
+.sl-note-nav-btn:active .sl-note-nav-pill {
+  opacity: 1;
+}
+.sl-note-nav-btn:active .sl-note-nav-icon {
+  transform: scale(0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-note-nav,
+  .sl-note-nav-pill,
+  .sl-note-nav-icon {
+    transition: none;
+  }
+  .sl-note-nav-btn:active .sl-note-nav-icon {
+    transform: none;
+  }
+}
+
+/* Fluid desktop sidebar: icons stay at fixed x while labels fade out ahead of collapse
+   and fade back in once the width is mostly open. */
+.sl-sidebar-desktop[data-animate="true"] {
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sl-sidebar-label {
+  opacity: 1;
+}
+.sl-sidebar-desktop[data-animate="true"] .sl-sidebar-label {
+  transition: opacity 140ms ease-out 150ms;
+}
+.sl-sidebar-desktop[data-collapsed="true"] .sl-sidebar-label,
+.sl-sidebar-desktop[data-hidden="true"] .sl-sidebar-label {
+  opacity: 0;
+}
+.sl-sidebar-desktop[data-animate="true"][data-collapsed="true"] .sl-sidebar-label,
+.sl-sidebar-desktop[data-animate="true"][data-hidden="true"] .sl-sidebar-label {
+  transition: opacity 120ms ease-out 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-sidebar-desktop[data-animate="true"],
+  .sl-sidebar-desktop[data-animate="true"] .sl-sidebar-label,
+  .sl-sidebar-desktop[data-animate="true"][data-collapsed="true"] .sl-sidebar-label,
+  .sl-sidebar-desktop[data-animate="true"][data-hidden="true"] .sl-sidebar-label {
+    transition: none;
+  }
+}
+
 /* Fluid bottom navigation pill: leading edge arrives ahead of trailing edge for a liquid stretch. */
 @property --sl-ind-l {
   syntax: "<length>";

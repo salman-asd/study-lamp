@@ -110,3 +110,21 @@ export function setPinnedToolbarPosition(point: Point | null): void {
     // Ignore storage errors.
   }
 }
+
+/**
+ * True when an overlaid chrome element is mounted, visible, and interactive
+ * (not display:none, visibility:hidden, opacity:0, inert, or chrome-hidden).
+ */
+export function isVisibleChromeElement(el: HTMLElement | null): el is HTMLElement {
+  if (!el) return false;
+  if (el.inert || el.hasAttribute("inert")) return false;
+  if (el.getAttribute("data-chrome-inert") === "true") return false;
+  if (el.getAttribute("data-chrome-hidden") === "true") return false;
+  if (el.getAttribute("aria-hidden") === "true") return false;
+  const style = getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}

@@ -109,6 +109,15 @@ import { Button } from "@/components/ui/button";
 import { AppTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NoteShareDialog } from "./NoteShareDialog";
+import { TemplatesDialog } from "./TemplatesDialog";
+import { FindReplacePanel } from "./FindReplacePanel";
+import {
+  buildApplyTemplateTransaction,
+  isNoteDocEmpty,
+  resolveAppliedPageTitle,
+  type TemplatePlacement,
+} from "@/lib/notes/templateApply";
+import { transitionReadingMode } from "@/lib/notes/readingFocus";
 import type { NotePageMeta } from "@/types";
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -164,6 +173,11 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     "unknown" | "connected" | "needs_reconnect" | "not_connected"
   >("unknown");
   const [templateOpen, setTemplateOpen] = React.useState(false);
+  const [insertTemplateOpen, setInsertTemplateOpen] = React.useState(false);
+  const [findOpen, setFindOpen] = React.useState(false);
+  const [findReplaceExpanded, setFindReplaceExpanded] = React.useState(false);
+  const [findFocusTick, setFindFocusTick] = React.useState(0);
+  const [findPrefill, setFindPrefill] = React.useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = React.useState(false);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [templateName, setTemplateName] = React.useState("");
@@ -199,6 +213,9 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const focusBeforeReadingRef = React.useRef(false);
   const restoredReadingRef = React.useRef(false);
   const [hasToggledReading, setHasToggledReading] = React.useState(false);
+  const [readingBarRendered, setReadingBarRendered] = React.useState(false);
+  const [editChromeClosing, setEditChromeClosing] = React.useState(false);
+  const scrollAnchorRef = React.useRef<{ atTop: boolean; index: number; viewportTop: number } | null>(null);
   const isPhone = useMediaQuery("(max-width: 767.98px)");
 
   const controllerRef = React.useRef<SaveController<unknown> | null>(null);
@@ -621,19 +638,94 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const applyReading = React.useCallback(
     (next: boolean) => {
       if (next) void controllerRef.current?.flush();
-      if (next && !reading) focusBeforeReadingRef.current = focusMode;
+      const scrollEl = scrollRef.current;
+      if (scrollEl) {
+        if (scrollEl.scrollTop <= 2) {
+          scrollAnchorRef.current = { atTop: true, index: 0, viewportTop: 0 };
+        } else {
+          const scrollRect = scrollEl.getBoundingClientRect();
+          const children = Array.from(editor?.view.dom.children ?? []) as HTMLElement[];
+          let targetIndex = 0;
+          let targetTop = 0;
+          for (let i = 0; i < children.length; i += 1) {
+            const rect = children[i].getBoundingClientRect();
+            if (rect.bottom > scrollRect.top + 8) {
+              targetIndex = i;
+              targetTop = rect.top;
+              break;
+            }
+          }
+          scrollAnchorRef.current = { atTop: false, index: targetIndex, viewportTop: targetTop };
+        }
+      }
+      const nextState = transitionReadingMode({
+        nextReading: next,
+        currentReading: reading,
+        currentFocusMode: focusMode,
+        focusBeforeReading: focusBeforeReadingRef.current,
+        isPhone,
+      });
+      focusBeforeReadingRef.current = nextState.focusBeforeReading;
       setHasToggledReading(true);
-      setReading(next);
-      setFocusMode(next ? true : focusBeforeReadingRef.current && !isPhone);
-      window.dispatchEvent(new CustomEvent("sl:note-reading-state", { detail: next }));
+      setReading(nextState.reading);
+      setFocusMode(nextState.focusMode);
+      window.dispatchEvent(new CustomEvent("sl:note-reading-state", { detail: nextState.reading }));
       try {
-        window.localStorage.setItem("sl:note-reading", next ? "1" : "0");
+        window.localStorage.setItem("sl:note-reading", nextState.reading ? "1" : "0");
       } catch {
         // storage can be blocked: the choice just is not remembered
       }
     },
-    [focusMode, isPhone, reading, setFocusMode, setReading, setHasToggledReading]
+    [editor, focusMode, isPhone, reading, setFocusMode, setReading, setHasToggledReading]
   );
+
+  // Preserve the reader's scroll position across Read <-> Edit layout transitions.
+  React.useLayoutEffect(() => {
+    const anchor = scrollAnchorRef.current;
+    const scrollEl = scrollRef.current;
+    if (!anchor || !scrollEl) return;
+    scrollAnchorRef.current = null;
+    if (anchor.atTop) {
+      scrollEl.scrollTop = 0;
+      return;
+    }
+    const children = Array.from(editor?.view.dom.children ?? []) as HTMLElement[];
+    const target = children[anchor.index];
+    if (!target) return;
+    const newTop = target.getBoundingClientRect().top;
+    const delta = newTop - anchor.viewportTop;
+    if (Math.abs(delta) > 0.5) {
+      scrollEl.scrollTop += delta;
+    }
+  }, [reading, editor]);
+
+  // Keep ReadingBar mounted during its 200ms exit fade/slide, and briefly overlay closing edit chrome.
+  React.useEffect(() => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync mounted state with reading transitions
+      setReadingBarRendered(true);
+      if (hasToggledReading && !reduced) {
+        setEditChromeClosing(true);
+        const timer = window.setTimeout(() => setEditChromeClosing(false), 200);
+        return () => window.clearTimeout(timer);
+      }
+      setEditChromeClosing(false);
+      return;
+    }
+
+    setEditChromeClosing(false);
+    if (!readingBarRendered) return;
+    if (!hasToggledReading || reduced) {
+      setReadingBarRendered(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setReadingBarRendered(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [reading, hasToggledReading, readingBarRendered]);
 
   React.useEffect(() => {
     if (isPhone && focusMode && !reading) {
@@ -650,9 +742,66 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   // The editor is only editable when the page is ready, we are not reading, and this tab owns the lock.
   React.useEffect(() => {
     if (!editor || loadState.kind !== "ready") return;
-    editor.setEditable(!reading && readOnlyReason === null);
-    if (reading || readOnlyReason !== null) editor.commands.cancelPainter();
+    const canEdit = !reading && readOnlyReason === null;
+    editor.setEditable(canEdit);
+    if (!canEdit) {
+      editor.commands.cancelPainter();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- close insert dialog if page becomes non-editable
+      setInsertTemplateOpen(false);
+      setFindReplaceExpanded(false);
+    }
   }, [editor, reading, readOnlyReason, loadState.kind]);
+
+  const openFindPanel = React.useCallback(
+    (withReplace: boolean) => {
+      if (loadState.kind !== "ready" || !editor) return;
+      const allowReplace = !reading && readOnlyReason === null && editor.isEditable;
+      const { from, to, empty } = editor.state.selection;
+      let prefill: string | null = null;
+      if (!empty) {
+        const selected = editor.state.doc.textBetween(from, to, " ");
+        if (selected.trim().length > 0 && !selected.includes("\n") && selected.length <= 200) {
+          prefill = selected;
+        }
+      }
+      setFindPrefill(prefill);
+      setFindFocusTick((n) => n + 1);
+      setFindReplaceExpanded(allowReplace && withReplace);
+      setFindOpen(true);
+    },
+    [
+      loadState.kind,
+      editor,
+      reading,
+      readOnlyReason,
+      setFindPrefill,
+      setFindFocusTick,
+      setFindReplaceExpanded,
+      setFindOpen,
+    ],
+  );
+
+  const closeFindPanel = React.useCallback(() => {
+    setFindOpen(false);
+    setFindPrefill(null);
+    editor?.commands.clear();
+    editor?.commands.focus();
+  }, [editor, setFindOpen, setFindPrefill]);
+
+  React.useEffect(() => {
+    const onOpenReplace = () => openFindPanel(true);
+    window.addEventListener("sl:note-find-replace", onOpenReplace);
+    return () => window.removeEventListener("sl:note-find-replace", onOpenReplace);
+  }, [openFindPanel]);
+
+  React.useEffect(() => {
+    const openInsertTemplate = () => {
+      if (reading || readOnlyReason !== null || loadState.kind !== "ready" || !editor?.isEditable) return;
+      setInsertTemplateOpen(true);
+    };
+    window.addEventListener("sl:open-insert-template", openInsertTemplate);
+    return () => window.removeEventListener("sl:open-insert-template", openInsertTemplate);
+  }, [reading, readOnlyReason, loadState.kind, editor]);
 
   // Recover automatically if the other tab closed/crashed without delivering a broadcast.
   React.useEffect(() => {
@@ -730,15 +879,35 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     [setFocusMode],
   );
 
-  // Alt+R toggles reading; Escape leaves it (or focus mode).
+  // Find/Replace (Ctrl/Cmd+F, Ctrl+H, Cmd+Alt+F), Alt+R (reading), Escape (find first, then reading/focus).
   React.useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (
         document.querySelector(
           '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-menu-content], [data-radix-popover-content]',
         )
       ) return;
-      if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "r" || event.key === "R")) {
+      const lower = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && lower === "f") {
+        event.preventDefault();
+        openFindPanel(false);
+        return;
+      }
+      if (
+        (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && lower === "h") ||
+        ((event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey && lower === "f")
+      ) {
+        event.preventDefault();
+        openFindPanel(true);
+        return;
+      }
+      if (event.key === "Escape" && findOpen) {
+        event.preventDefault();
+        closeFindPanel();
+        return;
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && lower === "r") {
         event.preventDefault();
         applyReading(!reading);
       } else if (event.key === "Escape" && reading) {
@@ -751,7 +920,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [reading, applyReading, focusMode, setFocusMode]);
+  }, [reading, applyReading, focusMode, setFocusMode, findOpen, openFindPanel, closeFindPanel]);
 
   // Ctrl/Cmd+S flushes the controller (the manual save now lives here).
   React.useEffect(() => {
@@ -980,6 +1149,53 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     }
   };
 
+  const handleApplyTemplate = async ({
+    name,
+    content,
+    placement,
+  }: {
+    name: string;
+    content: unknown;
+    placement: TemplatePlacement;
+  }): Promise<boolean> => {
+    if (!editor || reading || readOnlyReason !== null || !editor.isEditable) return false;
+    let tr: ReturnType<typeof buildApplyTemplateTransaction>;
+    try {
+      tr = buildApplyTemplateTransaction(editor.state, content, placement);
+    } catch {
+      toast.error("This template could not be inserted into the page.");
+      return false;
+    }
+    if (!tr) {
+      toast.error("This template is empty.");
+      return false;
+    }
+
+    const nextJson = tr.doc.toJSON();
+    const encoded = await encodeBody(nextJson);
+    const storedBytes = estimateEnvelopeBytes(encoded.b.length);
+    if (storedBytes > LIMITS.hard) {
+      toast.error("This page would exceed the 5 MB limit; split it into smaller pages.");
+      return false;
+    }
+
+    const wasEmpty = isNoteDocEmpty(editor.state.doc);
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+
+    if (wasEmpty) {
+      const nextTitle = resolveAppliedPageTitle(titleRef.current, name);
+      if (nextTitle !== titleRef.current) {
+        setTitle(nextTitle);
+        void savePageText(uid, pageId, { title: nextTitle }).catch(() => {
+          setTitle(info?.title ?? "Untitled");
+        });
+      }
+    }
+    toast.success(`Inserted “${name}”`);
+    return true;
+  };
+
   const moveBackToFirebase = async () => {
     if (!editor || !controllerRef.current) return;
     setRestoring(true);
@@ -1103,9 +1319,25 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
     }
   };
 
+  const findPanelNode = (
+    <FindReplacePanel
+      editor={editor}
+      scrollRef={scrollRef}
+      open={findOpen}
+      replaceExpanded={findReplaceExpanded}
+      onReplaceExpandedChange={setFindReplaceExpanded}
+      canReplace={!reading && readOnlyReason === null && editor.isEditable}
+      focusTick={findFocusTick}
+      prefillQuery={findPrefill}
+      onClose={closeFindPanel}
+    />
+  );
+
+  const readingBarMounted = reading || readingBarRendered;
+
   return (
     <div
-      className="note-surface page-enter-fade flex h-full min-w-0 flex-col"
+      className="note-surface page-enter-fade relative flex h-full min-w-0 flex-col"
       data-note-bg={prefs.noteBg}
       data-note-width={prefs.noteWidth}
       data-note-font={prefs.noteFont}
@@ -1113,8 +1345,15 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       data-painting={!reading && painterInfo.armed ? "true" : undefined}
       style={{ "--note-reading-scale": fontScale / 100 } as React.CSSProperties}
     >
-      {reading && (
-        <div className="print:hidden">
+      {readingBarMounted && (
+        <div
+          inert={!reading || undefined}
+          aria-hidden={!reading || undefined}
+          className={cn(
+            "absolute inset-x-0 top-[var(--app-header-offset)] z-30 print:hidden",
+            !reading && "pointer-events-none",
+          )}
+        >
           <ReadingBar
             title={title}
             progress={progress}
@@ -1122,8 +1361,31 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             onFontScale={setFontScale}
             onCopyWholeNote={() => void handleCopyWholeNote()}
             copyDisabled={loadState.kind !== "ready"}
+            findOpen={findOpen}
+            onToggleFind={() => {
+              if (findOpen) closeFindPanel();
+              else openFindPanel(false);
+            }}
+            state={hasToggledReading ? (reading ? "open" : "closing") : undefined}
             onExit={() => applyReading(false)}
-          />
+          >
+            {reading ? findPanelNode : null}
+          </ReadingBar>
+        </div>
+      )}
+      {reading && editChromeClosing && (
+        <div
+          aria-hidden="true"
+          inert
+          data-state="closing"
+          className="sl-switch-bar pointer-events-none absolute inset-x-0 top-[var(--app-header-offset)] z-25 border-b border-border bg-card/95 backdrop-blur-sm print:hidden"
+        >
+          <div className="note-column-header py-2">
+            <p className="truncate text-lg font-semibold text-foreground">{title || "Untitled"}</p>
+          </div>
+          {readOnlyReason === null && (
+            <div className="h-10 border-t border-border bg-card/90" />
+          )}
         </div>
       )}
       {focusMode && !reading && (
@@ -1216,7 +1478,10 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           className="note-scroll relative min-w-0 flex-1 overflow-auto overscroll-y-contain [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
         >
       {!reading && (
-      <div className="page-enter-fade border-b border-border print:hidden">
+      <div
+        data-state={hasToggledReading ? "open" : undefined}
+        className={cn(hasToggledReading && "sl-switch-bar", "border-b border-border print:hidden")}
+      >
       <div className={cn("note-column-header py-2", focusMode && "md:pr-44")}>
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
@@ -1322,11 +1587,11 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               </div>
             </PopoverContent>
           </Popover>
-          <AppTooltip label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}>
+          <AppTooltip label={focusMode ? "Exit focus mode (Esc)" : "Focus: write without distractions"}>
             <button
               type="button"
               onClick={() => setFocusMode(!focusMode)}
-              aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus mode"}
+              aria-label={focusMode ? "Exit focus mode (Esc)" : "Focus: write without distractions"}
               aria-pressed={focusMode}
               className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground max-md:hidden"
             >
@@ -1334,12 +1599,12 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               <span className="hidden lg:inline">{focusMode ? "Exit focus" : "Focus"}</span>
             </button>
           </AppTooltip>
-          <AppTooltip label="Reading mode (Alt+R)">
+          <AppTooltip label="Read: no editing (Alt+R)">
             <button
               type="button"
               onClick={() => applyReading(true)}
               disabled={loadState.kind !== "ready"}
-              aria-label="Reading mode (Alt+R)"
+              aria-label="Read: no editing (Alt+R)"
               className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
               <BookOpen className="h-4 w-4" />
@@ -1408,6 +1673,15 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
                 disabled={loadState.kind !== "ready"}
               />
               <DropdownMenuSeparator />
+              {!reading && readOnlyReason === null && editor.isEditable && loadState.kind === "ready" && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    window.setTimeout(() => setInsertTemplateOpen(true), 0);
+                  }}
+                >
+                  <LayoutTemplate className="h-4 w-4" aria-hidden /> Insert template
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => {
                   setTemplateName(title);
@@ -1509,7 +1783,23 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         </div>
       )}
 
-      {!reading && readOnlyReason === null && <EditorToolbar editor={editor} />}
+      {!reading && readOnlyReason === null ? (
+        <EditorToolbar
+          editor={editor}
+          findOpen={findOpen}
+          switchState={hasToggledReading ? "open" : undefined}
+          onToggleFind={() => {
+            if (findOpen) closeFindPanel();
+            else openFindPanel(false);
+          }}
+        >
+          {findPanelNode}
+        </EditorToolbar>
+      ) : !reading && readOnlyReason !== null ? (
+        <div className="sticky top-[var(--app-header-offset)] z-20 print:hidden">
+          {findPanelNode}
+        </div>
+      ) : null}
 
       {!reading && painterInfo.armed && (
         <div
@@ -1664,6 +1954,15 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <TemplatesDialog
+        uid={uid}
+        open={insertTemplateOpen}
+        onOpenChange={setInsertTemplateOpen}
+        mode="apply-to-page"
+        pageIsEmpty={isNoteDocEmpty(editor.state.doc)}
+        onApplyTemplate={handleApplyTemplate}
+      />
 
       <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
         <DialogContent className="max-w-sm">

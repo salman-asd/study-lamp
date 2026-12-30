@@ -7,6 +7,7 @@ import { askForUrl } from "@/lib/notes/urlPrompt";
 import {
   clampFloatingPosition,
   getPinnedToolbarPosition,
+  isVisibleChromeElement,
   setPinnedToolbarPosition,
   TOOLBAR_DOCK_CHANGED_EVENT,
   TOOLBAR_POSITION_OPTIONS,
@@ -57,10 +58,10 @@ const POSITION_ICONS: Record<NoteToolbarPosition, React.ComponentType<{ classNam
 function visiblePhoneNoteBarHeight(viewportTop: number, viewportHeight: number): number {
   if (typeof document === "undefined") return 0;
   const navEl = document.querySelector<HTMLElement>('[data-chrome-bar="note-nav"]');
-  if (!navEl || navEl.getAttribute("data-chrome-inert") === "true") return 0;
+  if (!isVisibleChromeElement(navEl)) return 0;
   const rect = navEl.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return 0;
   const viewportBottom = viewportTop + viewportHeight;
+  if (rect.top >= viewportBottom) return 0;
   return Math.max(0, Math.round(viewportBottom - rect.top));
 }
 
@@ -75,6 +76,7 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
   const [pinnedPos, setPinnedPos] = React.useState<Point | null>(() => getPinnedToolbarPosition());
   const [viewport, setViewport] = React.useState<ViewportBox>({ left: 0, top: 0, width: 0, height: 0 });
   const [barSize, setBarSize] = React.useState({ width: 0, height: 0 });
+  const [navVersion, setNavVersion] = React.useState(0);
   const [announcement, setAnnouncement] = React.useState("");
   const [moveOpen, setMoveOpen] = React.useState(false);
 
@@ -112,15 +114,33 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     const vv = window.visualViewport;
     vv?.addEventListener("resize", sync);
     vv?.addEventListener("scroll", sync);
+    const onBarChange = () => {
+      sync();
+      setNavVersion((n) => n + 1);
+    };
+    const navEl = document.querySelector<HTMLElement>('[data-chrome-bar="note-nav"]');
+    const navObserver =
+      navEl && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(onBarChange)
+        : null;
+    if (navEl && navObserver) {
+      navObserver.observe(navEl, {
+        attributes: true,
+        attributeFilter: ["inert", "data-chrome-inert", "data-chrome-hidden", "aria-hidden"],
+      });
+    }
     window.addEventListener("resize", sync);
     window.addEventListener("orientationchange", sync);
-    window.addEventListener("animationend", sync);
+    window.addEventListener("animationend", onBarChange);
+    window.addEventListener("transitionend", onBarChange);
     return () => {
       vv?.removeEventListener("resize", sync);
       vv?.removeEventListener("scroll", sync);
       window.removeEventListener("resize", sync);
       window.removeEventListener("orientationchange", sync);
-      window.removeEventListener("animationend", sync);
+      window.removeEventListener("animationend", onBarChange);
+      window.removeEventListener("transitionend", onBarChange);
+      navObserver?.disconnect();
     };
   }, [visible]);
 
@@ -147,7 +167,7 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
       document.documentElement.style.removeProperty("--note-dock-height");
       window.dispatchEvent(new Event(TOOLBAR_DOCK_CHANGED_EVENT));
     };
-  }, [visible, resolved, barSize.height, viewport.top, viewport.height, viewport.width]);
+  }, [visible, resolved, barSize.height, viewport.top, viewport.height, viewport.width, navVersion]);
 
   const currentViewport = React.useCallback((): ViewportBox => {
     if (viewport.width > 0 && viewport.height > 0) return viewport;
@@ -197,7 +217,7 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     el.style.top = `${clamped.y}px`;
     el.style.width = "";
     posRef.current = clamped;
-  }, [visible, docked, resolved, anchor.x, anchor.y, dragPos, pinnedPos, viewport, barSize, compact, currentViewport]);
+  }, [visible, docked, resolved, anchor.x, anchor.y, dragPos, pinnedPos, viewport, barSize, compact, currentViewport, navVersion]);
 
   React.useEffect(() => {
     if (!editor) return;

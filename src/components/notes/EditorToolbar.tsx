@@ -29,6 +29,7 @@ import {
   Palette,
   Quote,
   Redo2,
+  Search,
   SquareCode,
   Strikethrough,
   Table as TableIcon,
@@ -80,21 +81,30 @@ function useToolbarScroll(ref: React.RefObject<HTMLDivElement | null>) {
       el.dataset.fadeStart = String(el.scrollLeft > 1);
       el.dataset.fadeEnd = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
     };
+    let rafId: number | null = null;
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        update();
+      });
+    };
     const onWheel = (event: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
       event.preventDefault();
       el.scrollLeft += event.deltaY;
     };
     update();
-    el.addEventListener("scroll", update, { passive: true });
+    el.addEventListener("scroll", scheduleUpdate, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: false });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdate);
     if (observer) {
       observer.observe(el);
       Array.from(el.children).forEach((child) => observer.observe(child));
     }
     return () => {
-      el.removeEventListener("scroll", update);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      el.removeEventListener("scroll", scheduleUpdate);
       el.removeEventListener("wheel", onWheel);
       observer?.disconnect();
     };
@@ -146,10 +156,14 @@ const ALIGN_ICONS = {
 
 export interface EditorToolbarProps {
   editor: Editor;
+  findOpen?: boolean;
+  onToggleFind?: () => void;
+  switchState?: "open" | "closing";
+  children?: React.ReactNode;
 }
 
 /** Formatting tools only. Save, reading mode, appearance and counts live in the page header. */
-export function EditorToolbar({ editor }: EditorToolbarProps) {
+export function EditorToolbar({ editor, findOpen = false, onToggleFind, switchState, children }: EditorToolbarProps) {
   useEditorRender(editor);
   const blockLabel = activeBlockLabel(editor);
   const alignment = activeAlignment(editor);
@@ -162,7 +176,11 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
   return (
     <div
       ref={toolbarRef}
-      className="note-toolbar page-enter-fade sticky top-[var(--app-header-offset)] z-20 w-full print:hidden"
+      data-state={switchState}
+      className={cn(
+        "note-toolbar sticky top-[var(--app-header-offset)] z-20 w-full print:hidden",
+        switchState ? "sl-switch-bar" : "page-enter-fade",
+      )}
       data-note-toolbar
     >
       <div className="note-toolbar-surface flex w-full items-center">
@@ -364,8 +382,21 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
         </ToolButton>
         <ClearFormattingControl editor={editor} />
         <FormatPainterControl editor={editor} disabled={!editor.isEditable} />
+        {onToggleFind && (
+          <>
+            <Divider />
+            <ToolButton
+              label="Find and replace (Ctrl/Cmd+F)"
+              active={findOpen}
+              onClick={onToggleFind}
+            >
+              <Search className="h-4 w-4" />
+            </ToolButton>
+          </>
+        )}
       </div>
       </div>
+      {children}
     </div>
   );
 }

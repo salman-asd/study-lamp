@@ -84,7 +84,7 @@ export function getSubtreeIds(pages: PageTreeFields[], pageId: string): string[]
   return result;
 }
 
-export function wouldExceedMaxPages(pages: PageTreeFields[], addCount = 1): boolean {
+export function wouldExceedMaxPages(pages: readonly unknown[], addCount = 1): boolean {
   return pages.length + addCount > MAX_PAGES;
 }
 

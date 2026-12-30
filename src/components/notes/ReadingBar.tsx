@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Copy, Minus, MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { Copy, Minus, MoreHorizontal, Pencil, Plus, Search } from "lucide-react";
 import { AppTooltip } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -19,6 +19,10 @@ export function ReadingBar({
   onFontScale,
   onCopyWholeNote,
   copyDisabled,
+  findOpen = false,
+  onToggleFind,
+  state,
+  children,
   onExit,
 }: {
   title: string;
@@ -27,10 +31,17 @@ export function ReadingBar({
   onFontScale: (value: number) => void;
   onCopyWholeNote?: () => void;
   copyDisabled?: boolean;
+  findOpen?: boolean;
+  onToggleFind?: () => void;
+  state?: "open" | "closing";
+  children?: React.ReactNode;
   onExit: () => void;
 }) {
   return (
-    <div className="page-enter-fade sticky top-[var(--app-header-offset)] z-30 border-b border-border bg-background/90 backdrop-blur">
+    <div
+      data-state={state}
+      className="sl-switch-bar border-b border-border bg-background/95 backdrop-blur"
+    >
       <div className="mx-auto flex max-w-4xl items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <AppTooltip label={title}>
           <p className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -61,6 +72,19 @@ export function ReadingBar({
         <div className="hidden items-center gap-2 sm:flex">
           <NotePaletteDots compact />
         </div>
+        {onToggleFind && (
+          <AppTooltip label="Find in note (Ctrl/Cmd+F)">
+            <button
+              type="button"
+              onClick={onToggleFind}
+              aria-label="Find in note"
+              aria-pressed={findOpen}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <Search className="h-4 w-4" aria-hidden />
+            </button>
+          </AppTooltip>
+        )}
         {onCopyWholeNote && (
           <DropdownMenu>
             <AppTooltip label="Note menu">
@@ -95,6 +119,7 @@ export function ReadingBar({
         <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${Math.round(progress)}%` }} />
       </div>
       <div className="sr-only" role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} />
+      {children}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { AppTooltip } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { SLASH_GROUPS, filterCommands, type SlashCommandDef } from "@/lib/notes/slashCommands";
-import { TOOLBAR_DOCK_CHANGED_EVENT } from "@/lib/notes/toolbarPosition";
+import { isVisibleChromeElement, TOOLBAR_DOCK_CHANGED_EVENT } from "@/lib/notes/toolbarPosition";
 import {
   computePlusButtonPosition,
   type PlusButtonLayoutResult,
@@ -39,12 +39,7 @@ function findScrollContainer(editorDom: HTMLElement): HTMLElement {
 }
 
 function isElementVisible(el: HTMLElement | null): el is HTMLElement {
-  if (!el) return false;
-  if (el.getAttribute("data-chrome-inert") === "true") return false;
-  const style = getComputedStyle(el);
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  const rect = el.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0;
+  return isVisibleChromeElement(el);
 }
 
 function measureBlockBounds(
@@ -326,6 +321,19 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
     window.visualViewport?.addEventListener("scroll", scheduleUpdate);
     window.addEventListener(TOOLBAR_DOCK_CHANGED_EVENT, scheduleUpdate);
     window.addEventListener("animationend", scheduleUpdate);
+    window.addEventListener("transitionend", scheduleUpdate);
+
+    const navEl = document.querySelector<HTMLElement>('[data-chrome-bar="note-nav"]');
+    const navObserver =
+      navEl && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(scheduleUpdate)
+        : null;
+    if (navEl && navObserver) {
+      navObserver.observe(navEl, {
+        attributes: true,
+        attributeFilter: ["inert", "data-chrome-inert", "data-chrome-hidden", "aria-hidden"],
+      });
+    }
 
     const scrollContainer = findScrollContainer(editor.view.dom);
     const resizeObserver =
@@ -345,6 +353,8 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
       window.visualViewport?.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener(TOOLBAR_DOCK_CHANGED_EVENT, scheduleUpdate);
       window.removeEventListener("animationend", scheduleUpdate);
+      window.removeEventListener("transitionend", scheduleUpdate);
+      navObserver?.disconnect();
       resizeObserver?.disconnect();
     };
   }, [editor, computeAndApply, scheduleUpdate]);

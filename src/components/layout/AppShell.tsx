@@ -109,18 +109,31 @@ function AppShellInner({
       return;
     }
     const sync = () => {
-      const open = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-note-toolbar] [aria-expanded='true']"),
-      ).some((element) => element.getAttribute("aria-expanded") === "true");
+      const open =
+        Array.from(
+          document.querySelectorAll<HTMLElement>("[data-note-toolbar] [aria-expanded='true']"),
+        ).some((element) => element.getAttribute("aria-expanded") === "true") ||
+        Boolean(document.querySelector("[data-note-find-open='true']"));
       setToolbarMenuOpen(open);
     };
     sync();
     const observer = new MutationObserver((mutations) => {
-      if (mutations.some((m) => m.target instanceof Element && Boolean(m.target.closest("[data-note-toolbar]")))) {
+      if (
+        mutations.some(
+          (m) =>
+            m.target instanceof Element &&
+            (Boolean(m.target.closest("[data-note-toolbar]")) ||
+              m.target.hasAttribute("data-note-find-panel")),
+        )
+      ) {
         sync();
       }
     });
-    observer.observe(document.body, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["aria-expanded", "data-note-find-open"],
+      subtree: true,
+    });
     return () => observer.disconnect();
   }, [flush]);
   const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden, {
@@ -220,11 +233,15 @@ function AppShellInner({
     <div className="flex h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-hidden print:block print:h-auto print:overflow-visible">
       <div className="contents print:hidden">
         <RouteProgressBar />
-        {!chromeHidden && (
-          <React.Suspense fallback={null}>
-            <Sidebar mobileOpen={mobileOpen} onClose={closeMenu} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
-          </React.Suspense>
-        )}
+        <React.Suspense fallback={null}>
+          <Sidebar
+            mobileOpen={mobileOpen}
+            onClose={closeMenu}
+            collapsed={collapsed}
+            onToggleCollapsed={toggleCollapsed}
+            hidden={chromeHidden}
+          />
+        </React.Suspense>
       </div>
       <div className="relative flex min-w-0 flex-1 flex-col print:block print:overflow-visible">
         <div className="contents print:hidden">

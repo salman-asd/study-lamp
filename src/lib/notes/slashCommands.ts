@@ -51,6 +51,20 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { id: "callout-danger", title: "Callout (danger)", description: "A red danger box", keywords: ["callout", "danger", "error"], group: "Insert", icon: "🚫", run: (e) => e.chain().focus().setCallout({ tone: "danger", emoji: "🚫" }).run() },
   { id: "image", title: "Image (URL)", description: "Insert an https image", keywords: ["img", "picture"], group: "Insert", icon: "🖼", run: (e) => { void askForUrl("image").then((url) => { if (url) e.chain().focus().setImage({ src: url }).run(); }); } },
   { id: "link", title: "Link", description: "Link selected text", keywords: ["url", "hyperlink"], group: "Insert", icon: "🔗", run: (e) => { void askForUrl("link").then((url) => { if (url) e.chain().focus().setLink({ href: url }).run(); }); } },
+  {
+    id: "insert-template",
+    title: "Insert template",
+    description: "Insert a built-in or saved template",
+    keywords: ["template", "layout", "preset"],
+    group: "Insert",
+    icon: "📋",
+    canRun: (e) => e.isEditable,
+    run: () => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sl:open-insert-template"));
+      }
+    },
+  },
 ];
 
 export const SLASH_GROUPS: SlashGroup[] = ["Basic", "Lists", "Insert"];

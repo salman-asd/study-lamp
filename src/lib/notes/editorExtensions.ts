@@ -37,6 +37,7 @@ import {
   parseCodeBlockDimension,
 } from "./codeBlockLayout";
 import { FormatPainter } from "./formatPainter";
+import { FindReplace } from "./findReplace";
 import { TaskListProgress } from "./taskProgress";
 import { NoteTableCell, NoteTableHeader } from "./tableCells";
 import { sanitizeNoteColor } from "./noteColors";
@@ -315,6 +316,7 @@ export function createNoteExtensions() {
         toast.info(message);
       },
     }),
+    FindReplace,
     SlashCommand,
   ];
 }
