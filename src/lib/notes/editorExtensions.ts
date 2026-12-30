@@ -279,7 +279,10 @@ export function createNoteExtensions() {
         },
       },
     }),
-    Placeholder.configure({ placeholder: "Start writing… (type / for blocks)" }),
+    Placeholder.configure({
+      placeholder: "Start writing… (type / for blocks)",
+      includeChildren: true,
+    }),
     ResizableImage.configure({ HTMLAttributes: { class: "rounded-lg max-w-full h-auto" } }),
     NoteTable.configure({ resizable: true, cellMinWidth: 56, handleWidth: 6, lastColumnResizable: true }),
     NoteTableRow,

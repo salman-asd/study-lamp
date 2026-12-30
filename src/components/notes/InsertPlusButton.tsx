@@ -47,7 +47,12 @@ function isElementVisible(el: HTMLElement | null): el is HTMLElement {
   return rect.width > 0 && rect.height > 0;
 }
 
-function measureBlockBounds(editor: Editor, pos: number, fallback: { left: number; right: number }) {
+function measureBlockBounds(
+  editor: Editor,
+  pos: number,
+  fallback: { left: number; right: number },
+  mode: PlusButtonMode,
+) {
   try {
     const domAt = editor.view.domAtPos(pos);
     const baseEl = domAt.node instanceof Element ? domAt.node : domAt.node.parentElement;
@@ -70,7 +75,10 @@ function measureBlockBounds(editor: Editor, pos: number, fallback: { left: numbe
       ) {
         const rect = cur.getBoundingClientRect();
         left = Math.min(left, rect.left);
-        if (cur.matches('.callout, blockquote, div[data-type="details"], .tableWrapper')) {
+        if (
+          mode === "desktop" &&
+          cur.matches('.callout, blockquote, div[data-type="details"], .tableWrapper')
+        ) {
           right = Math.max(right, rect.right);
         }
       }
@@ -217,10 +225,15 @@ export function InsertPlusButton({ editor }: { editor: Editor }) {
         }
       }
 
-      const blockBounds = measureBlockBounds(editor, selection.from, {
-        left: coords.left,
-        right: coords.right,
-      });
+      const blockBounds = measureBlockBounds(
+        editor,
+        selection.from,
+        {
+          left: coords.left,
+          right: coords.right,
+        },
+        mode,
+      );
 
       const nextLayout = computePlusButtonPosition({
         mode,

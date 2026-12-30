@@ -155,12 +155,13 @@
   }
 }
 @media (max-width: 767.98px), (pointer: coarse) {
-  /* Reserve room on the right end of lines so the 32px/44px "+" button never covers text or placeholder. */
-  .note-surface:not([data-reading="true"]) .note-column {
-    padding-right: 0.5rem;
+  /* Equal side padding for title and text; reserve "+" room only on the current empty paragraph. */
+  .note-surface:not([data-reading="true"]) .note-column,
+  .note-surface:not([data-reading="true"]) .note-column-header {
+    padding-inline: 1rem;
   }
-  .note-surface:not([data-reading="true"]) .note-content {
-    padding-right: 2.5rem;
+  .note-surface:not([data-reading="true"]) .note-content p.is-empty {
+    margin-right: 2.75rem;
   }
 }
 .note-surface[data-note-width="narrow"] .note-column,
@@ -972,8 +973,8 @@ html.note-code-resizing * {
 
 /* ── Selection, placeholder, plus button ─────────────────────────────────── */
 .note-content ::selection { background: hsl(var(--primary) / 0.22); }
-.note-content p.is-editor-empty:first-child::before,
-.note-content p.is-empty::before {
+.note-content > p.is-editor-empty:first-child::before,
+.note-content > p.is-empty::before {
   content: attr(data-placeholder);
   color: hsl(var(--muted-foreground) / 0.7);
   float: left;

@@ -47,32 +47,56 @@ describe("plusButtonPosition", () => {
   });
 
   it("places a 32px visible / 44px tap button at the right end on compact/touch viewports (320px and 390px)", () => {
-    // 320px phone: .note-column padding-left 20px, padding-right 8px; .note-content padding-right 40px -> text ends at 272
+    // 320px phone: .note-column padding-inline 16px (1rem); current empty p has margin-right 44px (2.75rem) -> p ends at 260
     const phone320 = computePlusButtonPosition({
       mode: "compact",
       line: { top: 180, bottom: 208 },
-      blockBounds: { left: 20, right: 272 },
+      blockBounds: { left: 16, right: 260 },
       visibleArea: { left: 0, top: 88, right: 320, bottom: 560 },
     });
     assert.ok(phone320);
     assert.equal(phone320.visibleSize, COMPACT_VISIBLE_SIZE);
     assert.equal(phone320.tapSize, COMPACT_TAP_SIZE);
-    assert.equal(phone320.visibleLeft, 276);
-    assert.equal(phone320.left, 270);
-    assert.ok(phone320.visibleLeft > 272, "must not cover text or placeholder");
+    assert.equal(phone320.visibleLeft, 264);
+    assert.equal(phone320.left, 258);
+    assert.ok(phone320.visibleLeft > 260, "must not cover text or placeholder");
     assert.ok(phone320.visibleLeft + phone320.visibleSize <= 318);
     assert.ok(phone320.left >= 0 && phone320.left + phone320.tapSize <= 320);
 
-    // 390px phone
+    // 390px phone: 390 - 16 - 44 = 330
     const phone390 = computePlusButtonPosition({
       mode: "compact",
       line: { top: 180, bottom: 208 },
-      blockBounds: { left: 20, right: 342 },
+      blockBounds: { left: 16, right: 330 },
       visibleArea: { left: 0, top: 88, right: 390, bottom: 700 },
     });
     assert.ok(phone390);
-    assert.equal(phone390.visibleLeft, 346);
+    assert.equal(phone390.visibleLeft, 334);
     assert.ok(phone390.left + phone390.tapSize <= 390);
+  });
+
+  it("places the button inside an empty callout line at 320px using the paragraph's own right edge", () => {
+    // 320px phone: 16px column padding + 1px border + 16px callout right padding + 44px p.is-empty margin-right -> p ends at 243
+    const calloutLine = computePlusButtonPosition({
+      mode: "compact",
+      line: { top: 180, bottom: 208 },
+      blockBounds: { left: 59, right: 243 },
+      visibleArea: { left: 0, top: 88, right: 320, bottom: 560 },
+    });
+    assert.ok(calloutLine);
+    assert.equal(calloutLine.visibleLeft, 247);
+    assert.equal(calloutLine.left, 241);
+    assert.ok(calloutLine.visibleLeft + calloutLine.visibleSize <= 318);
+    assert.ok(calloutLine.left >= 0 && calloutLine.left + calloutLine.tapSize <= 320);
+
+    // Widening right to the callout wrapper edge (320 - 16 = 304) would push the button off-screen and hide it.
+    const widened = computePlusButtonPosition({
+      mode: "compact",
+      line: { top: 180, bottom: 208 },
+      blockBounds: { left: 16, right: 304 },
+      visibleArea: { left: 0, top: 88, right: 320, bottom: 560 },
+    });
+    assert.equal(widened, null);
   });
 
   it("hides when overlapping floating toolbars or mobile nav/fab", () => {

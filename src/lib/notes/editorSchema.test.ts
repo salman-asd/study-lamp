@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { getSchema } from "@tiptap/core";
+import { getSchema, type Extension } from "@tiptap/core";
+import { EditorState, TextSelection, type Plugin } from "@tiptap/pm/state";
+import { DecorationSet } from "@tiptap/pm/view";
 
 import { createNoteExtensions } from "./editorExtensions";
 import { decodeBody, encodeBody } from "./crypto";
@@ -134,5 +136,48 @@ describe("note editor schema (B3)", () => {
     assert.match(noteToMarkdown(json), /```sql\nselect\n  a,\n  b\nfrom\n  t\n```/);
     assert.match(noteToHtmlDocument(json), /<pre><code>select\n  a,\n  b\nfrom\n  t<\/code><\/pre>/);
     assert.match(noteToJson(json), /"originalCode": "select a,b from t"/);
+  });
+
+  it("applies .is-empty only to the current empty paragraph, including inside nested blocks", () => {
+    const extensions = createNoteExtensions();
+    const placeholderExt = extensions.find((ext) => ext.name === "placeholder") as
+      | Extension<{ showOnlyCurrent: boolean; includeChildren: boolean }>
+      | undefined;
+    assert.ok(placeholderExt, "missing placeholder extension");
+    assert.equal(placeholderExt.options.showOnlyCurrent, true);
+    assert.equal(placeholderExt.options.includeChildren, true);
+
+    const addPlugins = placeholderExt.config.addProseMirrorPlugins as
+      | ((this: { editor: unknown; options: unknown }) => Plugin[])
+      | undefined;
+    assert.equal(typeof addPlugins, "function");
+    const plugins = addPlugins!.call({
+      editor: { isEditable: true, isEmpty: false },
+      options: placeholderExt.options,
+    });
+    assert.equal(plugins.length, 1);
+    const decorationsFn = plugins[0].props.decorations;
+    assert.equal(typeof decorationsFn, "function");
+
+    const doc = schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        { type: "paragraph" },
+        { type: "callout", content: [{ type: "paragraph" }] },
+        { type: "paragraph" },
+      ],
+    });
+    // Cursor inside the callout's empty paragraph: doc(0) -> p(0..2) -> callout(2..6, child p at 3..5) -> p(6..8).
+    const insideCalloutState = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, 4),
+      plugins,
+    });
+    const decos = decorationsFn!.call(plugins[0], insideCalloutState);
+    assert.ok(decos instanceof DecorationSet);
+    const found = decos.find();
+    assert.equal(found.length, 1);
+    assert.equal(found[0].from, 3);
+    assert.equal(found[0].to, 5);
   });
 });
