@@ -146,10 +146,14 @@ export function SelectionToolbar({ editor }: { editor: Editor | null }) {
     const el = barRef.current;
     if (!visible || !el) return;
     if (docked) {
+      const phoneBarHeight = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--note-phone-bar-height"),
+      );
+      const bottomInset = Number.isFinite(phoneBarHeight) && phoneBarHeight > 0 ? phoneBarHeight : 0;
       el.style.top =
         resolved === "top"
           ? `${Math.max(0, viewport.top)}px`
-          : `${Math.max(viewport.top, viewport.top + viewport.height - (barSize.height || el.offsetHeight))}px`;
+          : `${Math.max(viewport.top, viewport.top + viewport.height - (barSize.height || el.offsetHeight) - bottomInset)}px`;
       el.style.left = `${Math.max(0, viewport.left)}px`;
       el.style.width = `${viewport.width || window.innerWidth}px`;
       return;

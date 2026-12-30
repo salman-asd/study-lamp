@@ -5,7 +5,6 @@ import { Sidebar } from "./Sidebar";
 // The top header was replaced by the sidebar footer (SidebarFooter). Kept for reference:
 // import { Header } from "./Header";
 import { QuickActions } from "./QuickActions";
-import { MobileMenuButton } from "./MobileMenuButton";
 import { useScrollRestoration } from "./useScrollRestoration";
 import { RouteProgressBar } from "./RouteProgressBar";
 import { AppChromeProvider, useAppChrome } from "./AppChromeContext";
@@ -78,7 +77,14 @@ function AppShellInner({
   flush: boolean;
 }) {
   const collapsed = React.useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-  const { focusMode: requestedFocus, headerSlot, setHeaderSlot, bottomNavHidden } = useAppChrome();
+  const {
+    focusMode: requestedFocus,
+    headerSlot,
+    setHeaderSlot,
+    bottomNavHidden,
+    scrollElement,
+    noteNavElement,
+  } = useAppChrome();
   const chromeHidden = focusMode || requestedFocus;
   const bottomNavVisible = !chromeHidden && !bottomNavHidden;
   const mainRef = useScrollRestoration<HTMLElement>();
@@ -87,12 +93,27 @@ function AppShellInner({
   const { openState: plusMenuOpen } = useCreateSheet();
   const [navEl, setNavEl] = React.useState<HTMLElement | null>(null);
   const [fabEl, setFabEl] = React.useState<HTMLButtonElement | null>(null);
+  const [toolbarMenuOpen, setToolbarMenuOpen] = React.useState(false);
+  React.useEffect(() => {
+    const sync = () => {
+      const open = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-note-toolbar] [aria-expanded='true']"),
+      ).some((element) => element.getAttribute("aria-expanded") === "true");
+      setToolbarMenuOpen(open);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
+    return () => observer.disconnect();
+  }, []);
   const { hidden: autoHidden } = useAutoHideChrome(mainRef, phone && !chromeHidden, {
     headerEl: headerSlot,
     navEl,
     fabEl,
-    freezeOpen: plusMenuOpen,
+    freezeOpen: plusMenuOpen || toolbarMenuOpen,
     bottomHidden: phone && keyboardOpen,
+    scrollElement,
+    extraBarEl: noteNavElement,
   });
   const titleBarShifted = phone && !chromeHidden && autoHidden;
   const bottomBarShifted = titleBarShifted || (phone && keyboardOpen);
@@ -178,12 +199,6 @@ function AppShellInner({
           {/* {!chromeHidden && <Header onMenuClick={openMenu} onSearch={onSearch} />} */}
           {!chromeHidden && <VerifyEmailBanner />}
         </div>
-        {flush && !chromeHidden && (
-          <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 md:hidden print:hidden">
-            <MobileMenuButton />
-            <span className="font-display text-lg font-semibold leading-8">Note</span>
-          </div>
-        )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {!flush && !chromeHidden && (
             <div
