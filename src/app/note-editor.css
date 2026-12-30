@@ -169,6 +169,62 @@
 .note-surface[data-note-width="wide"] .note-column,
 .note-surface[data-note-width="wide"] .note-column-header { max-width: 68rem; }
 
+/* Hide only the note editor's native scrollbar so NoteScrollThumb renders the track below the toolbar. */
+.note-scroll {
+  scrollbar-width: none;
+}
+.note-scroll::-webkit-scrollbar {
+  display: none;
+}
+.note-scroll-thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 15;
+  width: 24px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 160ms ease-out;
+}
+.note-scroll-thumb[data-visible="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.note-scroll-thumb[data-visible="false"] {
+  transition-duration: 320ms;
+}
+.note-scroll-thumb-pill {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 4px;
+  height: 100%;
+  border-radius: 9999px;
+  background-color: hsl(var(--muted-foreground) / 0.36);
+  transition: background-color 150ms ease-out;
+}
+.note-scroll-thumb:hover .note-scroll-thumb-pill {
+  background-color: hsl(var(--muted-foreground) / 0.62);
+}
+.note-scroll-thumb[data-dragging="true"] .note-scroll-thumb-pill {
+  background-color: hsl(var(--primary) / 0.72);
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-scroll-thumb,
+  .note-scroll-thumb-pill {
+    transition: none;
+  }
+}
+@media print {
+  .note-scroll-thumb {
+    display: none !important;
+  }
+}
+
 /* The editing toolbar: always 100% opaque so scrolled note content never bleeds through,
    with a smooth visual dock transition when stuck at the top of the scroll container. */
 .note-toolbar {

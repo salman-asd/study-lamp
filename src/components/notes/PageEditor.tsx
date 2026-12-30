@@ -45,6 +45,7 @@ import { TableAddHandles } from "./TableAddHandles";
 import { TableRowResizeHandle } from "./TableRowResizeHandle";
 import { ReadingBar } from "./ReadingBar";
 import { OutlineRail } from "./OutlineRail";
+import { NoteScrollThumb } from "./NoteScrollThumb";
 import { NoteStatusBar } from "./NoteStatusBar";
 import { NoteAppearanceDialog } from "./NoteAppearanceMenu";
 import { useAppChrome } from "@/components/layout/AppChromeContext";
@@ -1148,6 +1149,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       {/* Header and formatting toolbar scroll with the note; the toolbar sticks to the top.
           Keeping the header inside the scroll container avoids the collapse/expand scroll loop. */}
       <div className="flex min-h-0 flex-1 print:block print:overflow-visible">
+        <div className="relative flex min-h-0 min-w-0 flex-1 print:block print:overflow-visible">
         <div
           ref={scrollRef}
           onScroll={handleScroll}
@@ -1211,7 +1213,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               springBackEndMark(0);
             }
           }}
-          className="relative min-w-0 flex-1 overflow-auto overscroll-y-contain [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
+          className="note-scroll relative min-w-0 flex-1 overflow-auto overscroll-y-contain [overflow-anchor:none] scroll-pt-14 print:overflow-visible"
         >
       {!reading && (
       <div className="page-enter-fade border-b border-border print:hidden">
@@ -1542,6 +1544,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               End of note
             </div>
           </div>
+        </div>
+        <NoteScrollThumb scrollRef={scrollRef} hasToolbar={!reading && readOnlyReason === null} />
         </div>
         {reading && (
           <div className="page-enter-fade print:hidden">
