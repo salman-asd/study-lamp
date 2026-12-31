@@ -376,7 +376,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 <Trash2 className="h-4 w-4" />
               </button>
             </AppTooltip>
-            <AppTooltip label={newPageAvail.reason ?? "New page"} side="right">
+            <AppTooltip label={newPageAvail.reason ?? "New page"} side="right" touch={Boolean(newPageAvail.reason)}>
               <button
                 type="button"
                 aria-disabled={!newPageAvail.allowed || undefined}
@@ -397,6 +397,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
             <AppTooltip
               label={subpageAvail.reason ? `New subpage — ${subpageAvail.reason}` : "New subpage"}
               side="right"
+              touch={Boolean(subpageAvail.reason)}
             >
               <button
                 type="button"
@@ -524,7 +525,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
               {view === "tree" && (
                 <div key="tree" className="page-enter-rise">
                   <div className="flex items-center gap-1.5 border-b border-border p-2">
-                    <AppTooltip label={newPageAvail.reason ?? (isCompactActions ? "New page" : undefined)}>
+                    <AppTooltip label={newPageAvail.reason ?? (isCompactActions ? "New page" : undefined)} touch={Boolean(newPageAvail.reason)}>
                       <button
                         type="button"
                         aria-disabled={!newPageAvail.allowed || undefined}
@@ -551,6 +552,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                             ? "New subpage"
                             : undefined
                       }
+                      touch={Boolean(subpageAvail.reason)}
                     >
                       <button
                         type="button"
@@ -758,7 +760,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                 Pick a page from the list, or start something new. Everything is encrypted on this device before it is stored.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <AppTooltip label={newPageAvail.reason ?? undefined}>
+                <AppTooltip label={newPageAvail.reason ?? undefined} touch={Boolean(newPageAvail.reason)}>
                   <button
                     type="button"
                     aria-disabled={!newPageAvail.allowed || undefined}
@@ -776,7 +778,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                     <Plus className="h-4 w-4" /> New page
                   </button>
                 </AppTooltip>
-                <AppTooltip label={subpageAvail.reason ?? undefined}>
+                <AppTooltip label={subpageAvail.reason ?? undefined} touch={Boolean(subpageAvail.reason)}>
                   <button
                     type="button"
                     aria-disabled={!subpageAvail.allowed || undefined}

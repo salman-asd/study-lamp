@@ -85,7 +85,7 @@ function StatusBadge({ status }: { status: AiConnectionSummary["status"] }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild><span className="cursor-help">{badge}</span></TooltipTrigger>
-      <TooltipContent className="max-w-xs">{help}</TooltipContent>
+      <TooltipContent className="max-w-xs" touch>{help}</TooltipContent>
     </Tooltip>
   );
 }
@@ -754,7 +754,7 @@ function UnifiedSettingsContent({ defaultGroupId }: { defaultGroupId: string }) 
                                 </OfflineGuard>
                               </span>
                             </TooltipTrigger>
-                            <TooltipContent className="max-w-xs">Checks that the saved key works. Doesn&apos;t generate anything.</TooltipContent>
+                            <TooltipContent className="max-w-xs" touch>Checks that the saved key works. Doesn&apos;t generate anything.</TooltipContent>
                           </Tooltip>
                           <Button variant="ghost" size="icon" onClick={() => openEdit(connection)} aria-label="Edit connection">
                             <Pencil className="h-4 w-4" />

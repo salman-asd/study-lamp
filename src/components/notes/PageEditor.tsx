@@ -1486,7 +1486,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             {breadcrumb && (
-              <AppTooltip label={breadcrumb} align="start">
+              <AppTooltip label={breadcrumb} align="start" touch>
                 <p className="truncate text-xs text-muted-foreground">
                   {breadcrumb}
                 </p>

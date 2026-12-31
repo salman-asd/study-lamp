@@ -92,7 +92,7 @@ export function TrashView({ uid }: { uid: string }) {
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {trashedCount} page{trashedCount === 1 ? "" : "s"} in trash
         </span>
-        <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Empty trash"}>
+        <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Empty trash"} touch={isOffline}>
           <span className="inline-flex">
             <button
               type="button"
@@ -136,7 +136,7 @@ export function TrashView({ uid }: { uid: string }) {
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
               </AppTooltip>
-              <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Delete permanently"}>
+              <AppTooltip label={isOffline ? "Permanent delete needs an internet connection" : "Delete permanently"} touch={isOffline}>
                 <span className="inline-flex">
                   <button
                     type="button"

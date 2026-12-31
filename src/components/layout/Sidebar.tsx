@@ -7,7 +7,7 @@ import {
   ShieldCheck, X, Settings, ChevronDown, PanelLeftClose, PanelLeftOpen, type LucideIcon,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand/BrandMark";
-import * as TooltipPrimitive from "@radix-ui/react-tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
 import {
@@ -474,20 +474,18 @@ function RailTip({
 }: { label: string; enabled: boolean; side?: "right" | "bottom"; children: React.ReactElement }) {
   if (!enabled) return children;
   return (
-    <TooltipPrimitive.Provider delayDuration={150} skipDelayDuration={0}>
-      <TooltipPrimitive.Root>
-        <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-        <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content
-            side={side}
-            sideOffset={6}
-            className="z-50 max-w-xs overflow-hidden rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-md animate-fade-in select-none"
-          >
-            {label}
-          </TooltipPrimitive.Content>
-        </TooltipPrimitive.Portal>
-      </TooltipPrimitive.Root>
-    </TooltipPrimitive.Provider>
+    <TooltipProvider delayDuration={150} skipDelayDuration={0}>
+      <Tooltip>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <TooltipContent
+          side={side}
+          sideOffset={6}
+          className="max-w-xs rounded-md px-2.5 py-1.5 text-xs font-medium select-none"
+        >
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
