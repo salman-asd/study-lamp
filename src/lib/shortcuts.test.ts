@@ -1,9 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  IDLE_SEQUENCE, SEQUENCE_TIMEOUT_MS, SHORTCUTS, clampSeek, clampVolume, findDuplicateBindings, formatSeekFlash,
-  formatSpeedFlash, groupShortcuts, helpRows, isActivatableTarget, isTypingTarget, keyCaps, normalizeKey, resolveKey,
-  seekToFraction, stepSpeed, type ShortcutDef,
+  ALL_SHORTCUTS, DISPLAY_ONLY_SHORTCUTS, IDLE_SEQUENCE, SEQUENCE_TIMEOUT_MS, SHORTCUTS, clampSeek, clampVolume,
+  filterShortcutRows, findDuplicateBindings, formatSeekFlash, formatSpeedFlash, groupShortcuts, helpRows,
+  isActivatableTarget, isTypingTarget, keyCaps, normalizeKey, resolveKey, seekToFraction, stepSpeed,
+  type ShortcutDef,
 } from "./shortcuts";
 import { getActivePlayer, registerPlayer, type PlayerController } from "./playerControl";
 
@@ -103,6 +104,54 @@ describe("SHORTCUTS registry", () => {
     const first = resolveKey("g", IDLE_SEQUENCE, 1000, all);
     assert.equal(first.waiting, true);
     assert.equal(resolveKey("b", first.state, 1100, all).def?.id, "nav.b");
+  });
+});
+
+describe("display-only shortcut rows", () => {
+  it("are shown in help but never resolve as global keys", () => {
+    const helpIds = new Set(helpRows().map((def) => def.id));
+    for (const def of DISPLAY_ONLY_SHORTCUTS) {
+      assert.ok(helpIds.has(def.id), def.id);
+      assert.equal(SHORTCUTS.some((item) => item.id === def.id), false, def.id);
+      for (const binding of def.bindings) {
+        assert.equal(resolveKey(binding[0], IDLE_SEQUENCE, 0, all, [def]).def, null, def.id);
+        const resolved = resolveKey(binding[0], IDLE_SEQUENCE, 0, all, ALL_SHORTCUTS);
+        assert.notEqual(resolved.def?.id, def.id);
+      }
+    }
+  });
+  it("adds Layout and Note groups to the help dialog", () => {
+    const groups = groupShortcuts(helpRows()).map((entry) => entry.group);
+    assert.ok(groups.includes("Layout"));
+    assert.ok(groups.includes("Note"));
+    assert.ok(helpRows().some((def) => def.id === "layout.notesList"));
+  });
+});
+
+describe("filterShortcutRows", () => {
+  const rows = helpRows();
+  it("matches by action name, case-insensitive", () => {
+    const matches = filterShortcutRows(rows, "HOME");
+    assert.ok(matches.some((def) => def.id === "nav.d"));
+  });
+  it("matches by key name, including sequences and modifiers", () => {
+    assert.ok(filterShortcutRows(rows, "g d").some((def) => def.id === "nav.d"));
+    const ctrl = filterShortcutRows(rows, "ctrl");
+    assert.ok(ctrl.some((def) => def.id === "layout.appSidebar"));
+    assert.ok(ctrl.some((def) => def.id === "note.bold"));
+    assert.ok(filterShortcutRows(rows, "shift").some((def) => def.id === "layout.notesList"));
+  });
+  it("matches by group", () => {
+    const layout = filterShortcutRows(rows, "layout");
+    assert.ok(layout.length > 0);
+    assert.ok(layout.every((def) => def.group === "Layout"));
+  });
+  it("returns no rows when nothing matches", () => {
+    assert.deepEqual(filterShortcutRows(rows, "zzzz-no-such-shortcut"), []);
+  });
+  it("returns every row for an empty or blank query", () => {
+    assert.equal(filterShortcutRows(rows, "").length, rows.length);
+    assert.equal(filterShortcutRows(rows, "   ").length, rows.length);
   });
 });
 

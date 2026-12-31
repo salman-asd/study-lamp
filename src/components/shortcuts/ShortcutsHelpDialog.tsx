@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { groupShortcuts, helpRows, keyCaps, type ShortcutDef } from "@/lib/shortcuts";
+import { filterShortcutRows, groupShortcuts, helpRows, keyCaps, type ShortcutDef } from "@/lib/shortcuts";
 
 function Cap({ children }: { children: React.ReactNode }) {
   return (
@@ -49,26 +50,70 @@ function Row({ def }: { def: ShortcutDef }) {
   );
 }
 
+function shouldFocusSearch(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine)").matches
+  );
+}
+
 export function ShortcutsHelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const groups = React.useMemo(() => groupShortcuts(helpRows()), []);
+  const [query, setQuery] = React.useState("");
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the search each time the dialog closes
+      setQuery("");
+    }
+  }, [open]);
+
+  const groups = React.useMemo(
+    () => groupShortcuts(filterShortcutRows(helpRows(), query)),
+    [query],
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent
+        className="flex max-w-xl flex-col overflow-hidden"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (shouldFocusSearch()) inputRef.current?.focus();
+          else (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
             Press <Cap>?</Cap> anywhere to open this list. Shortcuts pause while you type. Video keys work when the page (not the video frame) has focus.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          {groups.map(({ group, items }) => (
-            <section key={group}>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
-              <ul className="mt-1 divide-y divide-border">
-                {items.map((def) => <Row key={def.id} def={def} />)}
-              </ul>
-            </section>
-          ))}
+        <div className="relative shrink-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search shortcuts…"
+            aria-label="Search shortcuts"
+            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-ring"
+          />
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          {groups.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No shortcuts match.</p>
+          ) : (
+            groups.map(({ group, items }) => (
+              <section key={group}>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
+                <ul className="mt-1 divide-y divide-border">
+                  {items.map((def) => <Row key={def.id} def={def} />)}
+                </ul>
+              </section>
+            ))
+          )}
         </div>
       </DialogContent>
     </Dialog>

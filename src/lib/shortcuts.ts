@@ -9,8 +9,8 @@
  *  - Arrow Up / Down are NOT taken over (they scroll the page); volume uses Shift + Up / Down.
  */
 
-export type ShortcutScope = "global" | "player";
-export type ShortcutGroup = "Video player" | "Playlist" | "Quick actions" | "Go to";
+export type ShortcutScope = "global" | "player" | "display";
+export type ShortcutGroup = "Video player" | "Playlist" | "Quick actions" | "Go to" | "Layout" | "Note";
 
 export interface ShortcutDef {
   /** Stable action id. "player.*" acts on the active player, "nav.*" navigates, the rest call a registered handler. */
@@ -26,6 +26,8 @@ export interface ShortcutDef {
   href?: string;
   /** True when holding the key down should repeat the action (seeking, volume). */
   repeat?: boolean;
+  /** Shown in the help dialog only; never registered with the key handler. */
+  displayOnly?: boolean;
 }
 
 const NAV: Array<{ key: string; label: string; href: string }> = [
@@ -83,7 +85,52 @@ export const SHORTCUTS: ShortcutDef[] = [
   })),
 ];
 
-export const GROUP_ORDER: ShortcutGroup[] = ["Video player", "Playlist", "Quick actions", "Go to"];
+function modBindings(key: string): string[][] {
+  return [[`ctrl+${key}`], [`cmd+${key}`]];
+}
+
+/**
+ * Rows that appear in the help dialog but have their own handlers outside the global shortcut
+ * system (the app layout, the Note page tree and the Tiptap editor). They are never resolved by
+ * the global key handler.
+ */
+export const DISPLAY_ONLY_SHORTCUTS: ShortcutDef[] = [
+  { id: "layout.appSidebar", bindings: [["ctrl+\\"], ["cmd+\\"]], label: "Collapse / expand the app sidebar", group: "Layout", scope: "display", displayOnly: true },
+  { id: "layout.notesList", bindings: [["ctrl+shift+\\"], ["cmd+shift+\\"]], label: "Collapse / expand the note page list (desktop)", group: "Layout", scope: "display", displayOnly: true },
+
+  { id: "note.openPage", bindings: [["enter"]], label: "Page tree: open the focused page", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.focusMove", bindings: [["up"], ["down"]], label: "Page tree: move focus to the previous / next page", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.movePage", bindings: [["alt+up"], ["alt+down"]], label: "Page tree: move the focused page up / down", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.expand", bindings: [["right"]], label: "Page tree: expand the page or focus its first child", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.collapse", bindings: [["left"]], label: "Page tree: collapse the page or focus its parent", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.rename", bindings: [["f2"]], label: "Page tree: rename the focused page", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.indent", bindings: [["tab"], ["shift+tab"]], label: "Page tree: indent / outdent the focused page", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.slashMenu", bindings: [["/"]], label: "Editor: open the insert-block menu", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.menuMove", bindings: [["up"], ["down"]], label: "Editor: move through the / menu", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.menuInsert", bindings: [["enter"]], label: "Editor: insert the selected / menu item", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.escape", bindings: [["escape"]], label: "Editor: close menus and panels, or leave reading / focus mode", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.bold", bindings: modBindings("b"), label: "Editor: bold", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.italic", bindings: modBindings("i"), label: "Editor: italic", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.underline", bindings: modBindings("u"), label: "Editor: underline", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.clearFormat", bindings: [["ctrl+shift+0"], ["cmd+shift+0"]], label: "Editor: clear text formatting (keeps links)", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.copyStyle", bindings: [["ctrl+alt+c"], ["cmd+alt+c"]], label: "Editor: copy style (format painter)", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.applyStyle", bindings: [["ctrl+alt+v"], ["cmd+alt+v"]], label: "Editor: apply style (format painter)", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.heading1", bindings: [["ctrl+alt+1"], ["cmd+alt+1"]], label: "Editor: Heading 1", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.heading2", bindings: [["ctrl+alt+2"], ["cmd+alt+2"]], label: "Editor: Heading 2", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.heading3", bindings: [["ctrl+alt+3"], ["cmd+alt+3"]], label: "Editor: Heading 3", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.heading4", bindings: [["ctrl+alt+4"], ["cmd+alt+4"]], label: "Editor: Heading 4", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.bulletList", bindings: [["ctrl+shift+8"], ["cmd+shift+8"]], label: "Editor: bullet list", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.numberedList", bindings: [["ctrl+shift+7"], ["cmd+shift+7"]], label: "Editor: numbered list", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.todoList", bindings: [["ctrl+shift+9"], ["cmd+shift+9"]], label: "Editor: to-do list", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.undo", bindings: modBindings("z"), label: "Editor: undo", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.redo", bindings: [["ctrl+shift+z"], ["cmd+shift+z"]], label: "Editor: redo", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.save", bindings: modBindings("s"), label: "Editor: save now", group: "Note", scope: "display", displayOnly: true },
+  { id: "note.readingMode", bindings: [["alt+r"]], label: "Editor: toggle reading mode", group: "Note", scope: "display", displayOnly: true },
+];
+
+export const ALL_SHORTCUTS: ShortcutDef[] = [...SHORTCUTS, ...DISPLAY_ONLY_SHORTCUTS];
+
+export const GROUP_ORDER: ShortcutGroup[] = ["Video player", "Playlist", "Quick actions", "Go to", "Layout", "Note"];
 
 /** Time allowed between the two keys of a sequence such as "g" then "d". */
 export const SEQUENCE_TIMEOUT_MS = 1000;
@@ -209,7 +256,7 @@ export function resolveKey(
   isAvailable: (def: ShortcutDef) => boolean,
   defs: ShortcutDef[] = SHORTCUTS,
 ): ResolveResult {
-  const usable = defs.filter(isAvailable);
+  const usable = defs.filter((def) => !def.displayOnly && isAvailable(def));
 
   if (state.pending !== null && now - state.at <= SEQUENCE_TIMEOUT_MS) {
     const second = usable.find((def) => def.bindings.some((b) => b.length === 2 && b[0] === state.pending && b[1] === token));
@@ -251,14 +298,23 @@ const KEY_LABELS: Record<string, string> = {
   up: "↑",
   down: "↓",
   escape: "Esc",
+  enter: "Enter",
+  tab: "Tab",
   home: "Home",
   end: "End",
   shift: "Shift",
+  ctrl: "Ctrl",
+  cmd: "⌘",
+  alt: "Alt",
 };
 
 /** "shift+n" -> ["Shift", "N"]; "left" -> ["←"]. One entry per keycap. */
 export function keyCaps(token: string): string[] {
-  return token.split("+").map((part) => KEY_LABELS[part] ?? (part.length === 1 ? part.toUpperCase() : part));
+  return token.split("+").map((part) => {
+    if (KEY_LABELS[part]) return KEY_LABELS[part];
+    if (/^f\d{1,2}$/i.test(part)) return part.toUpperCase();
+    return part.length === 1 ? part.toUpperCase() : part;
+  });
 }
 
 export function groupShortcuts(defs: ShortcutDef[] = SHORTCUTS): Array<{ group: ShortcutGroup; items: ShortcutDef[] }> {
@@ -271,7 +327,7 @@ export function groupShortcuts(defs: ShortcutDef[] = SHORTCUTS): Array<{ group: 
  * The ten digit shortcuts would fill the help dialog, so they are shown as one row: "0 – 9".
  * Everything else is shown as is.
  */
-export function helpRows(defs: ShortcutDef[] = SHORTCUTS): ShortcutDef[] {
+export function helpRows(defs: ShortcutDef[] = ALL_SHORTCUTS): ShortcutDef[] {
   const rows: ShortcutDef[] = [];
   for (const def of defs) {
     if (def.id.startsWith("player.percent")) {
@@ -281,6 +337,25 @@ export function helpRows(defs: ShortcutDef[] = SHORTCUTS): ShortcutDef[] {
     rows.push(def);
   }
   return rows;
+}
+
+function shortcutSearchText(def: ShortcutDef): string {
+  const keys: string[] = [];
+  for (const binding of def.bindings) {
+    keys.push(binding.join(" "));
+    for (const token of binding) {
+      keys.push(token);
+      keys.push(token.split("+").join(" "));
+    }
+  }
+  return [def.label, def.group, ...keys].join("\n").toLowerCase();
+}
+
+/** Filters help rows by action name, group or key names. Case-insensitive; empty query returns all. */
+export function filterShortcutRows(rows: ShortcutDef[], query: string): ShortcutDef[] {
+  const needle = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!needle) return rows;
+  return rows.filter((def) => shortcutSearchText(def).includes(needle));
 }
 
 // ---------------------------------------------------------------------------------------------

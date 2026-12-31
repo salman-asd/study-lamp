@@ -124,6 +124,7 @@ export function ShortcutsProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     function isAvailable(def: ShortcutDef): boolean {
+      if (def.displayOnly || def.scope === "display") return false;
       if (def.id === "player.bookmark") return getActivePlayer() !== null && handlers.current.has("player.bookmark");
       if (def.id.startsWith("player.")) return getActivePlayer() !== null;
       if (def.id.startsWith("nav.")) return signedInRef.current;
