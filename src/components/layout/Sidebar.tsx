@@ -119,11 +119,14 @@ export function Sidebar({
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-2 py-3">
           <div className="flex flex-col gap-1">
-            <div className={cn("flex items-center", showClose && "pr-9")}>
+            <div className={cn("flex items-center", rail && "flex-col gap-1", showClose && "pr-9")}>
               <Link
                 href="/dashboard"
                 onClick={onClose}
-                className="flex h-[var(--nav-row)] min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-md px-[6px] hover:bg-secondary"
+                className={cn(
+                  "flex h-[var(--nav-row)] min-w-0 items-center gap-2.5 overflow-hidden rounded-md hover:bg-secondary",
+                  rail ? "w-full justify-center px-0" : "flex-1 px-[6px]",
+                )}
               >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center">
                   <BrandMark />
@@ -132,38 +135,32 @@ export function Sidebar({
                   Study Lamp
                 </span>
               </Link>
-            </div>
-            {onToggleCollapsed && !showClose && (
-              <RailTip
-                label={
-                  collapsed
-                    ? `Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`
-                    : `Collapse sidebar (${SIDEBAR_SHORTCUT_LABEL})`
-                }
-                enabled={rail}
-              >
-                <button
-                  type="button"
-                  onClick={onToggleCollapsed}
-                  aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                  aria-expanded={!collapsed}
-                  aria-controls="app-sidebar"
-                  className={cn(
-                    NAV_ROW_CLASS,
-                    "hidden cursor-pointer text-muted-foreground hover:bg-secondary hover:text-foreground md:flex",
-                  )}
+              {onToggleCollapsed && !showClose && (
+                <RailTip
+                  label={
+                    collapsed
+                      ? `Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`
+                      : `Collapse sidebar (${SIDEBAR_SHORTCUT_LABEL})`
+                  }
+                  enabled
                 >
-                  {collapsed ? (
-                    <PanelLeftOpen className="h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0" />
-                  ) : (
-                    <PanelLeftClose className="h-[var(--nav-icon)] w-[var(--nav-icon)] shrink-0" />
-                  )}
-                  <span className="sl-sidebar-label truncate whitespace-nowrap">
-                    {collapsed ? "Expand" : "Collapse"}
-                  </span>
-                </button>
-              </RailTip>
-            )}
+                  <button
+                    type="button"
+                    onClick={onToggleCollapsed}
+                    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                    aria-expanded={!collapsed}
+                    aria-controls="app-sidebar"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  >
+                    {collapsed ? (
+                      <PanelLeftOpen className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <PanelLeftClose className="h-4 w-4" aria-hidden />
+                    )}
+                  </button>
+                </RailTip>
+              )}
+            </div>
           </div>
 
           <nav aria-label="Main" className="flex flex-col gap-0.5">
