@@ -9,8 +9,10 @@ import {
   BookOpen,
   CloudDownload,
   CloudOff,
+  Copy,
   CopyPlus,
   Database,
+  Download,
   Heart,
   LayoutTemplate,
   Loader2,
@@ -32,7 +34,8 @@ import { getConnectivityState } from "@/lib/offline/connectivity";
 import { conflictCopyTitle, resolveNoteConflict } from "@/lib/notes/offlineNotes";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { LargePageDialog } from "./LargePageDialog";
-import { NoteExportMenu, NoteExportSubMenu } from "./NoteExportMenu";
+import { NoteExportMenu } from "./NoteExportMenu";
+import { NoteExportSheet } from "./NoteExportSheet";
 import { TouchLinkBar } from "./TouchLinkBar";
 import { EditorSkeleton } from "./NoteSkeletons";
 import { copyWholeNoteToClipboard } from "@/lib/notes/copyNote";
@@ -102,6 +105,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -180,6 +184,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
   const [findPrefill, setFindPrefill] = React.useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = React.useState(false);
   const [shareOpen, setShareOpen] = React.useState(false);
+  const [exportSheetOpen, setExportSheetOpen] = React.useState(false);
   const [templateName, setTemplateName] = React.useState("");
   const [templateSaving, setTemplateSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
@@ -1605,7 +1610,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               onClick={() => applyReading(true)}
               disabled={loadState.kind !== "ready"}
               aria-label="Read: no editing (Alt+R)"
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 max-md:hidden"
             >
               <BookOpen className="h-4 w-4" />
               <span className="hidden lg:inline">Read</span>
@@ -1643,6 +1648,7 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               </DropdownMenuTrigger>
             </AppTooltip>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Page</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => void toggleFavorite(uid, pageId)}>
                 <Heart className={cn("h-4 w-4", page?.isFavorite && "fill-current text-yellow-500")} />
                 {page?.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -1654,25 +1660,29 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
                   <><CloudDownload className="h-4 w-4" /> Make available offline</>
                 )}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void toggleArchive(uid, pageId)}>
-                <Archive className="h-4 w-4" />
-                {page?.status === "archived" ? "Unarchive" : "Archive"}
+              <DropdownMenuItem onSelect={() => void duplicatePage(uid, pageId, { withSubpages: true })}>
+                <CopyPlus className="h-4 w-4" aria-hidden /> Duplicate with subpages
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Look and share</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => { window.setTimeout(() => setAppearanceOpen(true), 0); }}>
                 <Palette className="h-4 w-4" /> Appearance…
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { window.setTimeout(() => setShareOpen(true), 0); }} disabled={loadState.kind !== "ready"}>
                 <Share2 className="h-4 w-4" /> Share…
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <NoteExportSubMenu
-                pageId={pageId}
-                getTitle={() => title}
-                getTags={() => tags}
-                getContentJson={() => editor.getJSON()}
+              <DropdownMenuItem disabled={loadState.kind !== "ready"} onSelect={() => void handleCopyWholeNote()}>
+                <Copy className="h-4 w-4" /> Copy whole note
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="md:hidden"
                 disabled={loadState.kind !== "ready"}
-              />
+                onSelect={() => { window.setTimeout(() => setExportSheetOpen(true), 0); }}
+              >
+                <Download className="h-4 w-4" /> Export &amp; print…
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Templates</DropdownMenuLabel>
               {!reading && readOnlyReason === null && editor.isEditable && loadState.kind === "ready" && (
                 <DropdownMenuItem
                   onSelect={() => {
@@ -1690,17 +1700,17 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
               >
                 <LayoutTemplate className="h-4 w-4" aria-hidden /> Save as template
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void duplicatePage(uid, pageId, { withSubpages: true })}>
-                <CopyPlus className="h-4 w-4" aria-hidden /> Duplicate with subpages
-              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Manage</DropdownMenuLabel>
               {storedInDrive && canMoveBack && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled={restoring} onSelect={() => void moveBackToFirebase()}>
-                    <Database className="h-4 w-4" aria-hidden /> Move back to Firebase
-                  </DropdownMenuItem>
-                </>
+                <DropdownMenuItem disabled={restoring} onSelect={() => void moveBackToFirebase()}>
+                  <Database className="h-4 w-4" aria-hidden /> Move back to Firebase
+                </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => void toggleArchive(uid, pageId)}>
+                <Archive className="h-4 w-4" />
+                {page?.status === "archived" ? "Unarchive" : "Archive"}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1883,6 +1893,15 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
       />
 
       <NoteAppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
+      <NoteExportSheet
+        open={exportSheetOpen}
+        onOpenChange={setExportSheetOpen}
+        pageId={pageId}
+        getTitle={() => title}
+        getTags={() => tags}
+        getContentJson={() => editor.getJSON()}
+        disabled={loadState.kind !== "ready"}
+      />
       <NoteShareDialog
         open={shareOpen}
         onOpenChange={setShareOpen}
