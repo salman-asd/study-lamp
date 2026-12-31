@@ -24,6 +24,7 @@ changing a key there changes it everywhere. Add a test line in `src/lib/shortcut
 | | `?` | Show the shortcut list |
 | Go to | `G` then `D` `P` `L` `M` `C` `W` `F` `O` `R` `B` `S` | Home, Playlists, Library, Study Materials, My Learning (Continue / Watch Later / Favorites tabs), Goals, Roadmap, Saved, Settings |
 | Layout | `Ctrl+\` / `⌘+\` | Collapse / expand the sidebar (remembered on this device) |
+| | `Ctrl+Shift+\` / `⌘+Shift+\` | Collapse / expand the Note page list on desktop (works while typing in the editor; remembered on this device) |
 
 ## Note (page tree and editor)
 

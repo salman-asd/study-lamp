@@ -47,6 +47,7 @@ import type { NotePageMeta } from "@/types";
 
 const SIDEBAR_WIDTH_KEY = "sl:notes-sidebar-width";
 const SIDEBAR_WIDTH_EVENT = "sl:notes-sidebar-width-change";
+const NOTES_LIST_SHORTCUT_LABEL = "Ctrl+Shift+\\";
 
 // The editor (Tiptap and its extensions) is loaded only when a note is opened.
 const PageEditor = dynamic(() => import("./PageEditor").then((mod) => mod.PageEditor), {
@@ -138,6 +139,27 @@ export function NotesWorkspace({ uid }: { uid: string }) {
     window.addEventListener("sl:note-reading-state", syncReading);
     return () => window.removeEventListener("sl:note-reading-state", syncReading);
   }, []);
+
+  // Ctrl+Shift+\ toggles the page list on desktop, including while typing in the editor.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (event.code !== "Backslash" || !event.shiftKey || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (focusMode) return;
+      if (!window.matchMedia("(min-width: 768px)").matches) return;
+      if (
+        document.querySelector(
+          '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSidebarCollapsed(!sidebarCollapsed);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [focusMode, sidebarCollapsed, setSidebarCollapsed]);
 
   React.useLayoutEffect(() => {
     const prev = previousPageIdRef.current;
@@ -327,7 +349,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
         {/* Desktop only: the slim rail shown when the page list is collapsed. */}
         {sidebarCollapsed && (
           <div className="hidden flex-1 flex-col items-center gap-1.5 p-2 md:flex">
-            <AppTooltip label="Expand page list" side="right">
+            <AppTooltip label={`Expand page list (${NOTES_LIST_SHORTCUT_LABEL})`} side="right">
               <button
                 type="button"
                 onClick={() => { setSidebarCollapsed(false); setView("tree"); }}
@@ -455,7 +477,7 @@ export function NotesWorkspace({ uid }: { uid: string }) {
                   Cancel
                 </button>
               )}
-              <AppTooltip label="Collapse page list">
+              <AppTooltip label={`Collapse page list (${NOTES_LIST_SHORTCUT_LABEL})`}>
                 <button
                   type="button"
                   onClick={() => setSidebarCollapsed(true)}

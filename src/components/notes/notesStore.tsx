@@ -37,7 +37,39 @@ import {
 } from "@/lib/notes/drafts";
 import { dedupeSyncedNoteIds } from "@/lib/notes/offlineNotes";
 import { DRAFT_NOTE_CREATED_EVENT } from "@/lib/notes/draftSync";
-import { getConnectivityState } from "@/lib/offline/connectivity";
+import { getConnectivityState } from "@/lib/offline/connectivity"
+
+const NOTES_LIST_COLLAPSED_KEY = "sl:notes-list-collapsed";
+const NOTES_LIST_COLLAPSED_EVENT = "sl:notes-list-collapsed-change";
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(NOTES_LIST_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeSidebarCollapsed(onChange: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === NOTES_LIST_COLLAPSED_KEY || event.key === null) onChange();
+  };
+  window.addEventListener(NOTES_LIST_COLLAPSED_EVENT, onChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(NOTES_LIST_COLLAPSED_EVENT, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function persistSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(NOTES_LIST_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Storage can be blocked; the choice still applies until the page reloads.
+  }
+  window.dispatchEvent(new Event(NOTES_LIST_COLLAPSED_EVENT));
+};
 import { markNotePerf, NOTE_PERF_MARKS } from "@/lib/notes/perf";
 import type { NotePageMeta, NoteTemplate, NoteSearchHit } from "@/types";
 import {
@@ -212,7 +244,11 @@ export function NotesProvider({
   const [view, setViewState] = React.useState<NotesView>("tree");
   const [selectedPageId, setSelectedPageIdState] = React.useState<string | null>(initialPageId);
   const [searchQuery, setSearchQueryState] = React.useState("");
-  const [sidebarCollapsed, setSidebarCollapsedState] = React.useState(false);
+  const sidebarCollapsed = React.useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    readSidebarCollapsed,
+    () => false,
+  );
   const [sidebarOpen, setSidebarOpenState] = React.useState(false);
   const [expandedPageIds, setExpandedPageIds] = React.useState<Set<string>>(new Set());
   const [cachedNoteIds, setCachedNoteIds] = React.useState<Set<string>>(new Set());
@@ -317,7 +353,7 @@ export function NotesProvider({
     if (pageId) setSidebarOpenState(false);
   }, []);
   const setSearchQuery = React.useCallback((query: string) => setSearchQueryState(query), []);
-  const setSidebarCollapsed = React.useCallback((collapsed: boolean) => setSidebarCollapsedState(collapsed), []);
+  const setSidebarCollapsed = React.useCallback((collapsed: boolean) => persistSidebarCollapsed(collapsed), []);
   const setSidebarOpen = React.useCallback((open: boolean) => setSidebarOpenState(open), []);
   const clearError = React.useCallback(() => setError(null), []);
 
