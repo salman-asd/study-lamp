@@ -104,7 +104,11 @@ export function ScrollbarHover() {
       hovered = next;
     };
 
-    const onOver = (event: PointerEvent) => update(event.target);
+    const onOver = (event: PointerEvent) => {
+      // A tap fires pointerover on touch devices; only scrolling should reveal the bar there.
+      if (event.pointerType === "touch") return;
+      update(event.target);
+    };
     const onLeaveWindow = () => update(null);
     const onScroll = (event: Event) => {
       const raw = event.target;

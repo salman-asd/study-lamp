@@ -210,6 +210,11 @@
   background-color: hsl(var(--muted-foreground) / 0.36);
   transition: background-color 150ms ease-out;
 }
+@media (max-width: 767.98px), (pointer: coarse) {
+  .note-scroll-thumb-pill {
+    width: 3px;
+  }
+}
 .note-scroll-thumb:hover .note-scroll-thumb-pill {
   background-color: hsl(var(--muted-foreground) / 0.62);
 }
@@ -951,7 +956,7 @@
   cursor: default;
 }
 /* Follow the app's thin pill scrollbar design (globals.css + ScrollbarHover),
-   staying hidden until the pointer is on the code block (or on small/touch devices). */
+   staying hidden until the pointer is on the code block or the block is scrolling. */
 .note-content .sl-codeblock pre[data-sb-hover]::-webkit-scrollbar-track {
   background-color: hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.06));
 }
@@ -970,16 +975,6 @@
 @supports (-moz-appearance: none) {
   .note-content .sl-codeblock pre[data-sb-hover] {
     scrollbar-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.42)) hsl(var(--foreground) / calc(var(--sb-a, 0) * 0.06));
-  }
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .note-content .sl-codeblock pre::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted-foreground) / 0.34);
-  }
-  @supports (-moz-appearance: none) {
-    .note-content .sl-codeblock pre {
-      scrollbar-color: hsl(var(--muted-foreground) / 0.34) transparent;
-    }
   }
 }
 .note-content .sl-codeblock pre code {

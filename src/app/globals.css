@@ -578,6 +578,9 @@ body {
 [data-sb-hover]::-webkit-scrollbar-thumb { background-color: hsl(var(--muted-foreground) / calc(var(--sb-a, 0) * 0.36)); }
 [data-sb-hover]::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--muted-foreground) / 0.62); }
 ::-webkit-scrollbar-thumb:active { background-color: hsl(var(--primary) / 0.72); }
+@media (max-width: 767.98px), (pointer: coarse) {
+  ::-webkit-scrollbar { width: 3px; height: 3px; }
+}
 
 /* YouTube player: the iframe always fills its 16:9 box, from the moment the API creates it. */
 .yt-frame > .yt-host,
