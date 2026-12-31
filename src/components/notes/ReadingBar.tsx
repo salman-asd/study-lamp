@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Copy, Minus, MoreHorizontal, Palette, Pencil, Plus, Search } from "lucide-react";
+import { Copy, Download, Minus, MoreHorizontal, Palette, Plus, Search, X } from "lucide-react";
 import { useGeneralPrefs } from "@/components/settings/GeneralPrefsProvider";
 import { AppTooltip } from "@/components/ui/tooltip";
 import {
@@ -28,6 +28,8 @@ export function ReadingBar({
   onFontScale,
   onCopyWholeNote,
   copyDisabled,
+  onExportPrint,
+  exportDisabled,
   findOpen = false,
   onToggleFind,
   state,
@@ -40,6 +42,8 @@ export function ReadingBar({
   onFontScale: (value: number) => void;
   onCopyWholeNote?: () => void;
   copyDisabled?: boolean;
+  onExportPrint?: () => void;
+  exportDisabled?: boolean;
   findOpen?: boolean;
   onToggleFind?: () => void;
   state?: "open" | "closing";
@@ -52,7 +56,8 @@ export function ReadingBar({
       data-state={state}
       className="sl-switch-bar border-b border-border bg-background/95 backdrop-blur"
     >
-      <div className="mx-auto flex max-w-4xl items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
+      <div className="relative">
+      <div className="mx-auto flex h-12 max-w-4xl items-center gap-1.5 px-2.5 sm:gap-2 sm:px-4">
         <AppTooltip label={title}>
           <p className="min-w-0 flex-1 truncate text-sm font-medium">
             {title}
@@ -64,9 +69,9 @@ export function ReadingBar({
             onClick={() => onFontScale(Math.max(90, fontScale - 10))}
             disabled={fontScale <= 90}
             aria-label="Smaller text"
-            className="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-border text-xs hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Minus className="h-3.5 w-3.5" />
+            <Minus className="h-4 w-4" aria-hidden />
           </button>
           <span className="w-10 text-center text-xs text-muted-foreground">{fontScale}%</span>
           <button
@@ -74,9 +79,9 @@ export function ReadingBar({
             onClick={() => onFontScale(Math.min(130, fontScale + 10))}
             disabled={fontScale >= 130}
             aria-label="Larger text"
-            className="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-border text-xs hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" aria-hidden />
           </button>
         </div>
         <div className="hidden items-center gap-2 sm:flex">
@@ -148,20 +153,30 @@ export function ReadingBar({
                 </DropdownMenuItem>
               </>
             )}
+            {onExportPrint && (
+              <>
+                {onCopyWholeNote && <DropdownMenuSeparator />}
+                <DropdownMenuItem disabled={exportDisabled} onSelect={onExportPrint}>
+                  <Download className="h-4 w-4" /> Export &amp; print…
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-        <button
-          type="button"
-          onClick={onExit}
-          aria-label="Edit mode"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 sm:px-3"
-        >
-          <Pencil className="h-3.5 w-3.5" aria-hidden />
-          <span>Edit mode</span>
-        </button>
+        <AppTooltip label="Exit reading (Esc)">
+          <button
+            type="button"
+            onClick={onExit}
+            aria-label="Exit reading (Esc)"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </AppTooltip>
       </div>
-      <div className="h-0.5 w-full bg-border" aria-hidden>
+      <div className="absolute inset-x-0 bottom-0 h-0.5 w-full bg-border" aria-hidden>
         <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${Math.round(progress)}%` }} />
+      </div>
       </div>
       <div className="sr-only" role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} />
       {children}

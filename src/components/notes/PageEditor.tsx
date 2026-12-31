@@ -1366,6 +1366,8 @@ export function PageEditor({ uid, pageId }: PageEditorProps) {
             onFontScale={setFontScale}
             onCopyWholeNote={() => void handleCopyWholeNote()}
             copyDisabled={loadState.kind !== "ready"}
+            onExportPrint={() => setExportSheetOpen(true)}
+            exportDisabled={loadState.kind !== "ready"}
             findOpen={findOpen}
             onToggleFind={() => {
               if (findOpen) closeFindPanel();
